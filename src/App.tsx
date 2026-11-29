@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 import type {
   AppDatabase,
+  AssessmentEngineMode,
+  DraftEntry,
+  EvaluationSettings,
   MockTest,
   PracticeMode,
   SpeakingMockTest,
@@ -14,6 +17,7 @@ import type {
 } from './types/ielts';
 import { SidebarNav, TopContextBar, type AppRoute } from './components/SidebarNav';
 import { HomeView } from './components/HomeView';
+import { WritingDashboardView } from './components/WritingDashboardView';
 import { MockTestListView, TaskPracticeListView } from './components/LibraryViews';
 import { WritingWorkspace, type ActiveSessionConfig } from './components/WritingWorkspace';
 import { ReportView } from './components/ReportView';
@@ -29,6 +33,7 @@ import { SpeakingReportView } from './components/SpeakingReportView';
 import { AICoachView } from './components/AICoachView';
 import { StudyPlanView } from './components/StudyPlanView';
 import { SettingsView } from './components/SettingsView';
+import { ToeflGameHub } from './components/toefl/ToeflGameHub';
 import { PreExamCheckModal } from './components/PreExamCheckModal';
 import { AIStatusProvider } from './contexts/AIStatusContext';
 import {
@@ -46,6 +51,15 @@ import {
   OnboardingGuide,
   hasCompletedOnboarding,
 } from './components/OnboardingGuide';
+import { AchievementUnlockToast } from './components/AchievementsSection';
+import {
+  evaluateAchievements,
+  type EvaluatedAchievement,
+} from './utils/achievements';
+import {
+  LiquidGlassBackdrop,
+  useLiquidGlassPointer,
+} from './components/LiquidGlassBackdrop';
 
 type PendingExamLaunch =
   | {
@@ -72,12 +86,20 @@ function AppShell() {
   const [activeSpeakingSession, setActiveSpeakingSession] =
     useState<SpeakingSessionRecord | null>(null);
   const [pendingExam, setPendingExam] = useState<PendingExamLaunch | null>(null);
+  const [toeflPlayingFullscreen, setToeflPlayingFullscreen] = useState(false);
   const [levelUpEvent, setLevelUpEvent] = useState<LevelUpEvent | null>(null);
+  const [unlockedToast, setUnlockedToast] = useState<EvaluatedAchievement | null>(null);
+  const [localActivityAt, setLocalActivityAt] = useState<string | undefined>(undefined);
   const [voiceHelpOpen, setVoiceHelpOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const onboardingCheckedRef = useRef(false);
   const prevLevelRef = useRef<number | null>(null);
   const prevXpRef = useRef<number | null>(null);
+  const syncedAchievementsSigRef = useRef<string>('');
+
+  useLiquidGlassPointer(
+    Boolean(db?.userProfile.reducedMotion) || Boolean(db?.userProfile.highContrast)
+  );
 
   const navigateWithScroll = (next: AppRoute) => {
     setRoute(next);
@@ -92,7 +114,8 @@ function AppShell() {
       !db ||
       route === 'workspace' ||
       route === 'speaking-workspace' ||
-      route === 'coach',
+      route === 'coach' ||
+      (route === 'toefl-games' && toeflPlayingFullscreen),
     onNavigate: navigateWithScroll,
   });
 
@@ -226,20 +249,92 @@ function AppShell() {
     }
   };
 
-  const handleStartMock = (mock: MockTest) => {
+  const handleUpdateSettings = async (patch: Partial<EvaluationSettings>) => {
+    if (!db) return;
+    const merged: EvaluationSettings = { ...db.settings, ...patch };
+    setDb((prev) => (prev ? { ...prev, settings: merged } : prev));
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(merged),
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as EvaluationSettings;
+        setDb((prev) => (prev ? { ...prev, settings: updated } : prev));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const achievementsEval = useMemo(() => {
+    if (!db) {
+      return {
+        achievements: [] as EvaluatedAchievement[],
+        newlyUnlocked: [],
+        mergedUnlocked: [],
+      };
+    }
+    return evaluateAchievements({
+      userProfile: db.userProfile,
+      submissions: db.submissions,
+      speakingSessions: db.speakingSessions,
+      errorJournal: db.errorJournal,
+      flashcards: db.flashcards,
+      localActivityAt,
+    });
+  }, [db, localActivityAt]);
+
+  useEffect(() => {
+    if (!db || achievementsEval.newlyUnlocked.length === 0) return;
+    const sig = achievementsEval.mergedUnlocked
+      .map((a) => a.id)
+      .sort()
+      .join(',');
+    if (syncedAchievementsSigRef.current === sig) return;
+    syncedAchievementsSigRef.current = sig;
+
+    const firstNewId = achievementsEval.newlyUnlocked[0].id;
+    const firstEvaluated = achievementsEval.achievements.find((a) => a.id === firstNewId);
+    if (firstEvaluated) {
+      setUnlockedToast(firstEvaluated);
+    }
+    void handleUpdateProfile({ unlockedAchievements: achievementsEval.mergedUnlocked });
+  }, [db, achievementsEval]);
+
+  useEffect(() => {
+    if (!unlockedToast) return;
+    const timer = window.setTimeout(() => setUnlockedToast(null), 7000);
+    return () => window.clearTimeout(timer);
+  }, [unlockedToast]);
+
+  const handleStartMock = (
+    mock: MockTest,
+    engineMode?: AssessmentEngineMode,
+    timerMinutesOverride?: number | null
+  ) => {
     if (!db) return;
     const t1 = db.tasks.find((t) => t.id === mock.task1Id);
     const t2 = db.tasks.find((t) => t.id === mock.task2Id);
     if (!t1 || !t2) return;
 
+    const effectiveTimerMinutes =
+      timerMinutesOverride !== undefined
+        ? timerMinutesOverride
+        : (db.settings.timerMode ?? 'timed') === 'untimed'
+        ? null
+        : mock.totalMinutes;
+
     const session: ActiveSessionConfig = {
       sessionType: 'mock',
       mode: 'mock',
       format: mock.format,
+      engineMode: engineMode ?? db.settings.preferredEngine ?? 'internal',
       mockTest: mock,
       task1: t1,
       task2: t2,
-      timerMinutes: mock.totalMinutes,
+      timerMinutes: effectiveTimerMinutes,
       draftKey: `mock_${mock.id}`,
     };
 
@@ -253,12 +348,14 @@ function AppShell() {
   const handleStartTask = (
     task: WritingTask,
     mode: PracticeMode = 'practice',
-    timerMinutes: number | null = null
+    timerMinutes: number | null = null,
+    engineMode?: AssessmentEngineMode
   ) => {
     const session: ActiveSessionConfig = {
       sessionType: 'single',
       mode,
       format: task.format,
+      engineMode: engineMode ?? db?.settings.preferredEngine ?? 'internal',
       task1: task.taskNumber === 1 ? task : undefined,
       task2: task.taskNumber === 2 ? task : undefined,
       timerMinutes,
@@ -373,6 +470,176 @@ function AppShell() {
     await refreshBootstrapSilently();
   };
 
+  const handleToggleSubmissionBookmark = async (
+    submissionId: string,
+    bookmarked: boolean
+  ) => {
+    setDb((prev) =>
+      prev
+        ? {
+            ...prev,
+            submissions: prev.submissions.map((s) =>
+              s.id === submissionId
+                ? {
+                    ...s,
+                    bookmarked,
+                    bookmarkedAt: bookmarked ? new Date().toISOString() : undefined,
+                  }
+                : s
+            ),
+          }
+        : prev
+    );
+    setActiveSubmission((prev) =>
+      prev && prev.id === submissionId
+        ? {
+            ...prev,
+            bookmarked,
+            bookmarkedAt: bookmarked ? new Date().toISOString() : undefined,
+          }
+        : prev
+    );
+    try {
+      const res = await fetch(`/api/submissions/${submissionId}/bookmark`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookmarked }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { submission?: Submission };
+        if (data.submission) {
+          const updatedSub = data.submission;
+          setDb((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  submissions: prev.submissions.map((s) =>
+                    s.id === updatedSub.id ? updatedSub : s
+                  ),
+                }
+              : prev
+          );
+          setActiveSubmission((prev) =>
+            prev && prev.id === updatedSub.id ? updatedSub : prev
+          );
+        }
+      } else {
+        await refreshBootstrapSilently();
+      }
+    } catch {
+      await refreshBootstrapSilently();
+    }
+  };
+
+  const handleToggleDraftBookmark = async (draftKey: string, bookmarked: boolean) => {
+    const existing = db?.drafts[draftKey];
+    let titleHint = existing?.bookmarkTitle;
+    if (!titleHint && db) {
+      if (draftKey.startsWith('mock_')) {
+        const m = db.mockTests.find((item) => item.id === draftKey.slice('mock_'.length));
+        titleHint = m?.title;
+      } else if (draftKey.startsWith('task_')) {
+        const t = db.tasks.find((item) => item.id === draftKey.slice('task_'.length));
+        titleHint = t?.title;
+      }
+    }
+
+    setDb((prev) =>
+      prev && prev.drafts[draftKey]
+        ? {
+            ...prev,
+            drafts: {
+              ...prev.drafts,
+              [draftKey]: {
+                ...prev.drafts[draftKey],
+                bookmarked,
+                bookmarkedAt: bookmarked ? new Date().toISOString() : undefined,
+                bookmarkTitle: titleHint ?? prev.drafts[draftKey].bookmarkTitle,
+              },
+            },
+          }
+        : prev
+    );
+
+    try {
+      const res = await fetch(`/api/drafts/${encodeURIComponent(draftKey)}/bookmark`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookmarked, bookmarkTitle: titleHint }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { drafts?: Record<string, DraftEntry> };
+        if (data.drafts) {
+          setDb((prev) => (prev ? { ...prev, drafts: data.drafts! } : prev));
+        }
+      } else {
+        await refreshBootstrapSilently();
+      }
+    } catch {
+      await refreshBootstrapSilently();
+    }
+  };
+
+  const handleDeleteDraft = async (draftKey: string) => {
+    localStorage.removeItem(`draft_${draftKey}_t1`);
+    localStorage.removeItem(`draft_${draftKey}_t2`);
+    setDb((prev) => {
+      if (!prev) return prev;
+      const nextDrafts = { ...prev.drafts };
+      delete nextDrafts[draftKey];
+      return { ...prev, drafts: nextDrafts };
+    });
+    try {
+      await fetch(`/api/drafts/${encodeURIComponent(draftKey)}`, { method: 'DELETE' });
+    } catch {
+      await refreshBootstrapSilently();
+    }
+  };
+
+  const handleResumeDraft = (draftKey: string) => {
+    if (!db) return;
+    const preferredEngine = db.settings.preferredEngine ?? 'internal';
+    const isUntimed = (db.settings.timerMode ?? 'timed') === 'untimed';
+
+    if (draftKey.startsWith('mock_')) {
+      const mockId = draftKey.slice('mock_'.length);
+      const mock = db.mockTests.find((m) => m.id === mockId);
+      const t1 = mock ? db.tasks.find((t) => t.id === mock.task1Id) : undefined;
+      const t2 = mock ? db.tasks.find((t) => t.id === mock.task2Id) : undefined;
+      if (!mock || !t1 || !t2) return;
+      setActiveSession({
+        sessionType: 'mock',
+        mode: 'mock',
+        format: mock.format,
+        engineMode: preferredEngine,
+        mockTest: mock,
+        task1: t1,
+        task2: t2,
+        timerMinutes: isUntimed ? null : mock.totalMinutes,
+        draftKey,
+      });
+      navigateWithScroll('workspace');
+      return;
+    }
+
+    if (draftKey.startsWith('task_')) {
+      const taskId = draftKey.slice('task_'.length);
+      const task = db.tasks.find((t) => t.id === taskId);
+      if (!task) return;
+      setActiveSession({
+        sessionType: 'single',
+        mode: 'practice',
+        format: task.format,
+        engineMode: preferredEngine,
+        task1: task.taskNumber === 1 ? task : undefined,
+        task2: task.taskNumber === 2 ? task : undefined,
+        timerMinutes: isUntimed ? null : task.recommendedMinutes,
+        draftKey,
+      });
+      navigateWithScroll('workspace');
+    }
+  };
+
   const handleSpeakingCompleted = async (
     session: SpeakingSessionRecord,
     updatedProfile: UserProfile
@@ -414,7 +681,9 @@ function AppShell() {
   }
 
   const isStudioFullscreenRoute =
-    route === 'workspace' || route === 'speaking-workspace';
+    route === 'workspace' ||
+    route === 'speaking-workspace' ||
+    (route === 'toefl-games' && toeflPlayingFullscreen);
 
   const a11yClasses = [
     db.userProfile.fontSize === 'large' ? 'a11y-large-text' : '',
@@ -425,7 +694,12 @@ function AppShell() {
     .join(' ');
 
   return (
-    <div className={`min-h-screen bg-[#F8F9FB] text-slate-900 flex flex-col lg:flex-row ${a11yClasses}`}>
+    <div className={`relative min-h-screen text-slate-900 flex flex-col lg:flex-row app-liquid-canvas ${a11yClasses}`}>
+      <LiquidGlassBackdrop
+        reducedMotion={db.userProfile.reducedMotion}
+        highContrast={db.userProfile.highContrast}
+      />
+
       {!isStudioFullscreenRoute && (
         <SidebarNav
           currentRoute={route}
@@ -445,7 +719,7 @@ function AppShell() {
         />
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
         {!isStudioFullscreenRoute && (
           <TopContextBar
             currentRoute={route}
@@ -471,12 +745,42 @@ function AppShell() {
               speakingSessions={db.speakingSessions}
               errorJournal={db.errorJournal}
               tasks={db.tasks}
+              mockTests={db.mockTests}
+              drafts={db.drafts}
               userProfile={db.userProfile}
               leaderboard={db.leaderboard}
-              onNavigate={setRoute}
+              dailyTip={db.dailyTip ?? null}
+              feedbackLanguage={db.settings.feedbackLanguage}
+              achievements={achievementsEval.achievements}
+              onDailyTipUpdated={(tip) =>
+                setDb((prev) => (prev ? { ...prev, dailyTip: tip } : prev))
+              }
+              onRecordLocalActivity={(ts) => setLocalActivityAt(ts)}
+              onNavigate={navigateWithScroll}
               onOpenSubmission={handleOpenSubmission}
               onOpenSpeakingSession={handleOpenSpeakingSession}
-              onStartTask={(task) => handleStartTask(task, 'practice', null)}
+              onStartTask={(task) =>
+                handleStartTask(
+                  task,
+                  'practice',
+                  (db.settings.timerMode ?? 'timed') === 'untimed'
+                    ? null
+                    : task.recommendedMinutes
+                )
+              }
+              onStartMock={(mock) => handleStartMock(mock)}
+              onResumeDraft={handleResumeDraft}
+              onViewWeakPoints={() => {
+                setRoute('progress');
+                window.setTimeout(() => {
+                  const el = document.getElementById('error-journal-section');
+                  if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } else {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }, 80);
+              }}
               onUpdateProfile={handleUpdateProfile}
             />
           )}
@@ -492,10 +796,32 @@ function AppShell() {
             />
           )}
 
+          {route === 'writing-dashboard' && (
+            <WritingDashboardView
+              tasks={db.tasks}
+              mockTests={db.mockTests}
+              submissions={db.submissions}
+              drafts={db.drafts}
+              errorJournal={db.errorJournal}
+              settings={db.settings}
+              onNavigate={navigateWithScroll}
+              onStartTask={handleStartTask}
+              onStartMock={handleStartMock}
+              onOpenSubmission={handleOpenSubmission}
+              onToggleSubmissionBookmark={handleToggleSubmissionBookmark}
+              onToggleDraftBookmark={handleToggleDraftBookmark}
+              onResumeDraft={handleResumeDraft}
+              onDeleteDraft={handleDeleteDraft}
+              onUpdateSettings={handleUpdateSettings}
+            />
+          )}
+
           {route === 'mock' && (
             <MockTestListView
               mockTests={db.mockTests}
               tasks={db.tasks}
+              defaultEngineMode={db.settings.preferredEngine ?? 'internal'}
+              defaultTimerMode={db.settings.timerMode ?? 'timed'}
               onStartMock={handleStartMock}
             />
           )}
@@ -504,6 +830,8 @@ function AppShell() {
             <TaskPracticeListView
               taskNumber={1}
               tasks={db.tasks}
+              defaultEngineMode={db.settings.preferredEngine ?? 'internal'}
+              defaultTimerMode={db.settings.timerMode ?? 'timed'}
               onStartTask={handleStartTask}
             />
           )}
@@ -512,6 +840,8 @@ function AppShell() {
             <TaskPracticeListView
               taskNumber={2}
               tasks={db.tasks}
+              defaultEngineMode={db.settings.preferredEngine ?? 'internal'}
+              defaultTimerMode={db.settings.timerMode ?? 'timed'}
               onStartTask={handleStartTask}
             />
           )}
@@ -577,7 +907,9 @@ function AppShell() {
               errorJournal={db.errorJournal}
               exercises={db.exercises}
               flashcards={db.flashcards}
+              userProfile={db.userProfile}
               onOpenSubmission={handleOpenSubmission}
+              onToggleSubmissionBookmark={handleToggleSubmissionBookmark}
               onOpenSpeakingSession={handleOpenSpeakingSession}
               onExercisesUpdated={(exercises) =>
                 setDb((prev) => (prev ? { ...prev, exercises } : prev))
@@ -588,13 +920,22 @@ function AppShell() {
               onFlashcardsUpdated={(flashcards) =>
                 setDb((prev) => (prev ? { ...prev, flashcards } : prev))
               }
+              onUpdateProfile={handleUpdateProfile}
+              onOpenGoalSettings={() => navigateWithScroll('settings')}
               onUserDataCleared={refreshBootstrapSilently}
             />
+          )}
+
+          {route === 'toefl-games' && (
+            <div className={toeflPlayingFullscreen ? '' : 'max-w-[1320px] mx-auto px-4 sm:px-6 py-8'}>
+              <ToeflGameHub onPlayingStateChange={setToeflPlayingFullscreen} />
+            </div>
           )}
 
           {route === 'settings' && (
             <SettingsView
               userProfile={db.userProfile}
+              achievements={achievementsEval.achievements}
               onUpdateProfile={handleUpdateProfile}
               onAudioDeleted={async () => {
                 const res = await fetch('/api/speaking/audio', { method: 'DELETE' });
@@ -689,9 +1030,17 @@ function AppShell() {
               initialDraft={db.drafts[activeSession.draftKey]}
               onExit={() => {
                 setActiveSession(null);
-                setRoute('home');
+                setRoute('writing-dashboard');
+                void refreshBootstrapSilently();
               }}
               onCompleted={handleSubmissionCompleted}
+              onDraftUpdated={(draft) =>
+                setDb((prev) =>
+                  prev
+                    ? { ...prev, drafts: { ...prev.drafts, [draft.key]: draft } }
+                    : prev
+                )
+              }
             />
           )}
 
@@ -711,6 +1060,7 @@ function AppShell() {
             <ReportView
               submission={activeSubmission}
               tasks={db.tasks}
+              preferredEngine={db.settings.preferredEngine ?? 'internal'}
               onBack={() => setRoute('progress')}
               onSubmissionUpdated={handleSubmissionUpdated}
               onRepeatTask={(task) => handleStartTask(task, 'practice', null)}
@@ -728,7 +1078,7 @@ function AppShell() {
         </main>
 
         {!isStudioFullscreenRoute && (
-          <footer className="border-t border-slate-200 bg-white mt-12">
+          <footer className="liquid-glass-chrome border-t border-white/75 mt-12">
             <div className="max-w-[1160px] mx-auto px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
               <span>IELTS Writing &amp; Speaking Lab · Диагностика и тренировка</span>
               <span>Примерный балл платформы (AI estimate) · Не заменяет официальный сертификат IELTS</span>
@@ -741,6 +1091,9 @@ function AppShell() {
         <PreExamCheckModal
           title={pendingExam.title}
           requireMicrophone={pendingExam.kind === 'speaking'}
+          timerMinutes={
+            pendingExam.kind === 'writing' ? pendingExam.session.timerMinutes : undefined
+          }
           onCancel={() => setPendingExam(null)}
           onStart={(enteredFullscreen) => {
             if (pendingExam.kind === 'writing') {
@@ -769,6 +1122,17 @@ function AppShell() {
           setRoute('progress');
         }}
       />
+
+      {!levelUpEvent && (
+        <AchievementUnlockToast
+          achievement={unlockedToast}
+          onDismiss={() => setUnlockedToast(null)}
+          onViewAll={() => {
+            setUnlockedToast(null);
+            navigateWithScroll('settings');
+          }}
+        />
+      )}
 
       {!isStudioFullscreenRoute && !pendingExam && (
         <OnboardingGuide

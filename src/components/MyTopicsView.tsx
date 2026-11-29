@@ -245,7 +245,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
         {/* Creation Form */}
         <form
           onSubmit={handleSaveTopic}
-          className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+          className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
         >
           <h2 className="text-lg font-semibold text-slate-900">Создать новое задание</h2>
 
@@ -497,7 +497,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           </div>
 
           {customTopics.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center liquid-glass-interactive">
               <p className="text-sm font-medium text-slate-800">Пока нет личных тем</p>
               <p className="text-xs text-slate-500 mt-1">
                 Создайте тему слева — она сохранится на сервере, и вы сможете вернуться к ней в любой момент.
@@ -508,7 +508,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
               {customTopics.map((topic) => (
                 <div
                   key={topic.id}
-                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
+                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 liquid-glass-interactive"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>

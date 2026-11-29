@@ -27,7 +27,7 @@ export const LevelUpNotification: React.FC<LevelUpNotificationProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-16 right-4 sm:right-6 z-50 w-[calc(100vw-2rem)] max-w-sm hero-pastel-mesh border border-slate-200 rounded-2xl shadow-lg p-4 transition-all duration-200"
+      className="fixed top-16 right-4 sm:right-6 z-50 w-[calc(100vw-2rem)] max-w-sm hero-pastel-mesh liquid-glass-modal liquid-glass-interactive rounded-2xl p-4 transition-all duration-200"
     >
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-xl bg-[#FF4B3A] text-white flex items-center justify-center shrink-0 shadow-xs">

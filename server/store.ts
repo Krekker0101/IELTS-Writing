@@ -9,6 +9,9 @@ import type {
   TextAnnotation,
   UserProfile,
 } from '../src/types/ielts.ts';
+import { evaluateAchievements } from '../src/utils/achievements.ts';
+import { extractSentenceSnippetFromText } from '../src/utils/sentenceSnippet.ts';
+import { getRubricDescriptorPhrases } from './ieltsRubricService.ts';
 import { INITIAL_DB } from './seedData.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -18,6 +21,21 @@ export function ensureDataDir(): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
+}
+
+export function syncDbAchievements(db: AppDatabase): AppDatabase {
+  const { mergedUnlocked } = evaluateAchievements({
+    userProfile: db.userProfile,
+    submissions: db.submissions,
+    speakingSessions: db.speakingSessions,
+    errorJournal: db.errorJournal,
+    flashcards: db.flashcards,
+  });
+  db.userProfile = {
+    ...db.userProfile,
+    unlockedAchievements: mergedUnlocked,
+  };
+  return db;
 }
 
 export function readDb(): AppDatabase {
@@ -30,7 +48,7 @@ export function readDb(): AppDatabase {
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<AppDatabase>;
-    return {
+    const hydrated: AppDatabase = {
       tasks: Array.isArray(parsed.tasks) && parsed.tasks.length > 0 ? parsed.tasks : structuredClone(INITIAL_DB.tasks),
       mockTests: Array.isArray(parsed.mockTests) && parsed.mockTests.length > 0 ? parsed.mockTests : structuredClone(INITIAL_DB.mockTests),
       submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
@@ -39,7 +57,10 @@ export function readDb(): AppDatabase {
       flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
       complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
       drafts: parsed.drafts && typeof parsed.drafts === 'object' ? parsed.drafts : {},
-      settings: parsed.settings ?? structuredClone(INITIAL_DB.settings),
+      settings: {
+        ...structuredClone(INITIAL_DB.settings),
+        ...(parsed.settings ?? {}),
+      },
       speakingTopics:
         Array.isArray(parsed.speakingTopics) && parsed.speakingTopics.length > 0
           ? parsed.speakingTopics
@@ -57,7 +78,11 @@ export function readDb(): AppDatabase {
         Array.isArray(parsed.leaderboard) && parsed.leaderboard.length > 0
           ? parsed.leaderboard
           : structuredClone(INITIAL_DB.leaderboard),
+      dailyTip: parsed.dailyTip ?? null,
+      aiUsageLog: Array.isArray(parsed.aiUsageLog) ? parsed.aiUsageLog : [],
+      lastCalibration: parsed.lastCalibration ?? null,
     };
+    return syncDbAchievements(hydrated);
   } catch {
     const fresh = structuredClone(INITIAL_DB);
     writeDb(fresh);
@@ -67,6 +92,7 @@ export function readDb(): AppDatabase {
 
 export function writeDb(db: AppDatabase): void {
   ensureDataDir();
+  syncDbAchievements(db);
   const tmpFile = `${DB_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf-8');
   fs.renameSync(tmpFile, DB_FILE);
@@ -106,6 +132,8 @@ export function rebuildErrorJournal(
       subRule: string;
       category: TextAnnotation['category'];
       occurrences: number;
+      wasCorrectedCount: number;
+      recurredCount: number;
       lastSeenAt: string;
       examples: ErrorJournalEntry['examples'];
     }
@@ -115,26 +143,59 @@ export function rebuildErrorJournal(
     const parts = [sub.task1, sub.task2].filter(Boolean);
     for (const part of parts) {
       if (!part) continue;
-      // Use latest revision for active error state, or first revision to capture original learning mistakes
       const latest = part.revisions[part.revisions.length - 1];
       if (!latest) continue;
       totalWordsEvaluated += Math.max(1, latest.wordCount);
 
-      const confirmedErrors = latest.evaluation.annotations.filter((a) => a.severity === 'error');
-      for (const ann of confirmedErrors) {
+      // Count errors fixed across revisions (present in v1, absent in latest)
+      const firstRev = part.revisions[0];
+      const latestConfirmed = latest.evaluation.annotations.filter((a) => a.severity === 'error');
+      const latestKeys = new Set(
+        latestConfirmed.map((a) => `${a.category}::${a.subRule || a.category}`.toLowerCase())
+      );
+
+      if (part.revisions.length > 1 && firstRev) {
+        for (const oldAnn of firstRev.evaluation.annotations.filter((a) => a.severity === 'error')) {
+          const oldKey = `${oldAnn.category}::${oldAnn.subRule || oldAnn.category}`.toLowerCase();
+          if (!latestKeys.has(oldKey)) {
+            const existing = bucket.get(oldKey);
+            if (existing) {
+              existing.wasCorrectedCount += 1;
+            }
+          }
+        }
+      }
+
+      const resolvedMap = latest.resolvedAnnotations ?? {};
+      for (const ann of latestConfirmed) {
         const subRule = ann.subRule || ann.category;
         const key = `${ann.category}::${subRule}`.toLowerCase();
         const existing = bucket.get(key);
+        const resState = resolvedMap[ann.id];
+        const isResolved = resState?.status === 'accepted' || resState?.status === 'edited';
+        const sentenceSnippet =
+          extractSentenceSnippetFromText(
+            latest.essayText,
+            ann.originalPhrase,
+            ann.startIndex,
+            ann.endIndex
+          ) ?? undefined;
         const example = {
           submissionId: sub.id,
           taskTitle: part.taskTitle,
+          taskType: part.taskType,
+          engineUsed: latest.evaluation.engineUsed ?? 'external_ai',
           originalPhrase: ann.originalPhrase,
-          correction: ann.correction,
+          sentenceSnippet,
+          correction: resState?.customText || ann.correction,
           explanation: ann.explanation,
+          resolved: isResolved,
           createdAt: latest.createdAt,
         };
         if (existing) {
           existing.occurrences += 1;
+          existing.recurredCount += 1;
+          if (isResolved) existing.wasCorrectedCount += 1;
           if (latest.createdAt > existing.lastSeenAt) {
             existing.lastSeenAt = latest.createdAt;
           }
@@ -147,6 +208,8 @@ export function rebuildErrorJournal(
             subRule,
             category: ann.category,
             occurrences: 1,
+            wasCorrectedCount: isResolved ? 1 : 0,
+            recurredCount: 0,
             lastSeenAt: latest.createdAt,
             examples: [example],
           });
@@ -168,6 +231,8 @@ export function rebuildErrorJournal(
       normalizedPer1000Words: Number(((item.occurrences / denom) * 1000).toFixed(2)),
       masteryStreak: prev?.streak ?? 0,
       mastered: prev?.mastered ?? false,
+      wasCorrectedCount: item.wasCorrectedCount,
+      recurredCount: item.recurredCount,
       lastSeenAt: item.lastSeenAt,
       examples: item.examples,
     });
@@ -232,7 +297,14 @@ export function updateEvaluationWithServerAnchors(
   anchored.sort((a, b) => a.startIndex - b.startIndex);
 
   // Deterministic IELTS sanity guardrails to prevent LLM grade inflation
-  const wordCount = countWords(essayText);
+  const rawWordCount = countWords(essayText);
+  const fillerSeverity = evaluation.fillerAnalysis?.severity ?? 'none';
+  const wordCount =
+    evaluation.fillerAnalysis &&
+    fillerSeverity !== 'none' &&
+    typeof evaluation.fillerAnalysis.substantiveWordCount === 'number'
+      ? Math.min(rawWordCount, evaluation.fillerAnalysis.substantiveWordCount)
+      : rawWordCount;
   const paragraphCount = essayText
     .trim()
     .split(/\n+/)
@@ -248,10 +320,13 @@ export function updateEvaluationWithServerAnchors(
   const lexicalErrors = confirmedErrors.filter((a) =>
     ['Vocabulary', 'Collocations', 'Spelling', 'Register and Style'].includes(a.category)
   ).length;
+  const dataOrTaskErrors = confirmedErrors.filter((a) =>
+    ['Data Inaccuracy', 'Logic and Argumentation', 'Task Achievement / Task Response'].includes(a.category)
+  ).length;
   const unmetChecklistCount = (evaluation.contentChecklist || []).filter((c) => !c.met).length;
 
   const normBase = taskNumber === 1 ? 150 : 250;
-  const densityScale = normBase / Math.max(80, wordCount);
+  const densityScale = normBase / Math.max(80, rawWordCount);
   const scaledGrammar = grammarErrors * densityScale;
   const scaledLexical = lexicalErrors * densityScale;
 
@@ -271,11 +346,13 @@ export function updateEvaluationWithServerAnchors(
   if (unmetChecklistCount >= 3) taskCap = Math.min(taskCap, 4.5);
   else if (unmetChecklistCount === 2) taskCap = Math.min(taskCap, 5.5);
   else if (unmetChecklistCount === 1) taskCap = Math.min(taskCap, 6.5);
+  if (dataOrTaskErrors >= 2) taskCap = Math.min(taskCap, 5.5);
+  else if (dataOrTaskErrors === 1) taskCap = Math.min(taskCap, 6.5);
 
   let coherenceCap = 9.0;
-  if (wordCount >= 120 && paragraphCount <= 1) {
+  if (rawWordCount >= 120 && paragraphCount <= 1) {
     coherenceCap = 5.0;
-  } else if (wordCount >= 180 && paragraphCount <= 2) {
+  } else if (rawWordCount >= 180 && paragraphCount <= 2) {
     coherenceCap = 6.0;
   }
   if (wordCount < (taskNumber === 1 ? 90 : 140)) {
@@ -283,14 +360,39 @@ export function updateEvaluationWithServerAnchors(
   }
 
   let grammarCap = 9.0;
-  if (grammarErrors >= 7 || scaledGrammar >= 7.5) grammarCap = 5.5;
-  else if (grammarErrors >= 4 || scaledGrammar >= 4.0) grammarCap = 6.5;
-  else if (grammarErrors >= 2 || scaledGrammar >= 2.0) grammarCap = 7.5;
+  if (grammarErrors >= 14 || scaledGrammar >= 13.0) grammarCap = 4.5;
+  else if (grammarErrors >= 9 || scaledGrammar >= 8.5) grammarCap = 5.0;
+  else if (grammarErrors >= 6 || scaledGrammar >= 5.5) grammarCap = 5.5;
+  else if (grammarErrors >= 4 || scaledGrammar >= 3.8) grammarCap = 6.0;
+  else if (grammarErrors >= 3 || scaledGrammar >= 2.5) grammarCap = 6.5;
+  else if (grammarErrors >= 2 || scaledGrammar >= 1.6) grammarCap = 7.5;
 
   let lexicalCap = 9.0;
-  if (lexicalErrors >= 6 || scaledLexical >= 6.0) lexicalCap = 5.5;
-  else if (lexicalErrors >= 3 || scaledLexical >= 3.0) lexicalCap = 6.5;
-  else if (lexicalErrors >= 2 || scaledLexical >= 1.8) lexicalCap = 7.5;
+  if (lexicalErrors >= 10 || scaledLexical >= 9.0) lexicalCap = 4.5;
+  else if (lexicalErrors >= 7 || scaledLexical >= 6.5) lexicalCap = 5.0;
+  else if (lexicalErrors >= 5 || scaledLexical >= 4.5) lexicalCap = 5.5;
+  else if (lexicalErrors >= 3 || scaledLexical >= 2.8) lexicalCap = 6.0;
+  else if (lexicalErrors >= 2 || scaledLexical >= 1.6) lexicalCap = 7.0;
+
+  // Penalize generic boilerplate / memorized template filler per IELTS Public Band Descriptors
+  if (fillerSeverity === 'high') {
+    taskCap = Math.min(taskCap, 5.5);
+    lexicalCap = Math.min(lexicalCap, 5.5);
+    coherenceCap = Math.min(coherenceCap, 6.0);
+  } else if (fillerSeverity === 'moderate') {
+    taskCap = Math.min(taskCap, 6.0);
+    lexicalCap = Math.min(lexicalCap, 6.0);
+  }
+
+  // Enforce IELTS Coherence & Cohesion caps when thematic fragmentation is detected across paragraphs
+  const fragSeverity = evaluation.flowAndCohesion?.fragmentationSeverity;
+  if (fragSeverity === 'severe') {
+    coherenceCap = Math.min(coherenceCap, 5.5);
+  } else if (fragSeverity === 'moderate') {
+    coherenceCap = Math.min(coherenceCap, 6.0);
+  } else if (fragSeverity === 'mild') {
+    coherenceCap = Math.min(coherenceCap, 7.0);
+  }
 
   // Under-length submissions lack sufficient sample to demonstrate Band 6.5+/7.5+ lexis & grammar
   if (taskNumber === 1) {
@@ -318,23 +420,43 @@ export function updateEvaluationWithServerAnchors(
   }
 
   const validCriteria = (evaluation.criteria || []).slice(0, 4).map((c) => {
-    let band = roundToHalfBand(Number(c.band) || 5.0);
+    const preCapBand = roundToHalfBand(Number(c.band) || 5.0);
+    let band = preCapBand;
     const lowerName = (c.name || '').toLowerCase();
+    let critKey: 'TA' | 'TR' | 'CC' | 'LR' | 'GRA' = 'GRA';
     if (lowerName.includes('task')) {
+      critKey = taskNumber === 1 ? 'TA' : 'TR';
       band = Math.min(band, taskCap);
     } else if (lowerName.includes('coherence')) {
+      critKey = 'CC';
       band = Math.min(band, coherenceCap);
     } else if (lowerName.includes('lexical')) {
+      critKey = 'LR';
       band = Math.min(band, lexicalCap);
     } else if (lowerName.includes('gramma')) {
+      critKey = 'GRA';
       band = Math.min(band, grammarCap);
     }
     if (strictness === 'strict' && band >= 6.5 && (confirmedErrors.length >= 4 || unmetChecklistCount >= 1)) {
       band = Math.max(4.0, band - 0.5);
     }
+    const finalBand = roundToHalfBand(band);
+    if (finalBand < preCapBand) {
+      const oldTag = preCapBand.toFixed(1);
+      const newTag = finalBand.toFixed(1);
+      return {
+        ...c,
+        band: finalBand,
+        matchedDescriptorPhrases: getRubricDescriptorPhrases(critKey, finalBand),
+        explanation: c.explanation ? c.explanation.replaceAll(oldTag, newTag) : c.explanation,
+        whyNotHigherBand: c.whyNotHigherBand
+          ? c.whyNotHigherBand.replaceAll(oldTag, newTag)
+          : c.whyNotHigherBand,
+      };
+    }
     return {
       ...c,
-      band: roundToHalfBand(band),
+      band: finalBand,
     };
   });
 

@@ -1,13 +1,32 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
+  Calendar,
   CheckCircle2,
+  Clock,
+  Cpu,
   Download,
+  Flame,
+  GraduationCap,
+  Layers,
   Loader2,
+  Scale,
+  Settings,
+  ShieldCheck,
   Sparkles,
+  Target,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
 import {
+  Area,
+  Bar,
+  BarChart,
   CartesianGrid,
+  Cell,
+  ComposedChart,
   Line,
   LineChart,
   ReferenceLine,
@@ -18,13 +37,30 @@ import {
 } from 'recharts';
 import type {
   ErrorJournalEntry,
+  MasteryQuizPayload,
+  MasteryQuizQuestion,
   PersonalizedExercise,
   SpeakingSessionRecord,
   Submission,
+  UserProfile,
   VocabularyFlashcard,
 } from '../types/ielts';
 import { useAIStatus } from '../contexts/AIStatusContext';
 import { VocabularyFlashcards } from './VocabularyFlashcards';
+import { MasteryQuizPanel } from './MasteryQuizPanel';
+import { MilestoneTimeline } from './MilestoneTimeline';
+import {
+  addDays,
+  allocateDailyMinutes,
+  loadOrCreateLocalDevicePlan,
+  saveLocalDevicePlan,
+  toIsoDateLocal,
+  type SkillKey,
+} from '../utils/localStudyPlan';
+import {
+  resolveErrorExampleSentenceSnippet,
+  splitSnippetForHighlight,
+} from '../utils/sentenceSnippet';
 
 interface ProgressViewProps {
   submissions: Submission[];
@@ -32,11 +68,18 @@ interface ProgressViewProps {
   errorJournal: ErrorJournalEntry[];
   exercises: PersonalizedExercise[];
   flashcards: VocabularyFlashcard[];
+  userProfile?: UserProfile;
   onOpenSubmission: (sub: Submission) => void;
+  onToggleSubmissionBookmark?: (
+    submissionId: string,
+    bookmarked: boolean
+  ) => Promise<void> | void;
   onOpenSpeakingSession?: (session: SpeakingSessionRecord) => void;
   onExercisesUpdated: (exercises: PersonalizedExercise[]) => void;
   onJournalUpdated: (journal: ErrorJournalEntry[]) => void;
   onFlashcardsUpdated: (flashcards: VocabularyFlashcard[]) => void;
+  onUpdateProfile?: (patch: Partial<UserProfile>) => Promise<void>;
+  onOpenGoalSettings?: () => void;
   onUserDataCleared: () => void;
 }
 
@@ -46,11 +89,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   errorJournal,
   exercises,
   flashcards,
+  userProfile,
   onOpenSubmission,
+  onToggleSubmissionBookmark,
   onOpenSpeakingSession,
   onExercisesUpdated,
   onJournalUpdated,
   onFlashcardsUpdated,
+  onUpdateProfile,
+  onOpenGoalSettings,
   onUserDataCleared,
 }) => {
   const { beginProcessing, endProcessing } = useAIStatus();
@@ -58,9 +105,42 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     errorJournal[0]?.key ?? null
   );
   const [isGeneratingEx, setIsGeneratingEx] = useState(false);
+  const [exerciseEngine, setExerciseEngine] = useState<'internal' | 'external'>('internal');
   const [exError, setExError] = useState<string | null>(null);
+  const [flashcardEngine, setFlashcardEngine] = useState<'internal' | 'external'>('internal');
+  const [isAutoGeneratingFlashcards, setIsAutoGeneratingFlashcards] = useState(false);
+  const [flashcardBanner, setFlashcardBanner] = useState<{
+    id: number;
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const flashcardsSectionRef = useRef<HTMLElement | null>(null);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [compareSubAId, setCompareSubAId] = useState<string>(submissions[1]?.id ?? '');
+  const [compareSubBId, setCompareSubBId] = useState<string>(submissions[0]?.id ?? '');
+  const [hoveredHeatmapIso, setHoveredHeatmapIso] = useState<string | null>(null);
+  const [selectedMonthDayIso, setSelectedMonthDayIso] = useState<string | null>(null);
+  const [heatmapRange, setHeatmapRange] = useState<'year' | '12w'>('year');
+  const [misusedWordFilter, setMisusedWordFilter] = useState<'all' | 'lexical' | 'grammar'>('all');
+  const [wordStrengthFilter, setWordStrengthFilter] = useState<
+    'all' | 'needs_practice' | 'developing' | 'strong'
+  >('all');
+  const [bandTrendWindow, setBandTrendWindow] = useState<'10' | '20' | 'all'>('10');
+  const [masteryQuizEngine, setMasteryQuizEngine] = useState<'internal' | 'external'>('internal');
+  const [activeMasteryQuiz, setActiveMasteryQuiz] = useState<MasteryQuizPayload | null>(null);
+  const [isGeneratingMasteryQuiz, setIsGeneratingMasteryQuiz] = useState(false);
+  const [masteryQuizError, setMasteryQuizError] = useState<string | null>(null);
+  const [showMasteryQuizPanel, setShowMasteryQuizPanel] = useState(false);
+  const masteryQuizSectionRef = useRef<HTMLDivElement | null>(null);
+  const [goalEditorOpen, setGoalEditorOpen] = useState(false);
+  const [goalDraftMinutes, setGoalDraftMinutes] = useState<number>(
+    userProfile?.dailyGoalMinutes && userProfile.dailyGoalMinutes >= 5
+      ? userProfile.dailyGoalMinutes
+      : 60
+  );
+  const [isSavingGoal, setIsSavingGoal] = useState(false);
+  const [goalSavedNotice, setGoalSavedNotice] = useState(false);
 
   const hasSourceErrors = useMemo(() => {
     if (errorJournal.length > 0) return true;
@@ -225,6 +305,126 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     return { bandPoints: pts, totalInModule: sorted.length };
   }, [submissions, speakingSessions, chartModule, timeRange, revisionBasis]);
 
+  const bandTrendlineStats = useMemo(() => {
+    const targetBand =
+      userProfile?.targetBand && userProfile.targetBand >= 4 && userProfile.targetBand <= 9
+        ? Number(userProfile.targetBand.toFixed(1))
+        : 7.5;
+
+    const chronological = [...submissions].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+
+    const windowed =
+      bandTrendWindow === '10'
+        ? chronological.slice(-10)
+        : bandTrendWindow === '20'
+        ? chronological.slice(-20)
+        : chronological;
+
+    const rawPoints = windowed
+      .map((s, idx) => {
+        const r1 = s.task1?.revisions[s.task1.revisions.length - 1];
+        const r2 = s.task2?.revisions[s.task2.revisions.length - 1];
+        let estimatedBand = s.overallWritingBand;
+        if (typeof estimatedBand !== 'number') {
+          if (r1 && r2) {
+            estimatedBand =
+              Math.round(((r1.evaluation.taskBand + r2.evaluation.taskBand * 2) / 3) * 2) / 2;
+          } else if (r2) {
+            estimatedBand = r2.evaluation.taskBand;
+          } else if (r1) {
+            estimatedBand = r1.evaluation.taskBand;
+          }
+        }
+        if (typeof estimatedBand !== 'number' || estimatedBand <= 0) return null;
+
+        const words = (r1?.wordCount ?? 0) + (r2?.wordCount ?? 0);
+        const taskScopeLabel =
+          s.task1 && s.task2 ? 'Mock Test' : s.task2 ? 'Task 2' : 'Task 1';
+
+        return {
+          id: s.id,
+          idx,
+          indexLabel: `#${idx + 1}`,
+          dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+          }),
+          fullDate: new Date(s.createdAt).toLocaleString('ru-RU', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          title:
+            s.mockTestTitle ??
+            s.task2?.taskTitle ??
+            s.task1?.taskTitle ??
+            `Эссе #${idx + 1}`,
+          formatLabel: s.format === 'academic' ? 'Academic' : 'General Training',
+          taskScopeLabel,
+          words,
+          estimatedBand: Number(estimatedBand.toFixed(1)),
+          targetBand,
+          deltaToTarget: Number((estimatedBand - targetBand).toFixed(1)),
+        };
+      })
+      .filter((pt): pt is NonNullable<typeof pt> => Boolean(pt));
+
+    // Least-squares linear regression for Trendline
+    const n = rawPoints.length;
+    let slope = 0;
+    let intercept = rawPoints[0]?.estimatedBand ?? 0;
+    if (n >= 2) {
+      const meanX = (n - 1) / 2;
+      const meanY = rawPoints.reduce((sum, p) => sum + p.estimatedBand, 0) / n;
+      let num = 0;
+      let den = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = i - meanX;
+        num += dx * (rawPoints[i].estimatedBand - meanY);
+        den += dx * dx;
+      }
+      slope = den > 0 ? num / den : 0;
+      intercept = meanY - slope * meanX;
+    }
+
+    const points = rawPoints.map((pt, i) => ({
+      ...pt,
+      trendBand: Number(Math.max(0, Math.min(9, intercept + slope * i)).toFixed(2)),
+    }));
+
+    const latestBand = n > 0 ? points[n - 1].estimatedBand : null;
+    const firstBand = n > 0 ? points[0].estimatedBand : null;
+    const netDelta =
+      latestBand !== null && firstBand !== null && n >= 2
+        ? Number((latestBand - firstBand).toFixed(1))
+        : null;
+    const gapToTarget =
+      latestBand !== null ? Number((targetBand - latestBand).toFixed(1)) : null;
+    const bestBand =
+      n > 0 ? Math.max(...points.map((p) => p.estimatedBand)) : null;
+    const avgBand =
+      n > 0
+        ? Number(
+            (points.reduce((sum, p) => sum + p.estimatedBand, 0) / n).toFixed(1)
+          )
+        : null;
+
+    return {
+      points,
+      totalSubmissions: chronological.length,
+      targetBand,
+      latestBand,
+      netDelta,
+      gapToTarget,
+      bestBand,
+      avgBand,
+      slopePerEssay: Number(slope.toFixed(2)),
+    };
+  }, [submissions, userProfile?.targetBand, bandTrendWindow]);
+
   const seriesMeta = useMemo(() => {
     if (chartModule === 'speaking') {
       return [
@@ -313,15 +513,847 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     }));
   }, [submissions]);
 
+  const formatAndTaskSummary = useMemo(() => {
+    const t1: number[] = [];
+    const t2: number[] = [];
+    const acad: number[] = [];
+    const gen: number[] = [];
+    for (const s of submissions) {
+      const r1 = s.task1?.revisions[s.task1.revisions.length - 1];
+      const r2 = s.task2?.revisions[s.task2.revisions.length - 1];
+      if (r1) t1.push(r1.evaluation.taskBand);
+      if (r2) t2.push(r2.evaluation.taskBand);
+      const overall =
+        s.overallWritingBand ?? r2?.evaluation.taskBand ?? r1?.evaluation.taskBand;
+      if (typeof overall === 'number') {
+        if (s.format === 'general') gen.push(overall);
+        else acad.push(overall);
+      }
+    }
+    const avg = (arr: number[]) =>
+      arr.length > 0 ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1) : '—';
+    return {
+      task1Avg: avg(t1),
+      task1Count: t1.length,
+      task2Avg: avg(t2),
+      task2Count: t2.length,
+      academicAvg: avg(acad),
+      academicCount: acad.length,
+      generalAvg: avg(gen),
+      generalCount: gen.length,
+    };
+  }, [submissions]);
+
+  const weeklyActivity = useMemo(() => {
+    const localPlan = loadOrCreateLocalDevicePlan(
+      userProfile
+        ? {
+            format: userProfile.format,
+            currentBand: userProfile.currentBand,
+            targetBand: userProfile.targetBand,
+            examDate: userProfile.examDate,
+            dailyGoalMinutes: userProfile.dailyGoalMinutes,
+            taperDaysBeforeExam: userProfile.taperDaysBeforeExam,
+            restDays: userProfile.restDays,
+            learnerName: userProfile.name,
+          }
+        : undefined
+    );
+
+    const dailyGoalMinutes =
+      userProfile?.dailyGoalMinutes && userProfile.dailyGoalMinutes >= 5
+        ? userProfile.dailyGoalMinutes
+        : localPlan.dailyGoalMinutes || 60;
+
+    const allocated = allocateDailyMinutes(
+      dailyGoalMinutes,
+      localPlan.skillBands,
+      localPlan.targetBand
+    );
+    const restDaySplit: Record<SkillKey, number> = {
+      listening: 10,
+      reading: 5,
+      writing: 5,
+      speaking: 5,
+    };
+
+    const writingSecByDate: Record<string, number> = {};
+    const writingCountByDate: Record<string, number> = {};
+    for (const sub of submissions) {
+      const iso = toIsoDateLocal(new Date(sub.createdAt));
+      const sec = (sub.task1?.timeSpentSec ?? 0) + (sub.task2?.timeSpentSec ?? 0);
+      writingCountByDate[iso] = (writingCountByDate[iso] || 0) + 1;
+      if (sec > 0) {
+        writingSecByDate[iso] = (writingSecByDate[iso] || 0) + sec;
+      } else {
+        const estimatedSec = sub.task1 && sub.task2 ? 1800 : 900;
+        writingSecByDate[iso] = (writingSecByDate[iso] || 0) + estimatedSec;
+      }
+    }
+
+    const speakingSecByDate: Record<string, number> = {};
+    const speakingCountByDate: Record<string, number> = {};
+    for (const sess of speakingSessions) {
+      const iso = toIsoDateLocal(new Date(sess.createdAt));
+      speakingCountByDate[iso] = (speakingCountByDate[iso] || 0) + 1;
+      const sec = sess.durationSec > 0 ? sess.durationSec : 300;
+      speakingSecByDate[iso] = (speakingSecByDate[iso] || 0) + sec;
+    }
+
+    const planMinutesByDate: Record<string, number> = {};
+    const planTasksByDate: Record<string, number> = {};
+    for (const [key, done] of Object.entries(localPlan.completedTasks)) {
+      if (!done) continue;
+      const [iso, skillRaw] = key.split('::');
+      const skill = skillRaw as SkillKey;
+      if (!iso || !skill || !(skill in allocated)) continue;
+      const dateObj = new Date(`${iso}T12:00:00`);
+      const weekdayEn = Number.isNaN(dateObj.getTime())
+        ? ''
+        : dateObj.toLocaleDateString('en-US', { weekday: 'long' });
+      const isRest = localPlan.restDays.includes(weekdayEn);
+      const mins = isRest ? restDaySplit[skill] : allocated[skill];
+      planMinutesByDate[iso] = (planMinutesByDate[iso] || 0) + mins;
+      planTasksByDate[iso] = (planTasksByDate[iso] || 0) + 1;
+    }
+
+    const now = new Date();
+    const todayIso = toIsoDateLocal(now);
+
+    // Compute consecutive streak progression across a full 372-day lookback window
+    const streakByDate: Record<string, number> = {};
+    let runningStreak = 0;
+    for (let offset = -372; offset <= 0; offset++) {
+      const d = addDays(now, offset);
+      const iso = toIsoDateLocal(d);
+      const hasStudyActivity =
+        (writingSecByDate[iso] ?? 0) > 0 ||
+        (speakingSecByDate[iso] ?? 0) > 0 ||
+        (planMinutesByDate[iso] ?? 0) > 0;
+      const isServerActiveDate = Boolean(
+        userProfile?.lastActiveDate === iso && (userProfile?.streakDays ?? 0) > 0
+      );
+
+      if (hasStudyActivity || isServerActiveDate) {
+        runningStreak += 1;
+        if (
+          isServerActiveDate &&
+          userProfile?.streakDays &&
+          userProfile.streakDays > runningStreak
+        ) {
+          runningStreak = userProfile.streakDays;
+        }
+      } else {
+        runningStreak = 0;
+      }
+      streakByDate[iso] = runningStreak;
+    }
+
+    const days = Array.from({ length: 7 }, (_, idx) => {
+      const offset = idx - 6;
+      const d = addDays(now, offset);
+      const iso = toIsoDateLocal(d);
+      const writingMinutes =
+        (writingSecByDate[iso] ?? 0) > 0
+          ? Math.max(1, Math.round(writingSecByDate[iso] / 60))
+          : 0;
+      const speakingMinutes =
+        (speakingSecByDate[iso] ?? 0) > 0
+          ? Math.max(1, Math.round(speakingSecByDate[iso] / 60))
+          : 0;
+      const planMinutes = planMinutesByDate[iso] ?? 0;
+      const totalMinutes = writingMinutes + speakingMinutes + planMinutes;
+      const weekdayShort = d
+        .toLocaleDateString('ru-RU', { weekday: 'short' })
+        .replace('.', '');
+      const dateShort = d.toLocaleDateString('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+      });
+      const fullDate = d.toLocaleDateString('ru-RU', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+      });
+      const isToday = iso === todayIso;
+      const streakDays = streakByDate[iso] ?? 0;
+      const goalReached = totalMinutes >= dailyGoalMinutes;
+
+      return {
+        iso,
+        dayLabel: isToday ? 'Сегодня' : `${weekdayShort}`,
+        axisLabel: isToday ? `Сег. (${dateShort})` : `${weekdayShort} · ${dateShort}`,
+        fullDate,
+        isToday,
+        writingMinutes,
+        speakingMinutes,
+        planMinutes,
+        totalMinutes,
+        streakDays,
+        goalReached,
+        goalPercent: Math.min(100, Math.round((totalMinutes / dailyGoalMinutes) * 100)),
+        sessionsCount:
+          (writingCountByDate[iso] ?? 0) +
+          (speakingCountByDate[iso] ?? 0) +
+          (planTasksByDate[iso] ?? 0),
+      };
+    });
+
+    const totalWeekMinutes = days.reduce((sum, day) => sum + day.totalMinutes, 0);
+    const avgMinutes = Math.round(totalWeekMinutes / 7);
+    const activeDaysCount = days.filter((day) => day.totalMinutes > 0).length;
+    const goalMetDays = days.filter((day) => day.goalReached).length;
+    const maxMinutes = Math.max(
+      dailyGoalMinutes,
+      ...days.map((day) => day.totalMinutes)
+    );
+    const maxStreakInWeek = Math.max(1, ...days.map((day) => day.streakDays));
+    const currentStreak = Math.max(
+      days[days.length - 1]?.streakDays || days[days.length - 2]?.streakDays || 0,
+      userProfile?.streakDays ?? 0
+    );
+
+    const longestStreak = Math.max(
+      userProfile?.streakDays ?? 0,
+      ...Object.values(streakByDate)
+    );
+
+    type HeatmapCell = {
+      iso: string;
+      dayNumber: number;
+      shortDate: string;
+      fullDate: string;
+      totalMinutes: number;
+      writingMinutes: number;
+      speakingMinutes: number;
+      planMinutes: number;
+      sessionsCount: number;
+      streakDays: number;
+      goalPercent: number;
+      goalReached: boolean;
+      intensity: 0 | 1 | 2 | 3 | 4;
+      isToday: boolean;
+      isFuture: boolean;
+      isBeforeWindow: boolean;
+    };
+
+    type HeatmapWeek = {
+      weekKey: string;
+      monthLabel: string;
+      rangeLabel: string;
+      days: HeatmapCell[];
+    };
+
+    const buildHeatmapWeeks = (spanDays: number): HeatmapWeek[] => {
+      const startDate = addDays(now, -(spanDays - 1));
+      const startMonIdx = (startDate.getDay() + 6) % 7; // Mon=0 .. Sun=6
+      const firstGridOffset = -(spanDays - 1) - startMonIdx;
+      const totalGridDays = -firstGridOffset + 1 + (6 - ((now.getDay() + 6) % 7));
+      const weekCount = Math.ceil(totalGridDays / 7);
+
+      const weeks: HeatmapWeek[] = [];
+      let lastLabeledMonth = '';
+
+      for (let w = 0; w < weekCount; w++) {
+        const weekDays: HeatmapCell[] = [];
+        let weekMonthLabel = '';
+        for (let dIdx = 0; dIdx < 7; dIdx++) {
+          const offset = firstGridOffset + w * 7 + dIdx;
+          const d = addDays(now, offset);
+          const iso = toIsoDateLocal(d);
+          const isFuture = offset > 0;
+          const isBeforeWindow = offset < -(spanDays - 1);
+          const outOfWindow = isFuture || isBeforeWindow;
+
+          const writingMinutes =
+            !outOfWindow && (writingSecByDate[iso] ?? 0) > 0
+              ? Math.max(1, Math.round(writingSecByDate[iso] / 60))
+              : 0;
+          const speakingMinutes =
+            !outOfWindow && (speakingSecByDate[iso] ?? 0) > 0
+              ? Math.max(1, Math.round(speakingSecByDate[iso] / 60))
+              : 0;
+          const planMinutes = !outOfWindow ? (planMinutesByDate[iso] ?? 0) : 0;
+          const totalMinutes = writingMinutes + speakingMinutes + planMinutes;
+          const goalReached = !outOfWindow && totalMinutes >= dailyGoalMinutes;
+          const goalPercent = outOfWindow
+            ? 0
+            : Math.min(200, Math.round((totalMinutes / dailyGoalMinutes) * 100));
+          const sessionsCount = outOfWindow
+            ? 0
+            : (writingCountByDate[iso] ?? 0) +
+              (speakingCountByDate[iso] ?? 0) +
+              (planTasksByDate[iso] ?? 0);
+
+          let intensity: 0 | 1 | 2 | 3 | 4 = 0;
+          if (!outOfWindow && totalMinutes > 0) {
+            if (totalMinutes >= Math.round(dailyGoalMinutes * 1.5)) intensity = 4;
+            else if (goalReached) intensity = 3;
+            else if (totalMinutes >= Math.round(dailyGoalMinutes * 0.5)) intensity = 2;
+            else intensity = 1;
+          }
+
+          if (!isBeforeWindow && !isFuture) {
+            const monthShort = d
+              .toLocaleDateString('ru-RU', { month: 'short' })
+              .replace('.', '');
+            if ((d.getDate() <= 7 && dIdx === 0 && monthShort !== lastLabeledMonth) ||
+                (d.getDate() === 1 && monthShort !== lastLabeledMonth) ||
+                (w === 0 && !lastLabeledMonth)) {
+              weekMonthLabel = monthShort;
+              lastLabeledMonth = monthShort;
+            }
+          }
+
+          weekDays.push({
+            iso,
+            dayNumber: d.getDate(),
+            shortDate: d
+              .toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+              .replace('.', ''),
+            fullDate: d.toLocaleDateString('ru-RU', {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            }),
+            totalMinutes,
+            writingMinutes,
+            speakingMinutes,
+            planMinutes,
+            sessionsCount,
+            streakDays: outOfWindow ? 0 : (streakByDate[iso] ?? 0),
+            goalPercent,
+            goalReached,
+            intensity,
+            isToday: iso === todayIso,
+            isFuture,
+            isBeforeWindow,
+          });
+        }
+        const firstValid = weekDays.find((c) => !c.isBeforeWindow && !c.isFuture) ?? weekDays[0];
+        const lastValid =
+          [...weekDays].reverse().find((c) => !c.isBeforeWindow && !c.isFuture) ??
+          weekDays[weekDays.length - 1];
+        weeks.push({
+          weekKey: weekDays[0].iso,
+          monthLabel: weekMonthLabel,
+          rangeLabel:
+            firstValid.iso === lastValid.iso
+              ? firstValid.shortDate
+              : `${firstValid.dayNumber}–${lastValid.shortDate}`,
+          days: weekDays,
+        });
+      }
+      return weeks;
+    };
+
+    const annualWeeks = buildHeatmapWeeks(365);
+    const recent12Weeks = buildHeatmapWeeks(84);
+    const recentMonthWeeks = buildHeatmapWeeks(30);
+
+    const annualValidCells = annualWeeks
+      .flatMap((wk) => wk.days)
+      .filter((c) => !c.isFuture && !c.isBeforeWindow);
+    const annualGoalDays = annualValidCells.filter((c) => c.goalReached).length;
+    const annualActiveDays = annualValidCells.filter((c) => c.totalMinutes > 0).length;
+    const annualTotalMinutes = annualValidCells.reduce((s, c) => s + c.totalMinutes, 0);
+
+    const recent12ValidCells = recent12Weeks
+      .flatMap((wk) => wk.days)
+      .filter((c) => !c.isFuture && !c.isBeforeWindow);
+    const recent12GoalDays = recent12ValidCells.filter((c) => c.goalReached).length;
+    const recent12ActiveDays = recent12ValidCells.filter((c) => c.totalMinutes > 0).length;
+    const recent12TotalMinutes = recent12ValidCells.reduce((s, c) => s + c.totalMinutes, 0);
+
+    const recentMonthValidCells = recentMonthWeeks
+      .flatMap((wk) => wk.days)
+      .filter((c) => !c.isFuture && !c.isBeforeWindow);
+    const recentMonthGoalDays = recentMonthValidCells.filter((c) => c.goalReached).length;
+    const recentMonthActiveDays = recentMonthValidCells.filter((c) => c.totalMinutes > 0).length;
+    const recentMonthTotalMinutes = recentMonthValidCells.reduce(
+      (s, c) => s + c.totalMinutes,
+      0
+    );
+    const recentMonthAvgMinutes = Math.round(
+      recentMonthTotalMinutes / Math.max(1, recentMonthValidCells.length)
+    );
+
+    return {
+      days,
+      dailyGoalMinutes,
+      totalWeekMinutes,
+      avgMinutes,
+      activeDaysCount,
+      goalMetDays,
+      maxMinutes,
+      maxStreakInWeek,
+      currentStreak,
+      longestStreak,
+      annualWeeks,
+      recent12Weeks,
+      recentMonthWeeks,
+      annualGoalDays,
+      annualActiveDays,
+      annualTotalMinutes,
+      recent12GoalDays,
+      recent12ActiveDays,
+      recent12TotalMinutes,
+      recentMonthGoalDays,
+      recentMonthActiveDays,
+      recentMonthTotalMinutes,
+      recentMonthAvgMinutes,
+    };
+  }, [submissions, speakingSessions, userProfile]);
+
+  const misusedWordsStats = useMemo(() => {
+    const cutoffMs = Date.now() - 30 * 86_400_000;
+
+    const cleanEdgePunct = (raw: string) =>
+      raw
+        .trim()
+        .replace(/^["'“”‘’(\[\s]+|["'“”‘’)\]\s.,!?;:]+$/g, '')
+        .replace(/\s+/g, ' ');
+
+    const extractMisusedTerm = (originalPhrase: string, correction: string): string => {
+      const cleaned = cleanEdgePunct(originalPhrase);
+      if (!cleaned) return '';
+      const origWords = cleaned.split(' ').filter(Boolean);
+      if (origWords.length <= 3) return cleaned;
+
+      const corrWords = cleanEdgePunct(correction)
+        .toLowerCase()
+        .split(' ')
+        .map((w) => w.replace(/[^a-z0-9'-]/gi, ''))
+        .filter(Boolean);
+      const corrSet = new Set(corrWords);
+
+      const differingIndices: number[] = [];
+      origWords.forEach((w, idx) => {
+        const norm = w.toLowerCase().replace(/[^a-z0-9'-]/gi, '');
+        if (norm && !corrSet.has(norm)) {
+          differingIndices.push(idx);
+        }
+      });
+
+      if (differingIndices.length > 0) {
+        const start = differingIndices[0];
+        const slice: string[] = [];
+        for (let i = start; i < origWords.length && slice.length < 3; i++) {
+          slice.push(origWords[i].replace(/^[.,!?;:]+|[.,!?;:]+$/g, ''));
+          if (differingIndices.includes(i + 1) === false && slice.length >= 1) {
+            break;
+          }
+        }
+        const extracted = slice.filter(Boolean).join(' ');
+        if (extracted) return extracted;
+      }
+
+      return origWords.slice(0, 3).join(' ');
+    };
+
+    const classifyGroup = (
+      category: ErrorJournalEntry['category'],
+      subRule: string
+    ): 'lexical' | 'grammar' | 'other' => {
+      if (
+        category === 'Vocabulary' ||
+        category === 'Collocations' ||
+        category === 'Spelling' ||
+        category === 'Register and Style' ||
+        /vocab|lexical|collocat|spell|register|word/i.test(subRule)
+      ) {
+        return 'lexical';
+      }
+      if (
+        category === 'Grammar' ||
+        category === 'Sentence Structure' ||
+        category === 'Punctuation'
+      ) {
+        return 'grammar';
+      }
+      return 'other';
+    };
+
+    type WordBucket = {
+      key: string;
+      word: string;
+      fullPhrase: string;
+      count: number;
+      group: 'lexical' | 'grammar' | 'other';
+      categoryCounts: Record<string, number>;
+      correctionCounts: Record<string, number>;
+      ruleCounts: Record<string, { subRule: string; ruleKey: string; count: number }>;
+      resolvedCount: number;
+      lastSeenMs: number;
+    };
+
+    const allBuckets = new Map<string, WordBucket>();
+
+    for (const entry of errorJournal) {
+      for (const ex of entry.examples) {
+        const ts = new Date(ex.createdAt).getTime();
+        if (Number.isNaN(ts) || ts < cutoffMs) continue;
+
+        const extracted = extractMisusedTerm(ex.originalPhrase, ex.correction);
+        if (!extracted) continue;
+
+        const normKey = extracted.toLowerCase();
+        const group = classifyGroup(entry.category, entry.subRule);
+        const existing = allBuckets.get(normKey);
+
+        if (existing) {
+          existing.count += 1;
+          existing.categoryCounts[entry.category] =
+            (existing.categoryCounts[entry.category] ?? 0) + 1;
+          const corrClean = cleanEdgePunct(ex.correction);
+          if (corrClean) {
+            existing.correctionCounts[corrClean] =
+              (existing.correctionCounts[corrClean] ?? 0) + 1;
+          }
+          const ruleEntry = existing.ruleCounts[entry.key] ?? {
+            subRule: entry.subRule,
+            ruleKey: entry.key,
+            count: 0,
+          };
+          ruleEntry.count += 1;
+          existing.ruleCounts[entry.key] = ruleEntry;
+          if (ex.resolved) existing.resolvedCount += 1;
+          if (ts > existing.lastSeenMs) {
+            existing.lastSeenMs = ts;
+            existing.fullPhrase = cleanEdgePunct(ex.originalPhrase) || existing.fullPhrase;
+          }
+        } else {
+          const corrClean = cleanEdgePunct(ex.correction);
+          const shortLabel =
+            extracted.length > 26 ? `${extracted.slice(0, 25).trimEnd()}…` : extracted;
+          allBuckets.set(normKey, {
+            key: normKey,
+            word: shortLabel,
+            fullPhrase: cleanEdgePunct(ex.originalPhrase) || extracted,
+            count: 1,
+            group,
+            categoryCounts: { [entry.category]: 1 },
+            correctionCounts: corrClean ? { [corrClean]: 1 } : {},
+            ruleCounts: {
+              [entry.key]: {
+                subRule: entry.subRule,
+                ruleKey: entry.key,
+                count: 1,
+              },
+            },
+            resolvedCount: ex.resolved ? 1 : 0,
+            lastSeenMs: ts,
+          });
+        }
+      }
+    }
+
+    const toItems = (buckets: WordBucket[]) =>
+      buckets
+        .map((b) => {
+          const primaryCategory =
+            Object.entries(b.categoryCounts).sort((a, c) => c[1] - a[1])[0]?.[0] ?? 'Vocabulary';
+          const topCorrection =
+            Object.entries(b.correctionCounts).sort((a, c) => c[1] - a[1])[0]?.[0] ?? '—';
+          const topRule = Object.values(b.ruleCounts).sort((a, c) => c.count - a.count)[0];
+          const barColor =
+            b.group === 'lexical'
+              ? '#FF4B3A'
+              : b.group === 'grammar'
+              ? '#1d4ed8'
+              : '#0f766e';
+
+          return {
+            key: b.key,
+            word: b.word,
+            fullPhrase: b.fullPhrase,
+            count: b.count,
+            group: b.group,
+            primaryCategory,
+            topCorrection,
+            topSubRule: topRule?.subRule ?? primaryCategory,
+            topRuleKey: topRule?.ruleKey ?? '',
+            resolvedCount: b.resolvedCount,
+            lastSeenDate: new Date(b.lastSeenMs).toLocaleDateString('ru-RU', {
+              day: '2-digit',
+              month: 'short',
+            }),
+            lastSeenMs: b.lastSeenMs,
+            barColor,
+          };
+        })
+        .sort((a, b) => b.count - a.count || b.lastSeenMs - a.lastSeenMs);
+
+    const allItems = toItems(Array.from(allBuckets.values()));
+    const filteredItems = allItems.filter((item) => {
+      if (misusedWordFilter === 'all') return true;
+      return item.group === misusedWordFilter;
+    });
+
+    return {
+      allCount: allItems.length,
+      totalAllOccurrences: allItems.reduce((sum, item) => sum + item.count, 0),
+      lexicalCount: allItems.filter((item) => item.group === 'lexical').length,
+      grammarCount: allItems.filter((item) => item.group === 'grammar').length,
+      chartItems: filteredItems.slice(0, 10),
+      totalFilteredOccurrences: filteredItems.reduce((sum, item) => sum + item.count, 0),
+      uniqueFilteredWords: filteredItems.length,
+    };
+  }, [errorJournal, misusedWordFilter]);
+
+  const wordStrengthStats = useMemo(() => {
+    const cleanEdgePunct = (raw: string) =>
+      raw
+        .trim()
+        .replace(/^["'“”‘’(\[\s]+|["'“”‘’)\]\s.,!?;:]+$/g, '')
+        .replace(/\s+/g, ' ');
+
+    const extractCanonicalTerm = (originalPhrase: string, correction: string): string => {
+      const cleaned = cleanEdgePunct(originalPhrase);
+      if (!cleaned) return '';
+      const origWords = cleaned.split(' ').filter(Boolean);
+      if (origWords.length <= 3) return cleaned;
+
+      const corrWords = cleanEdgePunct(correction)
+        .toLowerCase()
+        .split(' ')
+        .map((w) => w.replace(/[^a-z0-9'-]/gi, ''))
+        .filter(Boolean);
+      const corrSet = new Set(corrWords);
+
+      const differingIndices: number[] = [];
+      origWords.forEach((w, idx) => {
+        const norm = w.toLowerCase().replace(/[^a-z0-9'-]/gi, '');
+        if (norm && !corrSet.has(norm)) differingIndices.push(idx);
+      });
+
+      if (differingIndices.length > 0) {
+        const start = differingIndices[0];
+        const slice: string[] = [];
+        for (let i = start; i < origWords.length && slice.length < 3; i++) {
+          slice.push(origWords[i].replace(/^[.,!?;:]+|[.,!?;:]+$/g, ''));
+          if (!differingIndices.includes(i + 1) && slice.length >= 1) break;
+        }
+        const joined = slice.filter(Boolean).join(' ');
+        if (joined) return joined;
+      }
+
+      return origWords.slice(0, 3).join(' ');
+    };
+
+    type StrengthBucket = {
+      key: string;
+      word: string;
+      correctionCounts: Record<string, number>;
+      categoryCounts: Record<string, number>;
+      ruleCounts: Record<string, { ruleKey: string; subRule: string; count: number; occurrences: number }>;
+      exampleCount: number;
+      resolvedCount: number;
+      maxMasteryStreak: number;
+      anyMastered: boolean;
+      maxRuleOccurrences: number;
+      lastSeenMs: number;
+    };
+
+    const buckets = new Map<string, StrengthBucket>();
+
+    for (const entry of errorJournal) {
+      for (const ex of entry.examples) {
+        const term = extractCanonicalTerm(ex.originalPhrase, ex.correction);
+        if (!term) continue;
+        const normKey = term.toLowerCase();
+        const corrClean = cleanEdgePunct(ex.correction);
+        const ts = new Date(ex.createdAt).getTime() || 0;
+
+        const existing = buckets.get(normKey);
+        if (existing) {
+          existing.exampleCount += 1;
+          if (corrClean) {
+            existing.correctionCounts[corrClean] = (existing.correctionCounts[corrClean] ?? 0) + 1;
+          }
+          existing.categoryCounts[entry.category] =
+            (existing.categoryCounts[entry.category] ?? 0) + 1;
+          const rEntry = existing.ruleCounts[entry.key] ?? {
+            ruleKey: entry.key,
+            subRule: entry.subRule,
+            count: 0,
+            occurrences: entry.occurrences,
+          };
+          rEntry.count += 1;
+          existing.ruleCounts[entry.key] = rEntry;
+          if (ex.resolved) existing.resolvedCount += 1;
+          existing.maxMasteryStreak = Math.max(existing.maxMasteryStreak, entry.masteryStreak);
+          existing.anyMastered = existing.anyMastered || entry.mastered;
+          existing.maxRuleOccurrences = Math.max(existing.maxRuleOccurrences, entry.occurrences);
+          if (ts > existing.lastSeenMs) existing.lastSeenMs = ts;
+        } else {
+          buckets.set(normKey, {
+            key: normKey,
+            word: term,
+            correctionCounts: corrClean ? { [corrClean]: 1 } : {},
+            categoryCounts: { [entry.category]: 1 },
+            ruleCounts: {
+              [entry.key]: {
+                ruleKey: entry.key,
+                subRule: entry.subRule,
+                count: 1,
+                occurrences: entry.occurrences,
+              },
+            },
+            exampleCount: 1,
+            resolvedCount: ex.resolved ? 1 : 0,
+            maxMasteryStreak: entry.masteryStreak,
+            anyMastered: entry.mastered,
+            maxRuleOccurrences: entry.occurrences,
+            lastSeenMs: ts,
+          });
+        }
+      }
+    }
+
+    const items = Array.from(buckets.values()).map((b) => {
+      const topCorrection =
+        Object.entries(b.correctionCounts).sort((a, c) => c[1] - a[1])[0]?.[0] ?? '—';
+      const primaryCategory =
+        Object.entries(b.categoryCounts).sort((a, c) => c[1] - a[1])[0]?.[0] ?? 'Vocabulary';
+      const topRule = Object.values(b.ruleCounts).sort((a, c) => c.count - a.count)[0];
+
+      // Recurrence frequency reflects both repeated examples of this word and parent rule recurrence
+      const recurrenceCount =
+        Object.keys(b.ruleCounts).length === 1 && b.exampleCount === 1
+          ? Math.max(b.exampleCount, b.maxRuleOccurrences)
+          : b.exampleCount;
+
+      const recurrencePenalty = Math.max(0, recurrenceCount - 1) * 18;
+      const ruleContextPenalty = Math.min(
+        16,
+        Math.max(0, b.maxRuleOccurrences - recurrenceCount) * 4
+      );
+      const practiceBonus =
+        b.resolvedCount * 7 + b.maxMasteryStreak * 9 + (b.anyMastered ? 18 : 0);
+
+      const strengthScore = Math.max(
+        12,
+        Math.min(98, 78 - recurrencePenalty - ruleContextPenalty + practiceBonus)
+      );
+
+      let tier: 'needs_practice' | 'developing' | 'strong';
+      if ((recurrenceCount >= 3 && !b.anyMastered) || strengthScore < 48) {
+        tier = 'needs_practice';
+      } else if (recurrenceCount === 2 || strengthScore < 75) {
+        tier = 'developing';
+      } else {
+        tier = 'strong';
+      }
+
+      const filledBars: 1 | 2 | 3 | 4 | 5 =
+        strengthScore >= 85
+          ? 5
+          : strengthScore >= 70
+          ? 4
+          : strengthScore >= 50
+          ? 3
+          : strengthScore >= 30
+          ? 2
+          : 1;
+
+      return {
+        key: b.key,
+        word: b.word,
+        correction: topCorrection,
+        category: primaryCategory,
+        ruleKey: topRule?.ruleKey ?? '',
+        subRule: topRule?.subRule ?? primaryCategory,
+        recurrenceCount,
+        resolvedCount: b.resolvedCount,
+        masteryStreak: b.maxMasteryStreak,
+        mastered: b.anyMastered,
+        strengthScore,
+        filledBars,
+        tier,
+        lastSeenMs: b.lastSeenMs,
+      };
+    });
+
+    items.sort(
+      (a, b) =>
+        a.strengthScore - b.strengthScore ||
+        b.recurrenceCount - a.recurrenceCount ||
+        b.lastSeenMs - a.lastSeenMs
+    );
+
+    const needsPracticeCount = items.filter((i) => i.tier === 'needs_practice').length;
+    const developingCount = items.filter((i) => i.tier === 'developing').length;
+    const strongCount = items.filter((i) => i.tier === 'strong').length;
+    const averageStrength =
+      items.length > 0
+        ? Math.round(items.reduce((sum, i) => sum + i.strengthScore, 0) / items.length)
+        : 0;
+
+    const filteredItems = items.filter((i) =>
+      wordStrengthFilter === 'all' ? true : i.tier === wordStrengthFilter
+    );
+
+    return {
+      allItems: items,
+      filteredItems,
+      totalWords: items.length,
+      needsPracticeCount,
+      developingCount,
+      strongCount,
+      averageStrength,
+    };
+  }, [errorJournal, wordStrengthFilter]);
+
+  const getSubmissionSnapshot = (sub: Submission | undefined) => {
+    if (!sub) return null;
+    const r1 = sub.task1?.revisions[sub.task1.revisions.length - 1];
+    const r2 = sub.task2?.revisions[sub.task2.revisions.length - 1];
+    const primaryRev = r2 ?? r1;
+    const band =
+      sub.overallWritingBand ?? r2?.evaluation.taskBand ?? r1?.evaluation.taskBand ?? 0;
+    const words = (r1?.wordCount ?? 0) + (r2?.wordCount ?? 0);
+    const errors =
+      (r1?.evaluation.annotations.filter((a) => a.severity === 'error').length ?? 0) +
+      (r2?.evaluation.annotations.filter((a) => a.severity === 'error').length ?? 0);
+    return {
+      sub,
+      title: sub.mockTestTitle ?? sub.task2?.taskTitle ?? sub.task1?.taskTitle ?? 'Работа',
+      band,
+      words,
+      errors,
+      criteria: primaryRev?.evaluation.criteria ?? [],
+    };
+  };
+
   const selectedEntry =
     errorJournal.find((e) => e.key === selectedRuleKey) ?? errorJournal[0] ?? null;
+
+  const renderHighlightedSnippet = (snippet: string, phrase: string) => {
+    const parts = splitSnippetForHighlight(snippet, phrase);
+    if (!parts) return snippet;
+    return (
+      <>
+        {parts.before}
+        <mark className="bg-red-100/90 text-red-900 underline decoration-red-500 underline-offset-2 px-1 py-0.5 rounded-xs font-medium">
+          {parts.match}
+        </mark>
+        {parts.after}
+      </>
+    );
+  };
 
   const handleGenerateExercises = async () => {
     setExError(null);
     setIsGeneratingEx(true);
     beginProcessing('Генерация персональных упражнений');
     try {
-      const res = await fetch('/api/exercises/generate', { method: 'POST' });
+      const res = await fetch('/api/exercises/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine: exerciseEngine }),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Не удалось создать упражнения.');
       onExercisesUpdated(data.exercises as PersonalizedExercise[]);
@@ -330,6 +1362,109 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     } finally {
       setIsGeneratingEx(false);
       endProcessing();
+    }
+  };
+
+  const handleAutoGenerateFromJournal = async (focusSubRule?: string) => {
+    setIsAutoGeneratingFlashcards(true);
+    setFlashcardBanner(null);
+    beginProcessing(
+      focusSubRule
+        ? `Создание карточек по правилу «${focusSubRule}»`
+        : 'Авто-создание карточек из журнала ошибок'
+    );
+    try {
+      const res = await fetch('/api/flashcards/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          engine: flashcardEngine,
+          ...(focusSubRule ? { focusSubRule } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось создать словарные карточки.');
+      }
+      onFlashcardsUpdated(data.flashcards as VocabularyFlashcard[]);
+      const addedCount = Number(data.addedCount ?? 0);
+      setFlashcardBanner({
+        id: Date.now(),
+        ok: true,
+        text:
+          addedCount > 0
+            ? `Добавлено карточек: ${addedCount}${
+                focusSubRule ? ` (правило: ${focusSubRule})` : ' из журнала ошибок'
+              }.`
+            : focusSubRule
+            ? `Карточки по правилу «${focusSubRule}» уже есть в вашей колоде.`
+            : 'Все найденные сложные выражения и лексические ошибки из журнала уже добавлены в колоду.',
+      });
+      flashcardsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+      setFlashcardBanner({
+        id: Date.now(),
+        ok: false,
+        text: err instanceof Error ? err.message : 'Ошибка авто-генерации карточек.',
+      });
+      flashcardsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } finally {
+      setIsAutoGeneratingFlashcards(false);
+      endProcessing();
+    }
+  };
+
+  const handleGenerateMasteryQuiz = async (overrideEngine?: 'internal' | 'external') => {
+    const engineToUse = overrideEngine ?? masteryQuizEngine;
+    setShowMasteryQuizPanel(true);
+    setMasteryQuizError(null);
+    setIsGeneratingMasteryQuiz(true);
+    beginProcessing('Генерация 5-вопросного Mastery Quiz по журналу ошибок');
+    try {
+      const res = await fetch('/api/mastery-quiz/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine: engineToUse }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось сформировать Mastery Quiz.');
+      }
+      setActiveMasteryQuiz(data.quiz as MasteryQuizPayload);
+      setTimeout(() => {
+        masteryQuizSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
+    } catch (err) {
+      setMasteryQuizError(
+        err instanceof Error ? err.message : 'Ошибка генерации Mastery Quiz.'
+      );
+    } finally {
+      setIsGeneratingMasteryQuiz(false);
+      endProcessing();
+    }
+  };
+
+  const handleAnswerMasteryQuiz = async (
+    question: MasteryQuizQuestion,
+    isCorrect: boolean
+  ) => {
+    try {
+      const res = await fetch('/api/mastery-quiz/answer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ruleKey: question.ruleKey,
+          subRule: question.subRule,
+          category: question.category,
+          isCorrect,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.errorJournal)) {
+        onJournalUpdated(data.errorJournal as ErrorJournalEntry[]);
+      }
+    } catch {
+      // ignore transient error
     }
   };
 
@@ -351,6 +1486,38 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       }
     } catch {
       // ignore network blip
+    }
+  };
+
+  const handleSaveDailyGoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clamped = Math.max(5, Math.min(120, Math.round(Number(goalDraftMinutes) || 30)));
+    setIsSavingGoal(true);
+    try {
+      const localPlan = loadOrCreateLocalDevicePlan(
+        userProfile
+          ? {
+              format: userProfile.format,
+              currentBand: userProfile.currentBand,
+              targetBand: userProfile.targetBand,
+              examDate: userProfile.examDate,
+              dailyGoalMinutes: clamped,
+              taperDaysBeforeExam: userProfile.taperDaysBeforeExam,
+              restDays: userProfile.restDays,
+              learnerName: userProfile.name,
+            }
+          : undefined
+      );
+      saveLocalDevicePlan({ ...localPlan, dailyGoalMinutes: clamped });
+      if (onUpdateProfile) {
+        await onUpdateProfile({ dailyGoalMinutes: clamped });
+      }
+      setGoalDraftMinutes(clamped);
+      setGoalEditorOpen(false);
+      setGoalSavedNotice(true);
+      window.setTimeout(() => setGoalSavedNotice(false), 2500);
+    } finally {
+      setIsSavingGoal(false);
     }
   };
 
@@ -414,12 +1581,1416 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
       </div>
 
+      {/* Task 1 vs Task 2 & Academic vs General Training Summary */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
+          <p className="text-xs text-slate-500">Task 1 средний балл</p>
+          <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+            {formatAndTaskSummary.task1Avg}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+            {formatAndTaskSummary.task1Count} работ
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
+          <p className="text-xs text-slate-500">Task 2 средний балл</p>
+          <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+            {formatAndTaskSummary.task2Avg}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+            {formatAndTaskSummary.task2Count} работ
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
+          <p className="text-xs text-slate-500">IELTS Academic (средний)</p>
+          <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+            {formatAndTaskSummary.academicAvg}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+            {formatAndTaskSummary.academicCount} работ
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
+          <p className="text-xs text-slate-500">General Training (средний)</p>
+          <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+            {formatAndTaskSummary.generalAvg}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+            {formatAndTaskSummary.generalCount} работ
+          </p>
+        </div>
+      </section>
+
+      {/* Daily Goal Progress Circular Bar */}
+      {(() => {
+        const todayStats = weeklyActivity.days[weeklyActivity.days.length - 1];
+        const todayTotal = todayStats?.totalMinutes ?? 0;
+        const dailyGoal = Math.max(5, weeklyActivity.dailyGoalMinutes);
+        const remainingMinutes = Math.max(0, dailyGoal - todayTotal);
+        const displayPercent = Math.round((todayTotal / dailyGoal) * 100);
+        const ringPercent = Math.min(100, Math.max(0, displayPercent));
+        const goalReached = todayTotal >= dailyGoal;
+        const ringRadius = 52;
+        const ringCircumference = 2 * Math.PI * ringRadius;
+        const ringDashOffset = ringCircumference * (1 - ringPercent / 100);
+
+        return (
+          <section
+            aria-label="Daily Goal Progress"
+            className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
+          >
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-6 min-w-0">
+                <div
+                  className="relative w-[128px] h-[128px] shrink-0 flex items-center justify-center rounded-full liquid-ring-housing"
+                  role="progressbar"
+                  aria-valuenow={ringPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Daily Goal Progress: ${displayPercent}% (${todayTotal} of ${dailyGoal} minutes)`}
+                >
+                  <svg
+                    className="w-[128px] h-[128px] -rotate-90"
+                    viewBox="0 0 128 128"
+                    aria-hidden="true"
+                    style={{
+                      filter: goalReached
+                        ? 'drop-shadow(0 4px 10px rgba(5, 150, 105, 0.28))'
+                        : 'drop-shadow(0 4px 10px rgba(29, 78, 216, 0.24))',
+                    }}
+                  >
+                    <defs>
+                      <linearGradient id="dailyGoalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor={goalReached ? '#34d399' : '#38bdf8'} />
+                        <stop offset="100%" stopColor={goalReached ? '#059669' : '#1d4ed8'} />
+                      </linearGradient>
+                    </defs>
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="rgba(148, 163, 184, 0.22)"
+                      strokeWidth="10"
+                    />
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="url(#dailyGoalRingGrad)"
+                      strokeWidth="10"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringDashOffset}
+                      className="transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none"
+                    />
+                  </svg>
+
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 leading-none">
+                      {displayPercent}%
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500 mt-1">
+                      {todayTotal} / {dailyGoal}м
+                    </span>
+                  </div>
+                </div>
+
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h2 className="text-base font-semibold text-slate-900">
+                      Daily Goal Progress
+                    </h2>
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                        goalReached
+                          ? 'text-emerald-700'
+                          : todayTotal > 0
+                          ? 'text-blue-700'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      {goalReached ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          Цель выполнена
+                        </>
+                      ) : todayTotal > 0 ? (
+                        <>
+                          <Target className="w-3.5 h-3.5 shrink-0" />
+                          В процессе
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          Ещё не начато
+                        </>
+                      )}
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-slate-700">
+                    {goalReached ? (
+                      <>
+                        Сегодня вы позанимались{' '}
+                        <span className="font-mono tabular-nums font-semibold text-slate-900">
+                          {todayTotal} мин
+                        </span>{' '}
+                        — дневная цель (
+                        <span className="font-mono tabular-nums">{dailyGoal} мин</span>) выполнена.
+                      </>
+                    ) : (
+                      <>
+                        Выполнено{' '}
+                        <span className="font-mono tabular-nums font-semibold text-slate-900">
+                          {todayTotal} из {dailyGoal} мин
+                        </span>{' '}
+                        сегодня · осталось{' '}
+                        <span className="font-mono tabular-nums font-semibold text-slate-900">
+                          {remainingMinutes} мин
+                        </span>
+                        .
+                      </>
+                    )}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
+                    <span>Writing: {todayStats?.writingMinutes ?? 0} мин</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Speaking: {todayStats?.speakingMinutes ?? 0} мин</span>
+                    <span aria-hidden="true">·</span>
+                    <span>План дня: {todayStats?.planMinutes ?? 0} мин</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Серия: {weeklyActivity.currentStreak} дн.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0 self-start md:self-center">
+                {goalSavedNotice && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    Цель обновлена
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGoalDraftMinutes(dailyGoal);
+                    setGoalEditorOpen((prev) => !prev);
+                  }}
+                  aria-expanded={goalEditorOpen}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Settings className="w-3.5 h-3.5 shrink-0" />
+                  Goal Setting
+                </button>
+              </div>
+            </div>
+
+            {goalEditorOpen && (
+              <form
+                onSubmit={handleSaveDailyGoal}
+                className="pt-4 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-slate-600 mr-1">
+                    Дневная цель (мин):
+                  </span>
+                  <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    {[15, 30, 45, 60, 90, 120].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setGoalDraftMinutes(preset)}
+                        className={`px-2.5 py-1 text-xs font-mono tabular-nums font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          goalDraftMinutes === preset
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {preset}м
+                      </button>
+                    ))}
+                  </div>
+
+                  <input
+                    type="number"
+                    min={5}
+                    max={120}
+                    step={5}
+                    aria-label="Дневная цель в минутах"
+                    value={goalDraftMinutes}
+                    onChange={(e) => setGoalDraftMinutes(Number(e.target.value))}
+                    className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg bg-white text-slate-900"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onOpenGoalSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenGoalSettings}
+                      className="px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Все настройки →
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setGoalEditorOpen(false)}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Отмена
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingGoal}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {isSavingGoal && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Сохранить
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        );
+      })()}
+
+      {/* Weekly Activity & Streak Progression Bar Chart */}
+      <section
+        aria-label="Недельная активность и прогрессия серии"
+        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Недельная активность и прогрессия Streak
+              </h2>
+              {weeklyActivity.currentStreak > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-xs font-mono tabular-nums font-semibold text-[#FF4B3A]">
+                  <Flame className="w-3.5 h-3.5" />
+                  {weeklyActivity.currentStreak} дн. подряд
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Ежедневное время занятий по модулям (Writing, Speaking, План дня) и рост вашей непрерывной серии за последние 7 дней.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
+            <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                <Clock className="w-3 h-3 text-blue-700" />
+                За 7 дней
+              </p>
+              <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {weeklyActivity.totalWeekMinutes >= 60
+                  ? `${Math.floor(weeklyActivity.totalWeekMinutes / 60)}ч ${weeklyActivity.totalWeekMinutes % 60}м`
+                  : `${weeklyActivity.totalWeekMinutes} мин`}
+              </p>
+            </div>
+            <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] text-slate-500">В среднем</p>
+              <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {weeklyActivity.avgMinutes} мин/д
+              </p>
+            </div>
+            <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                <Target className="w-3 h-3 text-emerald-700" />
+                Цель ({weeklyActivity.dailyGoalMinutes}м)
+              </p>
+              <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {weeklyActivity.goalMetDays}/7 дн.
+              </p>
+            </div>
+            <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                <Flame className="w-3 h-3 text-[#FF4B3A]" />
+                Активных дней
+              </p>
+              <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {weeklyActivity.activeDaysCount}/7
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#1d4ed8]" />
+              Writing
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#0f766e]" />
+              Speaking
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#6366f1]" />
+              План дня
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 bg-[#FF4B3A]" />
+              Прогрессия Streak (дн.)
+            </span>
+          </div>
+          <span className="text-[11px] font-mono tabular-nums text-amber-700">
+            Пунктир: цель дня {weeklyActivity.dailyGoalMinutes} мин
+          </span>
+        </div>
+
+        <div className="h-[250px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart
+              data={weeklyActivity.days}
+              margin={{ top: 12, right: 12, left: -12, bottom: 4 }}
+              barCategoryGap="24%"
+            >
+              <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+              <XAxis
+                dataKey="axisLabel"
+                tick={{ fontSize: 11, fill: '#64748b' }}
+                axisLine={{ stroke: '#cbd5e1' }}
+                tickLine={false}
+              />
+              <YAxis
+                yAxisId="minutes"
+                domain={[0, Math.ceil(weeklyActivity.maxMinutes / 15) * 15]}
+                tickFormatter={(v: number) => `${v}м`}
+                tick={{ fontSize: 11, fill: '#64748b' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                yAxisId="streak"
+                orientation="right"
+                allowDecimals={false}
+                domain={[0, Math.max(7, weeklyActivity.maxStreakInWeek + 1)]}
+                tickFormatter={(v: number) => `${v}д`}
+                tick={{ fontSize: 11, fill: '#FF4B3A' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <ReferenceLine
+                yAxisId="minutes"
+                y={weeklyActivity.dailyGoalMinutes}
+                stroke="#d97706"
+                strokeDasharray="4 4"
+                label={{
+                  value: `Цель ${weeklyActivity.dailyGoalMinutes}м`,
+                  position: 'insideTopRight',
+                  fill: '#b45309',
+                  fontSize: 10,
+                }}
+              />
+              <Tooltip
+                content={({ active, payload }) => {
+                  if (!active || !payload || payload.length === 0) return null;
+                  const pt = payload[0]?.payload as (typeof weeklyActivity.days)[number] | undefined;
+                  if (!pt) return null;
+                  return (
+                    <div className="bg-white border border-slate-200 rounded-lg p-3 shadow-md text-xs space-y-2 min-w-[210px]">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-semibold text-slate-900 capitalize">
+                          {pt.fullDate}
+                        </span>
+                        {pt.isToday && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                            Сегодня
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-1 pt-1 border-t border-slate-100">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-slate-600">Всего занятий</span>
+                          <span className="font-mono tabular-nums font-bold text-slate-900">
+                            {pt.totalMinutes} мин ({pt.goalPercent}%)
+                          </span>
+                        </div>
+                        {pt.writingMinutes > 0 && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="flex items-center gap-1.5 text-slate-600">
+                              <span className="w-2 h-2 rounded-xs bg-[#1d4ed8]" />
+                              Writing
+                            </span>
+                            <span className="font-mono tabular-nums text-slate-800">
+                              {pt.writingMinutes} мин
+                            </span>
+                          </div>
+                        )}
+                        {pt.speakingMinutes > 0 && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="flex items-center gap-1.5 text-slate-600">
+                              <span className="w-2 h-2 rounded-xs bg-[#0f766e]" />
+                              Speaking
+                            </span>
+                            <span className="font-mono tabular-nums text-slate-800">
+                              {pt.speakingMinutes} мин
+                            </span>
+                          </div>
+                        )}
+                        {pt.planMinutes > 0 && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="flex items-center gap-1.5 text-slate-600">
+                              <span className="w-2 h-2 rounded-xs bg-[#6366f1]" />
+                              План дня
+                            </span>
+                            <span className="font-mono tabular-nums text-slate-800">
+                              {pt.planMinutes} мин
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-3">
+                        <span className="inline-flex items-center gap-1 text-[#FF4B3A] font-semibold">
+                          <Flame className="w-3.5 h-3.5" />
+                          Streak: {pt.streakDays} дн.
+                        </span>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            pt.goalReached ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {pt.goalReached ? 'Цель выполнена' : 'В процессе'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }}
+              />
+              <Bar
+                yAxisId="minutes"
+                dataKey="writingMinutes"
+                stackId="study"
+                name="Writing (мин)"
+                fill="#1d4ed8"
+                radius={[0, 0, 0, 0]}
+                maxBarSize={40}
+              />
+              <Bar
+                yAxisId="minutes"
+                dataKey="speakingMinutes"
+                stackId="study"
+                name="Speaking (мин)"
+                fill="#0f766e"
+                radius={[0, 0, 0, 0]}
+                maxBarSize={40}
+              />
+              <Bar
+                yAxisId="minutes"
+                dataKey="planMinutes"
+                stackId="study"
+                name="План дня (мин)"
+                fill="#6366f1"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={40}
+              />
+              <Line
+                yAxisId="streak"
+                type="monotone"
+                dataKey="streakDays"
+                name="Streak (дн.)"
+                stroke="#FF4B3A"
+                strokeWidth={2.5}
+                dot={{ r: 4, fill: '#ffffff', stroke: '#FF4B3A', strokeWidth: 2 }}
+                activeDot={{ r: 6, fill: '#FF4B3A' }}
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+
+        {/* 7-Day Streak Checkpoints & Motivation Strip */}
+        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="grid grid-cols-7 gap-1.5 flex-1 max-w-xl">
+            {weeklyActivity.days.map((day) => (
+              <div
+                key={day.iso}
+                className={`px-2 py-1.5 rounded-lg border text-center ${
+                  day.goalReached
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : day.totalMinutes > 0
+                    ? 'bg-blue-50/70 border-blue-200 text-blue-800'
+                    : day.isToday
+                    ? 'bg-slate-50 border-slate-300 text-slate-700'
+                    : 'bg-slate-50/50 border-slate-100 text-slate-400'
+                }`}
+              >
+                <p className="text-[10px] font-semibold uppercase truncate">{day.dayLabel}</p>
+                <p className="text-[11px] font-mono tabular-nums font-bold mt-0.5">
+                  {day.totalMinutes > 0 ? `${day.totalMinutes}м` : '—'}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <p className="text-xs text-slate-600 sm:text-right max-w-xs">
+            {weeklyActivity.totalWeekMinutes === 0 ? (
+              'Завершите любую тренировку или шаг Учебного плана сегодня, чтобы запустить серию.'
+            ) : weeklyActivity.days[weeklyActivity.days.length - 1]?.goalReached ? (
+              <span className="text-emerald-700 font-medium">
+                Отличная дисциплина! Сегодняшняя цель выполнена, серия составляет {weeklyActivity.currentStreak} дн.
+              </span>
+            ) : (
+              <>
+                Осталось{' '}
+                <span className="font-mono tabular-nums font-semibold text-slate-900">
+                  {Math.max(
+                    0,
+                    weeklyActivity.dailyGoalMinutes -
+                      (weeklyActivity.days[weeklyActivity.days.length - 1]?.totalMinutes ?? 0)
+                  )}{' '}
+                  мин
+                </span>{' '}
+                сегодня, чтобы закрыть дневную цель и укрепить серию.
+              </>
+            )}
+          </p>
+        </div>
+
+      </section>
+
+      {/* Weekly Activity Heatmap (Last 30 Days Simple Grid) */}
+      {(() => {
+        const monthWeeks = weeklyActivity.recentMonthWeeks;
+        const monthCells = monthWeeks.flatMap((w) => w.days);
+        const inspectedCell =
+          (selectedMonthDayIso
+            ? monthCells.find(
+                (c) =>
+                  c.iso === selectedMonthDayIso && !c.isFuture && !c.isBeforeWindow
+              )
+            : null) ??
+          monthCells.find((c) => c.isToday) ??
+          null;
+
+        const weekdayCols = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+        const halfGoal = Math.round(weeklyActivity.dailyGoalMinutes * 0.5);
+        const stretchGoal = Math.round(weeklyActivity.dailyGoalMinutes * 1.5);
+
+        const getMonthTileStyle = (cell: (typeof monthCells)[number]): string => {
+          if (cell.isFuture || cell.isBeforeWindow) {
+            return 'bg-slate-50/40 border border-dashed border-slate-200/70 text-slate-300 cursor-default';
+          }
+          if (cell.intensity === 4) {
+            return 'bg-emerald-700 border border-emerald-800 text-white';
+          }
+          if (cell.intensity === 3) {
+            return 'bg-emerald-500 border border-emerald-600 text-white';
+          }
+          if (cell.intensity === 2) {
+            return 'bg-emerald-200 border border-emerald-300 text-emerald-950';
+          }
+          if (cell.intensity === 1) {
+            return 'bg-emerald-50 border border-emerald-200 text-emerald-900';
+          }
+          return 'bg-slate-50 border border-slate-200/90 text-slate-500 hover:border-slate-300';
+        };
+
+        return (
+          <section
+            aria-label="Недельная карта активности за последний месяц (Weekly Activity Heatmap)"
+            className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Недельная карта активности за месяц (Weekly Activity Heatmap)
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Ежедневные минуты практики за последние 30 дней по неделям · дневная цель:{' '}
+                  <span className="font-mono tabular-nums font-medium text-slate-700">
+                    {weeklyActivity.dailyGoalMinutes} мин
+                  </span>
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs shrink-0">
+                <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <p className="text-[10px] text-slate-500">За 30 дней</p>
+                  <p className="font-bold font-mono tabular-nums text-slate-900">
+                    {weeklyActivity.recentMonthTotalMinutes >= 60
+                      ? `${Math.floor(weeklyActivity.recentMonthTotalMinutes / 60)}ч ${
+                          weeklyActivity.recentMonthTotalMinutes % 60
+                        }м`
+                      : `${weeklyActivity.recentMonthTotalMinutes} мин`}
+                  </p>
+                </div>
+                <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <p className="text-[10px] text-slate-500">Активных дней</p>
+                  <p className="font-bold font-mono tabular-nums text-slate-900">
+                    {weeklyActivity.recentMonthActiveDays}/30
+                  </p>
+                </div>
+                <div className="px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
+                  <p className="text-[10px] text-emerald-800">Цель закрыта</p>
+                  <p className="font-bold font-mono tabular-nums text-emerald-900">
+                    {weeklyActivity.recentMonthGoalDays} дн.
+                  </p>
+                </div>
+                <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <p className="text-[10px] text-slate-500">Среднее в день</p>
+                  <p className="font-bold font-mono tabular-nums text-slate-900">
+                    {weeklyActivity.recentMonthAvgMinutes} мин
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 7-column Mon..Sun x Week Rows Grid */}
+            <div className="overflow-x-auto pb-1">
+              <div className="min-w-[640px] space-y-2">
+                {/* Column Headers */}
+                <div className="grid grid-cols-[96px_repeat(7,minmax(0,1fr))_88px] gap-2 items-center text-[11px] font-semibold text-slate-500 px-0.5">
+                  <span>Неделя</span>
+                  {weekdayCols.map((dayName) => (
+                    <span key={dayName} className="text-center">
+                      {dayName}
+                    </span>
+                  ))}
+                  <span className="text-right">Итого</span>
+                </div>
+
+                {/* Week Rows */}
+                {monthWeeks.map((wk, weekIdx) => {
+                  const validWeekDays = wk.days.filter(
+                    (c) => !c.isBeforeWindow && !c.isFuture
+                  );
+                  const weekTotalMin = validWeekDays.reduce(
+                    (sum, c) => sum + c.totalMinutes,
+                    0
+                  );
+                  const weekActiveCount = validWeekDays.filter(
+                    (c) => c.totalMinutes > 0
+                  ).length;
+
+                  return (
+                    <div
+                      key={wk.weekKey}
+                      className="grid grid-cols-[96px_repeat(7,minmax(0,1fr))_88px] gap-2 items-center"
+                    >
+                      <div className="text-[11px] text-slate-500 leading-tight pr-1">
+                        <p className="font-semibold text-slate-700">
+                          Нед. {weekIdx + 1}
+                        </p>
+                        <p className="text-[10px] font-mono tabular-nums truncate">
+                          {wk.rangeLabel}
+                        </p>
+                      </div>
+
+                      {wk.days.map((cell) => {
+                        const outOfWindow = cell.isFuture || cell.isBeforeWindow;
+                        const isSelected =
+                          selectedMonthDayIso === cell.iso && !outOfWindow;
+                        return (
+                          <button
+                            key={cell.iso}
+                            type="button"
+                            disabled={outOfWindow}
+                            onMouseEnter={() => {
+                              if (!outOfWindow) setSelectedMonthDayIso(cell.iso);
+                            }}
+                            onFocus={() => {
+                              if (!outOfWindow) setSelectedMonthDayIso(cell.iso);
+                            }}
+                            onClick={() => {
+                              if (!outOfWindow) setSelectedMonthDayIso(cell.iso);
+                            }}
+                            title={
+                              outOfWindow
+                                ? undefined
+                                : `${cell.fullDate}: ${cell.totalMinutes} мин (${cell.goalPercent}% цели)`
+                            }
+                            aria-label={
+                              outOfWindow
+                                ? undefined
+                                : `${cell.fullDate}: ${cell.totalMinutes} минут практики`
+                            }
+                            className={`h-14 rounded-lg px-2 py-1.5 flex flex-col items-start justify-between transition-colors ${getMonthTileStyle(
+                              cell
+                            )} ${
+                              cell.isToday
+                                ? 'ring-2 ring-slate-900 ring-offset-1'
+                                : isSelected
+                                ? 'ring-2 ring-blue-600 ring-offset-1'
+                                : !outOfWindow
+                                ? 'cursor-pointer'
+                                : ''
+                            }`}
+                          >
+                            <span className="text-[10px] font-mono tabular-nums opacity-80 leading-none">
+                              {cell.dayNumber === 1 || cell.isToday
+                                ? cell.shortDate
+                                : cell.dayNumber}
+                            </span>
+                            <span className="text-xs font-mono tabular-nums font-semibold leading-none self-end">
+                              {outOfWindow
+                                ? '—'
+                                : cell.totalMinutes > 0
+                                ? `${cell.totalMinutes}м`
+                                : '0м'}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      <div className="text-right font-mono tabular-nums leading-tight pl-1">
+                        <p className="text-xs font-semibold text-slate-900">
+                          {weekTotalMin} мин
+                        </p>
+                        <p className="text-[10px] text-slate-500">
+                          {weekActiveCount}/{validWeekDays.length} дн.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Footer: Selected Day Detail + Scale Legend */}
+            <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {inspectedCell ? (
+                <div className="text-xs text-slate-700 flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-900 capitalize">
+                    {inspectedCell.fullDate}
+                    {inspectedCell.isToday ? ' (сегодня)' : ''}
+                  </span>
+                  <span className="text-slate-400">·</span>
+                  <span className="font-mono tabular-nums font-medium text-slate-900">
+                    {inspectedCell.totalMinutes} мин ({inspectedCell.goalPercent}% цели)
+                  </span>
+                  {inspectedCell.writingMinutes > 0 && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono tabular-nums">
+                        Writing {inspectedCell.writingMinutes}м
+                      </span>
+                    </>
+                  )}
+                  {inspectedCell.speakingMinutes > 0 && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono tabular-nums">
+                        Speaking {inspectedCell.speakingMinutes}м
+                      </span>
+                    </>
+                  )}
+                  {inspectedCell.planMinutes > 0 && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono tabular-nums">
+                        План {inspectedCell.planMinutes}м
+                      </span>
+                    </>
+                  )}
+                  {inspectedCell.goalReached && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Цель выполнена
+                      </span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div />
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 shrink-0 font-mono tabular-nums">
+                <span>0м</span>
+                <span className="w-3.5 h-3.5 rounded-[3px] bg-slate-50 border border-slate-200" />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-50 border border-emerald-200"
+                  title={`1–${Math.max(1, halfGoal - 1)} мин`}
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-200 border border-emerald-300"
+                  title={`${halfGoal}–${weeklyActivity.dailyGoalMinutes - 1} мин`}
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 border border-emerald-600"
+                  title={`${weeklyActivity.dailyGoalMinutes}–${stretchGoal - 1} мин`}
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-700 border border-emerald-800"
+                  title={`${stretchGoal}+ мин`}
+                />
+                <span>{stretchGoal}+м</span>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Annual Activity Heatmap (Last 365 Days) */}
+      {(() => {
+        const weeks =
+          heatmapRange === 'year'
+            ? weeklyActivity.annualWeeks
+            : weeklyActivity.recent12Weeks;
+        const totalPeriodMinutes =
+          heatmapRange === 'year'
+            ? weeklyActivity.annualTotalMinutes
+            : weeklyActivity.recent12TotalMinutes;
+        const periodActiveDays =
+          heatmapRange === 'year'
+            ? weeklyActivity.annualActiveDays
+            : weeklyActivity.recent12ActiveDays;
+        const periodGoalDays =
+          heatmapRange === 'year'
+            ? weeklyActivity.annualGoalDays
+            : weeklyActivity.recent12GoalDays;
+        const periodDaysTotal = heatmapRange === 'year' ? 365 : 84;
+
+        const allCells = weeks.flatMap((w) => w.days);
+        const activeCell =
+          (hoveredHeatmapIso
+            ? allCells.find(
+                (c) =>
+                  c.iso === hoveredHeatmapIso && !c.isFuture && !c.isBeforeWindow
+              )
+            : null) ??
+          allCells.find((c) => c.isToday) ??
+          null;
+
+        const getCellClass = (cell: (typeof allCells)[number]): string => {
+          if (cell.isFuture || cell.isBeforeWindow) {
+            return 'bg-transparent border border-transparent cursor-default pointer-events-none';
+          }
+          if (cell.intensity === 4) {
+            return 'bg-emerald-700 border border-emerald-800/70';
+          }
+          if (cell.intensity === 3) {
+            return 'bg-emerald-500 border border-emerald-600/60';
+          }
+          if (cell.intensity === 2) {
+            return 'bg-emerald-300 border border-emerald-400/60';
+          }
+          if (cell.intensity === 1) {
+            return 'bg-emerald-100 border border-emerald-200';
+          }
+          return 'bg-slate-100 border border-slate-200/80';
+        };
+
+        const weekdayRows = ['Пн', '', 'Ср', '', 'Пт', '', 'Вс'];
+        const halfGoal = Math.round(weeklyActivity.dailyGoalMinutes * 0.5);
+        const stretchGoal = Math.round(weeklyActivity.dailyGoalMinutes * 1.5);
+        const cellSizeClass = heatmapRange === 'year' ? 'w-3.5 h-3.5 rounded-[3px]' : 'w-4 h-4 rounded-[4px]';
+        const colWidthClass = heatmapRange === 'year' ? 'w-3.5' : 'w-4';
+        const gapClass = heatmapRange === 'year' ? 'gap-[3px]' : 'gap-1.5';
+
+        return (
+          <section
+            aria-label="Годовая карта активности (Activity Heatmap)"
+            className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Карта ежедневной активности (Activity Heatmap)
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Интенсивность заливки показывает ежедневный объём практики относительно цели ({weeklyActivity.dailyGoalMinutes} мин/день) за{' '}
+                  {heatmapRange === 'year' ? 'последний год (365 дней)' : 'последние 12 недель'}.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <p className="text-[10px] text-slate-500">Объём практики</p>
+                    <p className="font-bold font-mono tabular-nums text-slate-900">
+                      {totalPeriodMinutes >= 60
+                        ? `${Math.floor(totalPeriodMinutes / 60)}ч ${totalPeriodMinutes % 60}м`
+                        : `${totalPeriodMinutes} мин`}
+                    </p>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
+                    <p className="text-[10px] text-emerald-800">Дней с целью</p>
+                    <p className="font-bold font-mono tabular-nums text-emerald-900">
+                      {periodGoalDays}/{periodDaysTotal}
+                    </p>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <p className="text-[10px] text-slate-500">Активных / Серия</p>
+                    <p className="font-bold font-mono tabular-nums text-slate-900">
+                      {periodActiveDays}д · <span className="text-[#FF4B3A]">{weeklyActivity.longestStreak}д</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setHeatmapRange('year')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                      heatmapRange === 'year'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    За год (365д)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeatmapRange('12w')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                      heatmapRange === '12w'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    12 недель
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Heatmap Grid */}
+            <div className="overflow-x-auto pb-1">
+              <div className={`inline-flex flex-col ${gapClass} min-w-max`}>
+                {/* Month Labels Row */}
+                <div className={`flex items-center ${gapClass} pl-7`}>
+                  {weeks.map((wk) => (
+                    <div
+                      key={wk.weekKey}
+                      className={`${colWidthClass} h-4 text-[10px] font-medium text-slate-400 leading-4 overflow-visible whitespace-nowrap`}
+                    >
+                      {wk.monthLabel}
+                    </div>
+                  ))}
+                </div>
+
+                {/* 7 Weekday Rows × 53/12 Week Columns */}
+                <div className={`flex items-start ${gapClass}`}>
+                  <div className={`flex flex-col ${gapClass} pr-1.5`}>
+                    {weekdayRows.map((label, idx) => (
+                      <span
+                        key={idx}
+                        className={`${
+                          heatmapRange === 'year' ? 'h-3.5 leading-3.5' : 'h-4 leading-4'
+                        } w-5 text-[10px] text-slate-400 text-right select-none`}
+                      >
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+
+                  {weeks.map((wk) => (
+                    <div key={wk.weekKey} className={`flex flex-col ${gapClass}`}>
+                      {wk.days.map((cell) => {
+                        const outOfWindow = cell.isFuture || cell.isBeforeWindow;
+                        const selected = hoveredHeatmapIso === cell.iso && !outOfWindow;
+                        return (
+                          <button
+                            key={cell.iso}
+                            type="button"
+                            disabled={outOfWindow}
+                            onMouseEnter={() => {
+                              if (!outOfWindow) setHoveredHeatmapIso(cell.iso);
+                            }}
+                            onFocus={() => {
+                              if (!outOfWindow) setHoveredHeatmapIso(cell.iso);
+                            }}
+                            onClick={() => {
+                              if (!outOfWindow) setHoveredHeatmapIso(cell.iso);
+                            }}
+                            title={
+                              outOfWindow
+                                ? undefined
+                                : `${cell.fullDate}: ${cell.totalMinutes} мин (${cell.goalPercent}% цели)${
+                                    cell.goalReached ? ' · Цель выполнена!' : ''
+                                  }${cell.streakDays > 0 ? ` · Streak: ${cell.streakDays} дн.` : ''}`
+                            }
+                            aria-label={
+                              outOfWindow
+                                ? undefined
+                                : `${cell.fullDate}: ${cell.totalMinutes} минут практики, ${
+                                    cell.goalReached ? 'цель выполнена' : 'цель не закрыта'
+                                  }`
+                            }
+                            className={`${cellSizeClass} transition-transform ${getCellClass(
+                              cell
+                            )} ${
+                              cell.isToday
+                                ? 'ring-2 ring-slate-900 ring-offset-1'
+                                : selected
+                                ? 'ring-2 ring-blue-600 ring-offset-1 scale-115 z-10'
+                                : !outOfWindow
+                                ? 'hover:scale-115 cursor-pointer'
+                                : ''
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer: Legend + Selected Day Breakdown */}
+            <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {activeCell ? (
+                <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs flex flex-wrap items-center gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900 capitalize">
+                      {activeCell.fullDate}
+                      {activeCell.isToday ? ' · Сегодня' : ''}
+                    </p>
+                    <p className="text-[11px] text-slate-600 font-mono tabular-nums mt-0.5">
+                      {activeCell.totalMinutes > 0 ? (
+                        <>
+                          {activeCell.totalMinutes} / {weeklyActivity.dailyGoalMinutes} мин (
+                          {activeCell.goalPercent}%)
+                          {activeCell.writingMinutes > 0
+                            ? ` · Writing ${activeCell.writingMinutes}м`
+                            : ''}
+                          {activeCell.speakingMinutes > 0
+                            ? ` · Speaking ${activeCell.speakingMinutes}м`
+                            : ''}
+                          {activeCell.planMinutes > 0
+                            ? ` · План ${activeCell.planMinutes}м`
+                            : ''}
+                          {activeCell.streakDays > 0
+                            ? ` · Серия ${activeCell.streakDays} дн.`
+                            : ''}
+                        </>
+                      ) : (
+                        `Нет практики · дневная цель ${weeklyActivity.dailyGoalMinutes} мин`
+                      )}
+                    </p>
+                  </div>
+                  {activeCell.goalReached ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-semibold whitespace-nowrap">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Цель выполнена
+                    </span>
+                  ) : activeCell.totalMinutes > 0 ? (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold whitespace-nowrap">
+                      В процессе ({activeCell.goalPercent}%)
+                    </span>
+                  ) : null}
+                </div>
+              ) : (
+                <div />
+              )}
+
+              {/* Intensity Legend */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 shrink-0">
+                <span>Меньше</span>
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-slate-100 border border-slate-200"
+                  title="0 мин — нет активности"
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-100 border border-emerald-200"
+                  title={`1–${Math.max(1, halfGoal - 1)} мин (<50% цели)`}
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-300 border border-emerald-400/60"
+                  title={`${halfGoal}–${weeklyActivity.dailyGoalMinutes - 1} мин (50–99% цели)`}
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 border border-emerald-600/60"
+                  title={`${weeklyActivity.dailyGoalMinutes}–${stretchGoal - 1} мин (Цель дня выполнена)`}
+                />
+                <span
+                  className="w-3.5 h-3.5 rounded-[3px] bg-emerald-700 border border-emerald-800/70"
+                  title={`${stretchGoal}+ мин (150%+ от цели)`}
+                />
+                <span className="text-emerald-800 font-medium">
+                  Больше ({stretchGoal}+м)
+                </span>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Band Trendline (Estimated IELTS Band vs Target Band) */}
+      <section
+        aria-label="График тренда IELTS Band Score (Band Trendline)"
+        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-blue-700 shrink-0" />
+              <h2 className="text-base font-semibold text-slate-900">
+                Band Trendline — Прогресс к целевому баллу (Band {bandTrendlineStats.targetBand.toFixed(1)})
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Динамика вашего расчётного IELTS Writing Band по последним проверкам эссе, линия тренда и ориентир целевого балла.
+            </p>
+          </div>
+
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 self-start">
+            {(
+              [
+                { id: '10', label: 'Последние 10' },
+                { id: '20', label: 'Последние 20' },
+                { id: 'all', label: `Все (${bandTrendlineStats.totalSubmissions})` },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={bandTrendWindow === opt.id}
+                onClick={() => setBandTrendWindow(opt.id)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                  bandTrendWindow === opt.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {bandTrendlineStats.points.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] text-slate-500">Последний Band</p>
+              <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {bandTrendlineStats.latestBand?.toFixed(1) ?? '—'}
+                {bandTrendlineStats.netDelta !== null && (
+                  <span
+                    className={`ml-1.5 text-xs font-semibold ${
+                      bandTrendlineStats.netDelta > 0
+                        ? 'text-emerald-700'
+                        : bandTrendlineStats.netDelta < 0
+                        ? 'text-red-700'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {bandTrendlineStats.netDelta > 0
+                      ? `+${bandTrendlineStats.netDelta.toFixed(1)}`
+                      : bandTrendlineStats.netDelta.toFixed(1)}
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
+              <p className="text-[11px] text-emerald-800 flex items-center gap-1">
+                <Target className="w-3 h-3 shrink-0" />
+                Целевой Band
+              </p>
+              <p className="text-base font-bold font-mono tabular-nums text-emerald-900 mt-0.5">
+                {bandTrendlineStats.targetBand.toFixed(1)}
+              </p>
+            </div>
+
+            <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] text-slate-500">Дистанция до цели</p>
+              <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {bandTrendlineStats.gapToTarget === null ? (
+                  '—'
+                ) : bandTrendlineStats.gapToTarget <= 0 ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    Цель достигнута
+                  </span>
+                ) : (
+                  `+${bandTrendlineStats.gapToTarget.toFixed(1)} Band`
+                )}
+              </p>
+            </div>
+
+            <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <p className="text-[11px] text-slate-500">Средний / Лучший</p>
+              <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {bandTrendlineStats.avgBand?.toFixed(1) ?? '—'} /{' '}
+                {bandTrendlineStats.bestBand?.toFixed(1) ?? '—'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 bg-[#1d4ed8]" />
+              Расчётный IELTS Band эссе
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 border-t-2 border-dashed border-[#FF4B3A]" />
+              Линия тренда (Trendline)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 border-t-2 border-dashed border-[#059669]" />
+              Целевой балл ({bandTrendlineStats.targetBand.toFixed(1)})
+            </span>
+          </div>
+
+          {bandTrendlineStats.points.length >= 2 && (
+            <span className="text-[11px] font-mono tabular-nums text-slate-500">
+              Наклон тренда:{' '}
+              <span
+                className={
+                  bandTrendlineStats.slopePerEssay > 0
+                    ? 'text-emerald-700 font-semibold'
+                    : bandTrendlineStats.slopePerEssay < 0
+                    ? 'text-red-700 font-semibold'
+                    : 'text-slate-700 font-semibold'
+                }
+              >
+                {bandTrendlineStats.slopePerEssay > 0
+                  ? `+${bandTrendlineStats.slopePerEssay.toFixed(2)}`
+                  : bandTrendlineStats.slopePerEssay.toFixed(2)}{' '}
+                Band / эссе
+              </span>
+            </span>
+          )}
+        </div>
+
+        {bandTrendlineStats.points.length === 0 ? (
+          <div className="py-12 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
+            <p className="text-sm font-medium text-slate-800">
+              График Band Trendline появится после первой проверенной работы Writing
+            </p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Отправьте эссе на оценку, чтобы отслеживать динамику вашего балла на фоне цели Band{' '}
+              {bandTrendlineStats.targetBand.toFixed(1)}.
+            </p>
+          </div>
+        ) : (
+          <div className="h-[260px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart
+                data={bandTrendlineStats.points}
+                margin={{ top: 14, right: 18, left: -12, bottom: 4 }}
+              >
+                <defs>
+                  <linearGradient id="bandTrendFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.16} />
+                    <stop offset="95%" stopColor="#1d4ed8" stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="dateLabel"
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  axisLine={{ stroke: '#cbd5e1' }}
+                  tickLine={false}
+                />
+                <YAxis
+                  domain={[4, 9]}
+                  ticks={[4, 5, 6, 7, 8, 9]}
+                  tickFormatter={(v: number) => v.toFixed(1)}
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <ReferenceLine
+                  y={bandTrendlineStats.targetBand}
+                  stroke="#059669"
+                  strokeWidth={1.75}
+                  strokeDasharray="5 4"
+                  label={{
+                    value: `Цель ${bandTrendlineStats.targetBand.toFixed(1)}`,
+                    position: 'insideTopRight',
+                    fill: '#047857',
+                    fontSize: 11,
+                    fontWeight: 600,
+                  }}
+                />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const pt = payload[0]?.payload as
+                      | (typeof bandTrendlineStats.points)[number]
+                      | undefined;
+                    if (!pt) return null;
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-lg p-3 shadow-md text-xs space-y-1.5 max-w-[270px]">
+                        <p className="font-semibold text-slate-900 truncate">{pt.title}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {pt.indexLabel} · {pt.fullDate} · {pt.taskScopeLabel}
+                        </p>
+                        <div className="pt-1.5 border-t border-slate-100 space-y-1">
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-slate-600">Оценка эссе</span>
+                            <span className="font-mono tabular-nums font-bold text-blue-700">
+                              Band {pt.estimatedBand.toFixed(1)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-slate-600">Линия тренда</span>
+                            <span className="font-mono tabular-nums font-semibold text-[#FF4B3A]">
+                              {pt.trendBand.toFixed(1)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-slate-600">
+                              К цели ({pt.targetBand.toFixed(1)})
+                            </span>
+                            <span
+                              className={`font-mono tabular-nums font-semibold ${
+                                pt.deltaToTarget >= 0 ? 'text-emerald-700' : 'text-amber-700'
+                              }`}
+                            >
+                              {pt.deltaToTarget >= 0
+                                ? `+${pt.deltaToTarget.toFixed(1)} (достигнута)`
+                                : `${pt.deltaToTarget.toFixed(1)}`}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="estimatedBand"
+                  name="Расчётный IELTS Band"
+                  stroke="#1d4ed8"
+                  strokeWidth={2.5}
+                  fill="url(#bandTrendFill)"
+                  dot={{ r: 4.5, fill: '#ffffff', stroke: '#1d4ed8', strokeWidth: 2 }}
+                  activeDot={{ r: 6.5, fill: '#1d4ed8' }}
+                />
+                {bandTrendlineStats.points.length >= 2 && (
+                  <Line
+                    type="linear"
+                    dataKey="trendBand"
+                    name="Линия тренда"
+                    stroke="#FF4B3A"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                    dot={false}
+                    activeDot={false}
+                  />
+                )}
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
+
       {/* Analytics Row: Recharts Band & Criteria Trends + Breakdown */}
       <section
         data-onboarding="progress-view"
         className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start rounded-2xl"
       >
-        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-4 liquid-glass-interactive">
           <div className="flex flex-col gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -714,7 +3285,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
 
         <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white border border-slate-200 rounded-xl p-6">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 liquid-glass-interactive">
             <h2 className="text-base font-semibold text-slate-900 mb-4">
               Средний балл по критериям
             </h2>
@@ -737,7 +3308,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-6">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 liquid-glass-interactive">
             <h2 className="text-base font-semibold text-slate-900 mb-4">
               По типам заданий
             </h2>
@@ -764,27 +3335,495 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
       </section>
 
+      {/* Milestone Timeline */}
+      <MilestoneTimeline
+        submissions={submissions}
+        speakingSessions={speakingSessions}
+        errorJournal={errorJournal}
+        flashcards={flashcards}
+        userProfile={userProfile}
+        longestStreak={weeklyActivity.longestStreak}
+      />
+
       {/* Error Journal (Section 16) */}
-      <section className="space-y-4">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-900">
-            Персональный журнал повторяющихся ошибок
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Частота ошибок нормализована на 1000 написанных слов, чтобы корректно сравнивать Task 1 и Task 2.
-            Правило считается закреплённым после 3 верных ответов подряд в независимых упражнениях.
-          </p>
+      <section id="error-journal-section" className="space-y-4 scroll-mt-20">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900">
+              Персональный журнал повторяющихся ошибок
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Частота ошибок нормализована на 1000 написанных слов, чтобы корректно сравнивать Task 1 и Task 2.
+              Правило считается закреплённым после 3 верных ответов подряд в независимых упражнениях.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleGenerateMasteryQuiz()}
+              disabled={isGeneratingMasteryQuiz || errorJournal.length === 0}
+              title={
+                errorJournal.length === 0
+                  ? 'Сначала отправьте хотя бы одну работу на проверку'
+                  : 'Сгенерировать 5 вопросов по словам из вашего журнала ошибок'
+              }
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              {isGeneratingMasteryQuiz ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <GraduationCap className="w-3.5 h-3.5" />
+              )}
+              Mastery Quiz
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAutoGenerateFromJournal()}
+              disabled={isAutoGeneratingFlashcards || !hasSourceErrors}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] rounded-xl hover:bg-[#e84232] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              {isAutoGeneratingFlashcards ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Layers className="w-3.5 h-3.5" />
+              )}
+              Auto-generate Flashcards
+            </button>
+          </div>
+        </div>
+
+        {showMasteryQuizPanel && (
+          <MasteryQuizPanel
+            quiz={activeMasteryQuiz}
+            isLoading={isGeneratingMasteryQuiz}
+            error={masteryQuizError}
+            engine={masteryQuizEngine}
+            onEngineChange={setMasteryQuizEngine}
+            onRegenerate={(eng) => handleGenerateMasteryQuiz(eng)}
+            onAnswerQuestion={handleAnswerMasteryQuiz}
+            onClose={() => setShowMasteryQuizPanel(false)}
+            sectionRef={masteryQuizSectionRef}
+          />
+        )}
+
+        {/* Most Frequently Misused Words (Past 30 Days) Recharts Bar Chart */}
+        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 liquid-glass-interactive">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">
+                Часто ошибочные слова и фразы за последние 30 дней
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Топ слов и выражений из журнала ошибок за 30 дней по числу повторений. Нажмите на столбец, чтобы открыть правило и примеры ниже.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  aria-pressed={misusedWordFilter === 'all'}
+                  onClick={() => setMisusedWordFilter('all')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    misusedWordFilter === 'all'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Все ({misusedWordsStats.allCount})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={misusedWordFilter === 'lexical'}
+                  onClick={() => setMisusedWordFilter('lexical')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    misusedWordFilter === 'lexical'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Лексика ({misusedWordsStats.lexicalCount})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={misusedWordFilter === 'grammar'}
+                  onClick={() => setMisusedWordFilter('grammar')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    misusedWordFilter === 'grammar'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Грамматика ({misusedWordsStats.grammarCount})
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#FF4B3A]" />
+                Лексика / Коллокации / Стиль
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#1d4ed8]" />
+                Грамматика и структура
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0f766e]" />
+                Связность и логика
+              </span>
+            </div>
+
+            {misusedWordsStats.uniqueFilteredWords > 0 && (
+              <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-slate-600">
+                <span>Уникальных слов: {misusedWordsStats.uniqueFilteredWords}</span>
+                <span aria-hidden="true">·</span>
+                <span>Срабатываний за 30д: {misusedWordsStats.totalFilteredOccurrences}</span>
+              </div>
+            )}
+          </div>
+
+          {misusedWordsStats.chartItems.length === 0 ? (
+            <div className="py-10 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
+              <p className="text-sm font-medium text-slate-800">
+                {misusedWordsStats.allCount > 0
+                  ? 'В выбранной категории за последние 30 дней ошибочных слов не найдено'
+                  : errorJournal.length > 0
+                  ? 'За последние 30 дней в журнале ошибок новых записей не зафиксировано'
+                  : 'График частых лексических и грамматических ошибок появится после первой проверки эссе'}
+              </p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Здесь отображаются самые частые слова и словосочетания с ошибками за последний месяц, а также рекомендуемые замены IELTS.
+              </p>
+              {misusedWordFilter !== 'all' && misusedWordsStats.allCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMisusedWordFilter('all')}
+                  className="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  Показать все категории ({misusedWordsStats.allCount})
+                </button>
+              )}
+            </div>
+          ) : (
+            <div
+              className="w-full"
+              style={{
+                height: `${Math.max(220, misusedWordsStats.chartItems.length * 36 + 36)}px`,
+              }}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={misusedWordsStats.chartItems}
+                  layout="vertical"
+                  margin={{ top: 6, right: 24, left: 8, bottom: 4 }}
+                  barCategoryGap="22%"
+                >
+                  <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" horizontal={false} />
+                  <XAxis
+                    type="number"
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    axisLine={{ stroke: '#cbd5e1' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="word"
+                    width={150}
+                    tick={{ fontSize: 12, fill: '#0f172a', fontWeight: 500 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: '#f8fafc' }}
+                    content={({ active, payload }) => {
+                      if (!active || !payload || payload.length === 0) return null;
+                      const pt = payload[0]?.payload as
+                        | (typeof misusedWordsStats.chartItems)[number]
+                        | undefined;
+                      if (!pt) return null;
+                      return (
+                        <div className="bg-white border border-slate-200 rounded-lg p-3 shadow-md text-xs space-y-1.5 max-w-[290px]">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-semibold text-red-700 line-through">
+                              {pt.fullPhrase}
+                            </span>
+                            <span className="font-mono tabular-nums font-bold text-slate-900 shrink-0">
+                              ×{pt.count}
+                            </span>
+                          </div>
+                          <p className="text-emerald-800 font-semibold">
+                            → {pt.topCorrection}
+                          </p>
+                          <div className="pt-1 border-t border-slate-100 text-[11px] text-slate-500 space-y-0.5">
+                            <p>
+                              {pt.primaryCategory} · {pt.topSubRule}
+                            </p>
+                            <p className="font-mono tabular-nums">
+                              Последний раз: {pt.lastSeenDate}
+                              {pt.resolvedCount > 0 ? ` · Исправлено: ${pt.resolvedCount}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar
+                    dataKey="count"
+                    name="Повторений за 30 дней"
+                    radius={[0, 6, 6, 0]}
+                    maxBarSize={24}
+                    className="cursor-pointer"
+                    onClick={(data) => {
+                      const ruleKey = (data as { topRuleKey?: string })?.topRuleKey;
+                      if (ruleKey) setSelectedRuleKey(ruleKey);
+                    }}
+                  >
+                    {misusedWordsStats.chartItems.map((entry) => (
+                      <Cell key={entry.key} fill={entry.barColor} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Word Strength Indicator */}
+        <div
+          aria-label="Индикатор силы слов из журнала ошибок (Word Strength Indicator)"
+          className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
+                <h3 className="text-base font-semibold text-slate-900">
+                  Индикатор силы слов (Word Strength Indicator)
+                </h3>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Оценивает прочность усвоения слов из журнала ошибок по частоте повторений, исправлениям в редакциях и серии ответов в квизах.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                {(
+                  [
+                    { id: 'all', label: `Все (${wordStrengthStats.totalWords})` },
+                    {
+                      id: 'needs_practice',
+                      label: `Нужна практика (${wordStrengthStats.needsPracticeCount})`,
+                    },
+                    { id: 'developing', label: `В работе (${wordStrengthStats.developingCount})` },
+                    { id: 'strong', label: `Надёжно (${wordStrengthStats.strongCount})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={wordStrengthFilter === tab.id}
+                    onClick={() => setWordStrengthFilter(tab.id)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                      wordStrengthFilter === tab.id
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {wordStrengthStats.needsPracticeCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleGenerateMasteryQuiz()}
+                  disabled={isGeneratingMasteryQuiz}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  Тренировать слабые слова
+                </button>
+              )}
+            </div>
+          </div>
+
+          {wordStrengthStats.totalWords > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                <p className="text-[11px] text-slate-500">Средняя сила слов</p>
+                <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                  {wordStrengthStats.averageStrength}%
+                </p>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-lg bg-red-50/70 border border-red-200/80">
+                <p className="text-[11px] text-red-800 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  Нужна практика
+                </p>
+                <p className="text-base font-bold font-mono tabular-nums text-red-900 mt-0.5">
+                  {wordStrengthStats.needsPracticeCount}
+                </p>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-lg bg-amber-50/70 border border-amber-200/80">
+                <p className="text-[11px] text-amber-800 flex items-center gap-1">
+                  <Clock className="w-3 h-3 shrink-0" />В работе
+                </p>
+                <p className="text-base font-bold font-mono tabular-nums text-amber-900 mt-0.5">
+                  {wordStrengthStats.developingCount}
+                </p>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
+                <p className="text-[11px] text-emerald-800 flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  Надёжно усвоено
+                </p>
+                <p className="text-base font-bold font-mono tabular-nums text-emerald-900 mt-0.5">
+                  {wordStrengthStats.strongCount}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {wordStrengthStats.totalWords === 0 ? (
+            <div className="py-8 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-1.5">
+              <p className="text-sm font-medium text-slate-800">
+                Индикатор силы слов появится после первой проверки эссе
+              </p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Слова, повторяющиеся в нескольких работах, будут автоматически выделены как требующие дополнительной практики.
+              </p>
+            </div>
+          ) : wordStrengthStats.filteredItems.length === 0 ? (
+            <div className="py-8 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
+              <p className="text-sm font-medium text-slate-800">
+                В этой категории пока нет слов
+              </p>
+              <button
+                type="button"
+                onClick={() => setWordStrengthFilter('all')}
+                className="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                Показать все слова ({wordStrengthStats.totalWords})
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {wordStrengthStats.filteredItems.slice(0, 12).map((item) => {
+                const isSelectedRule = selectedEntry?.key === item.ruleKey;
+                const barFillClass =
+                  item.tier === 'needs_practice'
+                    ? 'bg-[#FF4B3A]'
+                    : item.tier === 'developing'
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-600';
+                const statusTextClass =
+                  item.tier === 'needs_practice'
+                    ? 'text-red-700'
+                    : item.tier === 'developing'
+                    ? 'text-amber-800'
+                    : 'text-emerald-800';
+                const statusLabel =
+                  item.tier === 'needs_practice'
+                    ? 'Нужна практика'
+                    : item.tier === 'developing'
+                    ? 'В работе'
+                    : 'Надёжно';
+
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      if (item.ruleKey) setSelectedRuleKey(item.ruleKey);
+                    }}
+                    className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer flex flex-col justify-between gap-3 liquid-glass-interactive liquid-glass-clickable ${
+                      isSelectedRule
+                        ? 'border-blue-300 bg-blue-50/40'
+                        : item.tier === 'needs_practice'
+                        ? 'border-red-200/80 bg-red-50/20 hover:bg-red-50/40'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-sm font-medium text-slate-900 break-words">
+                          <span className="text-red-700 line-through">{item.word}</span>
+                          <span className="mx-1.5 text-slate-400">→</span>
+                          <span className="font-semibold text-slate-900">{item.correction}</span>
+                        </p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {item.category} · {item.subRule}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap shrink-0 ${statusTextClass}`}
+                      >
+                        {item.tier === 'needs_practice' ? (
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        ) : item.tier === 'developing' ? (
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {statusLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                      <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-600">
+                        <span>Повторений: ×{item.recurrenceCount}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Закрепление: {item.masteryStreak}/3</span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div
+                          className="flex items-center gap-1"
+                          aria-label={`Сила слова ${item.strengthScore}%`}
+                        >
+                          {[1, 2, 3, 4, 5].map((seg) => (
+                            <span
+                              key={seg}
+                              className={`w-3.5 h-2 rounded-xs ${
+                                seg <= item.filledBars ? barFillClass : 'bg-slate-200'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-800 w-9 text-right">
+                          {item.strengthScore}%
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {errorJournal.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
             После первой проверки эссе здесь появятся ваши повторяющиеся ошибки и примеры из текста.
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden liquid-glass-interactive">
               {errorJournal.map((entry) => {
                 const isSelected = selectedEntry?.key === entry.key;
+                const latestExample = entry.examples[0];
+                const latestSnippet = latestExample
+                  ? resolveErrorExampleSentenceSnippet(latestExample, submissions)
+                  : null;
                 return (
                   <button
                     key={entry.key}
@@ -798,11 +3837,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       <span className="text-sm font-semibold text-slate-900">
                         {entry.subRule}
                       </span>
-                      <span className="text-xs font-mono tabular-nums font-semibold text-slate-900">
+                      <span className="text-xs font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap shrink-0">
                         {entry.occurrences} повторений
                       </span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <span>
                         {entry.category} · {entry.normalizedPer1000Words} / 1000 сл.
                       </span>
@@ -816,40 +3855,112 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           : `Закрепление: ${entry.masteryStreak}/3`}
                       </span>
                     </div>
+                    <div className="mt-1 flex items-center gap-3 text-[11px] font-mono tabular-nums text-slate-500">
+                      <span className="text-emerald-700">
+                        Исправлено: {entry.wasCorrectedCount ?? 0}
+                      </span>
+                      <span>·</span>
+                      <span className="text-amber-700">
+                        Повторилось: {entry.recurredCount ?? Math.max(0, entry.occurrences - 1)}
+                      </span>
+                    </div>
+                    {latestExample && (
+                      <div className="mt-2 pt-2 border-t border-slate-100">
+                        {latestSnippet ? (
+                          <p className="text-xs text-slate-700 leading-relaxed line-clamp-2">
+                            <span className="text-slate-400 mr-1">«</span>
+                            {renderHighlightedSnippet(latestSnippet, latestExample.originalPhrase)}
+                            <span className="text-slate-400 ml-1">»</span>
+                          </p>
+                        ) : (
+                          <p className="text-xs text-slate-600 truncate">
+                            <span className="text-red-700 line-through">
+                              {latestExample.originalPhrase}
+                            </span>
+                            <span className="mx-1.5 text-slate-400" aria-hidden="true">
+                              →
+                            </span>
+                            <span className="text-emerald-800 font-medium">
+                              {latestExample.correction}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4 liquid-glass-interactive">
               {selectedEntry && (
                 <>
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                     <div>
                       <p className="text-xs text-slate-500">{selectedEntry.category}</p>
                       <h3 className="text-lg font-semibold text-slate-900">
                         {selectedEntry.subRule}
                       </h3>
                     </div>
-                    <span className="text-xs font-mono tabular-nums text-slate-600">
-                      {selectedEntry.normalizedPer1000Words} ошибок / 1000 слов
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="text-right text-xs font-mono tabular-nums text-slate-600">
+                        <p>{selectedEntry.normalizedPer1000Words} ошибок / 1000 слов</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Исправлено: {selectedEntry.wasCorrectedCount ?? 0} · Повторилось:{' '}
+                          {selectedEntry.recurredCount ?? Math.max(0, selectedEntry.occurrences - 1)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAutoGenerateFromJournal(selectedEntry.subRule)}
+                        disabled={isAutoGeneratingFlashcards}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        {isAutoGeneratingFlashcards ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Layers className="w-3.5 h-3.5" />
+                        )}
+                        Карточка из правила
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-3">
-                    {selectedEntry.examples.map((ex, i) => (
-                      <div
-                        key={i}
-                        className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/60 text-xs space-y-1.5"
-                      >
-                        <p className="text-slate-500">
-                          {ex.taskTitle} · {new Date(ex.createdAt).toLocaleDateString('ru-RU')}
-                        </p>
-                        <p className="text-red-700 line-through">{ex.originalPhrase}</p>
-                        <p className="text-emerald-800 font-semibold">→ {ex.correction}</p>
-                        <p className="text-slate-600">{ex.explanation}</p>
-                      </div>
-                    ))}
+                    {selectedEntry.examples.map((ex, i) => {
+                      const sentenceSnippet = resolveErrorExampleSentenceSnippet(ex, submissions);
+                      return (
+                        <div
+                          key={i}
+                          className="p-4 rounded-lg border border-slate-200 bg-slate-50/60 text-xs space-y-2"
+                        >
+                          <p className="text-slate-500">
+                            {ex.taskTitle} · {new Date(ex.createdAt).toLocaleDateString('ru-RU')}
+                            {ex.resolved ? ' · Исправлено пользователем' : ''}
+                          </p>
+                          {sentenceSnippet && (
+                            <p className="text-[13px] text-slate-800 leading-relaxed">
+                              <span className="text-[11px] font-medium text-slate-500 mr-1.5">
+                                Контекст из эссе:
+                              </span>
+                              <span>«{renderHighlightedSnippet(sentenceSnippet, ex.originalPhrase)}»</span>
+                            </p>
+                          )}
+                          <div
+                            className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 ${
+                              sentenceSnippet ? 'pt-1.5 border-t border-slate-200/70' : ''
+                            }`}
+                          >
+                            <span className="text-red-700 line-through">{ex.originalPhrase}</span>
+                            <span className="text-slate-400" aria-hidden="true">
+                              →
+                            </span>
+                            <span className="text-emerald-800 font-semibold">{ex.correction}</span>
+                          </div>
+                          <p className="text-slate-600 leading-relaxed">{ex.explanation}</p>
+                        </div>
+                      );
+                    })}
                   </div>
                 </>
               )}
@@ -866,22 +3977,50 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               Персональные упражнения
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              ИИ создаёт короткие задания строго по вашим проблемным категориям из журнала ошибок.
+              Генерируются по вашим проблемным правилам из журнала ошибок (офлайн или через External AI).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleGenerateExercises}
-            disabled={isGeneratingEx || errorJournal.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {isGeneratingEx ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            Сгенерировать упражнения
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setExerciseEngine('internal')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                  exerciseEngine === 'internal'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5" />
+                Internal Offline
+              </button>
+              <button
+                type="button"
+                onClick={() => setExerciseEngine('external')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                  exerciseEngine === 'external'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                External AI
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleGenerateExercises}
+              disabled={isGeneratingEx || errorJournal.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {isGeneratingEx ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              Сгенерировать упражнения
+            </button>
+          </div>
         </div>
 
         {exError && (
@@ -891,7 +4030,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         )}
 
         {exercises.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
             Нажмите «Сгенерировать упражнения» после проверки вашей первой работы.
           </div>
         ) : (
@@ -902,7 +4041,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               return (
                 <div
                   key={ex.id}
-                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
+                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 liquid-glass-interactive"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                     <span>
@@ -966,9 +4105,131 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       {/* Vocabulary Flashcards */}
       <VocabularyFlashcards
         flashcards={flashcards}
+        errorJournal={errorJournal}
         hasSourceErrors={hasSourceErrors}
         onFlashcardsUpdated={onFlashcardsUpdated}
+        sectionRef={flashcardsSectionRef}
+        engine={flashcardEngine}
+        onEngineChange={setFlashcardEngine}
+        externalBanner={flashcardBanner}
       />
+
+      {/* Compare Two Submissions Side-by-Side */}
+      {submissions.length >= 2 && (() => {
+        const snapA = getSubmissionSnapshot(
+          submissions.find((s) => s.id === compareSubAId) ?? submissions[1]
+        );
+        const snapB = getSubmissionSnapshot(
+          submissions.find((s) => s.id === compareSubBId) ?? submissions[0]
+        );
+        if (!snapA || !snapB) return null;
+        const bandDiff = Number((snapB.band - snapA.band).toFixed(1));
+        return (
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                  <Scale className="w-4 h-4 text-blue-700" />
+                  Сравнение прогресса между двумя работами
+                </div>
+                <h2 className="text-lg font-semibold text-slate-900 mt-1">
+                  Compare Two Submissions
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <select
+                  value={snapA.sub.id}
+                  onChange={(e) => setCompareSubAId(e.target.value)}
+                  className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                >
+                  {submissions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Работа A: {s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle} (
+                      {new Date(s.createdAt).toLocaleDateString('ru-RU')})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={snapB.sub.id}
+                  onChange={(e) => setCompareSubBId(e.target.value)}
+                  className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                >
+                  {submissions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Работа B: {s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle} (
+                      {new Date(s.createdAt).toLocaleDateString('ru-RU')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                <p className="text-slate-500">Итоговый Band (A → B)</p>
+                <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                  {snapA.band.toFixed(1)} → {snapB.band.toFixed(1)}{' '}
+                  <span
+                    className={
+                      bandDiff > 0
+                        ? 'text-emerald-700'
+                        : bandDiff < 0
+                        ? 'text-red-700'
+                        : 'text-slate-500'
+                    }
+                  >
+                    ({bandDiff >= 0 ? `+${bandDiff.toFixed(1)}` : bandDiff.toFixed(1)})
+                  </span>
+                </p>
+              </div>
+              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                <p className="text-slate-500">Объём текста (слова)</p>
+                <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                  {snapA.words} → {snapB.words} сл.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                <p className="text-slate-500">Подтверждённых ошибок</p>
+                <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                  {snapA.errors} → {snapB.errors}
+                </p>
+              </div>
+            </div>
+
+            {snapA.criteria.length > 0 && snapB.criteria.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                {snapB.criteria.map((cb, idx) => {
+                  const ca = snapA.criteria[idx];
+                  const delta = ca ? Number((cb.band - ca.band).toFixed(1)) : 0;
+                  return (
+                    <div
+                      key={cb.name}
+                      className="p-3.5 rounded-lg border border-slate-200 bg-white space-y-1"
+                    >
+                      <p className="font-medium text-slate-700 truncate">{cb.name}</p>
+                      <p className="font-mono tabular-nums font-semibold text-slate-900">
+                        {ca ? ca.band.toFixed(1) : '—'} → {cb.band.toFixed(1)}{' '}
+                        <span
+                          className={
+                            delta > 0
+                              ? 'text-emerald-700'
+                              : delta < 0
+                              ? 'text-red-700'
+                              : 'text-slate-400'
+                          }
+                        >
+                          ({delta >= 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)})
+                        </span>
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* History Table (Section 18) */}
       <section className="space-y-4">
@@ -976,11 +4237,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           История написанных работ ({submissions.length})
         </h2>
         {submissions.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
             История пуста.
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto liquid-glass-interactive">
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
@@ -1035,13 +4296,44 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         {band?.toFixed(1) ?? '—'}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSubmission(sub)}
-                          className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer whitespace-nowrap"
-                        >
-                          Открыть →
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {onToggleSubmissionBookmark && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onToggleSubmissionBookmark(sub.id, !sub.bookmarked)
+                              }
+                              title={
+                                sub.bookmarked
+                                  ? 'Убрать из Saved Essays'
+                                  : 'Сохранить в Saved Essays'
+                              }
+                              aria-label={
+                                sub.bookmarked
+                                  ? 'Убрать из Saved Essays'
+                                  : 'Сохранить в Saved Essays'
+                              }
+                              className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+                                sub.bookmarked
+                                  ? 'bg-blue-50 border-blue-200 text-blue-700'
+                                  : 'bg-white border-slate-200 text-slate-400 hover:text-slate-700'
+                              }`}
+                            >
+                              {sub.bookmarked ? (
+                                <BookmarkCheck className="w-3.5 h-3.5" />
+                              ) : (
+                                <Bookmark className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenSubmission(sub)}
+                            className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer whitespace-nowrap"
+                          >
+                            Открыть →
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1058,11 +4350,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           История Speaking-сессий ({speakingSessions.length})
         </h2>
         {speakingSessions.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
             Speaking-сессий пока нет. Запустите Mock Test или практику в разделе Speaking Lab.
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto liquid-glass-interactive">
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">

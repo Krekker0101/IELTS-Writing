@@ -181,7 +181,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
           <h1 className="text-2xl font-bold text-slate-900 mt-0.5">AI Coach Live Conversation</h1>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0 self-start sm:self-auto">
+        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0 self-start sm:self-auto border border-white/75 liquid-glass-interactive">
           {(
             [
               { id: 'strict', label: 'Требовательный' },
@@ -212,19 +212,19 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
             key={t}
             type="button"
             onClick={() => handleSelectTopic(t)}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border cursor-pointer transition-colors ${
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border cursor-pointer transition-colors liquid-glass-interactive liquid-glass-clickable ${
               topic === t
-                ? 'bg-slate-900 text-white border-slate-900'
+                ? 'bg-slate-900 text-white border-slate-900 liquid-glass-tinted shadow-sm'
                 : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
             }`}
           >
-            {t}
+            <span>{t}</span>
           </button>
         ))}
       </div>
 
       {/* Live Real-Time Mascot Stage + Single-Play Bottom Subtitles */}
-      <section className="hero-pastel-mesh border border-slate-200 rounded-3xl p-6 sm:p-10 flex flex-col items-center justify-between min-h-[380px] relative overflow-hidden">
+      <section className="hero-pastel-mesh border border-slate-200 rounded-3xl p-6 sm:p-10 flex flex-col items-center justify-between min-h-[380px] relative overflow-hidden liquid-glass-interactive">
         {/* Top Emotion + Mic Indicator Strip */}
         <div className="w-full flex flex-wrap items-center justify-between gap-3">
           <span
@@ -236,7 +236,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
           </span>
 
           {isLiveConnected && isMicActive && (
-            <div className="flex items-center gap-2 bg-white/90 border border-slate-200 px-3 py-1 rounded-lg">
+            <div className="flex items-center gap-2 bg-white/85 backdrop-blur-md border border-white/80 shadow-xs px-3 py-1 rounded-lg liquid-glass-interactive">
               <span
                 className={`w-2 h-2 rounded-full ${
                   isMuted ? 'bg-slate-400' : 'bg-emerald-600 animate-pulse'
@@ -331,7 +331,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
         <div className="w-full max-w-2xl min-h-[64px] flex items-end justify-center">
           {isSubtitleVisible && liveSubtitle ? (
             <div
-              className="w-full px-5 py-3 rounded-2xl bg-slate-950/90 text-white text-center shadow-lg border border-slate-800 transition-opacity duration-300"
+              className="w-full px-5 py-3 rounded-2xl bg-slate-950/85 backdrop-blur-xl text-white text-center shadow-lg border border-white/15 transition-opacity duration-300 liquid-glass-interactive liquid-glass-tinted"
               aria-live="polite"
             >
               <p className="text-sm sm:text-base font-medium leading-relaxed">
@@ -350,7 +350,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
 
       {/* Latest Live Mistake Feedback Banner */}
       {latestGentleFix && (
-        <div className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 py-3 rounded-2xl bg-amber-50/80 backdrop-blur-xl border border-amber-200/80 shadow-sm text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 liquid-glass-interactive">
           <div>
             <span className="font-bold">Моментальная правка речи: </span>
             <span className="line-through text-red-700 mr-1.5">{latestGentleFix.original}</span>
@@ -365,14 +365,14 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
       )}
 
       {errorMsg && (
-        <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">
-          {errorMsg}
-        </p>
+        <div className="text-xs text-red-700 bg-red-50/85 backdrop-blur-xl border border-red-200/80 shadow-sm rounded-xl p-3 liquid-glass-interactive">
+          <span>{errorMsg}</span>
+        </div>
       )}
 
       {/* Optional Text Input for No-Mic Accessibility During Live Call */}
       {isLiveConnected && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center gap-3">
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center gap-3 liquid-glass-interactive">
           <input
             type="text"
             value={inputText}
@@ -404,7 +404,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
 
       {/* Collapsible Transcript & Correction History */}
       {history.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden liquid-glass-interactive">
           <button
             type="button"
             onClick={() => setShowHistory((v) => !v)}
@@ -422,10 +422,10 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                   className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${
+                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed liquid-glass-interactive ${
                       m.role === 'user'
-                        ? 'bg-blue-700 text-white'
-                        : 'bg-slate-100 text-slate-900'
+                        ? 'bg-blue-700 text-white liquid-glass-tinted shadow-sm'
+                        : 'bg-white/75 backdrop-blur-md border border-white/80 text-slate-900 shadow-xs'
                     }`}
                   >
                     <p>{m.text}</p>

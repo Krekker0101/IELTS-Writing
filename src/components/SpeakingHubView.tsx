@@ -192,7 +192,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
       </div>
 
       {/* Speaking Mode Selector */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3 liquid-glass-interactive">
         {(
           [
             {
@@ -222,7 +222,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
               key={m.id}
               type="button"
               onClick={() => setMode(m.id)}
-              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer liquid-glass-interactive liquid-glass-clickable ${
                 active
                   ? 'border-[#FF4B3A] bg-red-50/40'
                   : 'border-slate-200 hover:border-slate-300 bg-white'
@@ -274,7 +274,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
             return (
               <div
                 key={mock.id}
-                className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between"
+                className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between liquid-glass-interactive"
               >
                 <div>
                   <p className="text-xs text-slate-500">
@@ -307,7 +307,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
       {tab === 'custom' && (
         <form
           onSubmit={handleCreateCustomTopic}
-          className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+          className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4 liquid-glass-interactive"
         >
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -484,7 +484,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
           {filteredTopics.map((topic) => (
             <div
               key={topic.id}
-              className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between"
+              className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between liquid-glass-interactive"
             >
               <div>
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500">

@@ -426,7 +426,7 @@ export const CoachPersonaFan: React.FC<CoachPersonaFanProps> = ({
             key={card.id}
             type="button"
             onClick={() => onSelect(card.id)}
-            className={`text-left rounded-2xl p-6 shadow-md transition-all cursor-pointer flex flex-col justify-between min-h-[172px] ${
+            className={`text-left rounded-2xl p-6 shadow-md transition-all cursor-pointer flex flex-col justify-between min-h-[172px] liquid-glass-interactive liquid-glass-tinted ${
               card.bgClass
             } ${card.positionClass} ${
               isSelected

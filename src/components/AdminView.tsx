@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
-import { Check, ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Activity, AlertTriangle, Check, Download, FileSpreadsheet, ImagePlus, Loader2, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import type { ToeflImportReport } from '../types/toefl';
 import type {
+  AiUsageRecord,
+  AssessmentEngineMode,
+  CalibrationReport,
   ComplaintRecord,
   EvaluationSettings,
   IeltsFormat,
@@ -50,7 +54,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onComplaintUpdated,
   onSettingsUpdated,
 }) => {
-  const [activeTab, setActiveTab] = useState<'tasks' | 'mocks' | 'speaking' | 'complaints' | 'settings'>('tasks');
+  const [activeTab, setActiveTab] = useState<
+    'tasks' | 'mocks' | 'speaking' | 'complaints' | 'calibration' | 'toefl-vocab' | 'settings'
+  >('tasks');
+  const [toeflFormat, setToeflFormat] = useState<'csv' | 'xlsx' | 'json'>('csv');
+  const [toeflReplaceCatalog, setToeflReplaceCatalog] = useState(true);
+  const [toeflImporting, setToeflImporting] = useState(false);
+  const [toeflReport, setToeflReport] = useState<ToeflImportReport | null>(null);
+  const [toeflError, setToeflError] = useState<string | null>(null);
+  const [toeflFileName, setToeflFileName] = useState<string | null>(null);
+  const [toeflStats, setToeflStats] = useState<{ totalWords: number; regionCount: number } | null>(null);
   const [spkMockTitle, setSpkMockTitle] = useState('');
   const [spkP1Id, setSpkP1Id] = useState(
     speakingTopics.find((t) => t.part === 1)?.id ?? ''
@@ -87,7 +100,119 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [feedbackLanguage, setFeedbackLanguage] = useState<'ru' | 'en'>(settings.feedbackLanguage);
   const [strictness, setStrictness] = useState<'standard' | 'strict'>(settings.strictness);
   const [customExaminerNote, setCustomExaminerNote] = useState(settings.customExaminerNote);
+  const [preferredEngine, setPreferredEngine] = useState<AssessmentEngineMode>(
+    settings.preferredEngine ?? 'internal'
+  );
+  const [externalModel, setExternalModel] = useState<'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'>(
+    settings.externalModel ?? 'gemini-4-hydrogen'
+  );
   const [settingsSaved, setSettingsSaved] = useState(false);
+
+  // Calibration & AI telemetry state
+  const [calibration, setCalibration] = useState<CalibrationReport | null>(null);
+  const [loadingCal, setLoadingCal] = useState(false);
+  const [aiUsage, setAiUsage] = useState<{
+    records: AiUsageRecord[];
+    summary: {
+      totalRequests: number;
+      totalTokens: number;
+      estimatedCostUsd: number;
+      avgLatencyMs: number;
+      successRate: number;
+    };
+  } | null>(null);
+
+  const loadToeflSummary = async () => {
+    try {
+      const res = await fetch('/api/toefl/bootstrap');
+      if (res.ok) {
+        const data = (await res.json()) as { totalWords: number; regions: unknown[] };
+        setToeflStats({ totalWords: data.totalWords, regionCount: data.regions.length });
+      }
+    } catch {
+      // ignore summary fetch errors
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'toefl-vocab' && !toeflStats) {
+      void loadToeflSummary();
+    }
+  }, [activeTab, toeflStats]);
+
+  const handleToeflFileUpload = async (file: File | null) => {
+    if (!file) return;
+    setToeflError(null);
+    setToeflReport(null);
+    setToeflFileName(file.name);
+    setToeflImporting(true);
+
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase();
+      const detectedFormat: 'csv' | 'xlsx' | 'json' =
+        ext === 'xlsx' ? 'xlsx' : ext === 'json' ? 'json' : ext === 'csv' ? 'csv' : toeflFormat;
+      setToeflFormat(detectedFormat);
+
+      let content = '';
+      if (detectedFormat === 'xlsx') {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const chunks: string[] = [];
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+        }
+        content = btoa(chunks.join(''));
+      } else {
+        content = await file.text();
+      }
+
+      const res = await fetch('/api/toefl/admin/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          format: detectedFormat,
+          content,
+          replaceCatalog: toeflReplaceCatalog,
+        }),
+      });
+      const report = (await res.json()) as ToeflImportReport;
+      setToeflReport(report);
+      if (res.ok && report.ok) {
+        await loadToeflSummary();
+      }
+    } catch (err) {
+      setToeflError(err instanceof Error ? err.message : 'Ошибка загрузки файла');
+    } finally {
+      setToeflImporting(false);
+    }
+  };
+
+  const loadCalibrationAndUsage = async () => {
+    setLoadingCal(true);
+    try {
+      const [calRes, usageRes] = await Promise.all([
+        fetch('/api/calibration/run'),
+        fetch('/api/ai/usage'),
+      ]);
+      if (calRes.ok) {
+        const calData = await calRes.json();
+        setCalibration(calData.report as CalibrationReport);
+      }
+      if (usageRes.ok) {
+        const usageData = await usageRes.json();
+        setAiUsage(usageData);
+      }
+    } finally {
+      setLoadingCal(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'calibration' && !calibration && !loadingCal) {
+      void loadCalibrationAndUsage();
+    }
+  }, [activeTab]);
 
   const handleImageFile = (file: File | undefined) => {
     if (!file) return;
@@ -180,6 +305,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
         feedbackLanguage,
         strictness,
         customExaminerNote,
+        preferredEngine,
+        externalModel,
+        timerMode: settings.timerMode ?? 'timed',
       }),
     });
     if (res.ok) {
@@ -249,6 +377,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
             { id: 'mocks', label: 'Writing Mock Tests' },
             { id: 'speaking', label: `Speaking (${speakingTopics.length})` },
             { id: 'complaints', label: `Жалобы на ИИ (${openComplaintsCount})` },
+            { id: 'calibration', label: 'Калибровка и AI Мониторинг' },
+            { id: 'toefl-vocab', label: 'TOEFL 1,800 Словарь' },
             { id: 'settings', label: 'Настройки проверки' },
           ] as const
         ).map((t) => (
@@ -655,14 +785,258 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       )}
 
+      {activeTab === 'calibration' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-xs text-slate-500">
+                  Эталонная валидация Internal IELTS Examiner (MAE, QWK, Precision/Recall/FPR, Repeatability)
+                </p>
+                <h2 className="text-lg font-semibold text-slate-900 mt-0.5">
+                  Калибровка внутреннего движка
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={loadCalibrationAndUsage}
+                disabled={loadingCal}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {loadingCal ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                Пересчитать калибровку
+              </button>
+            </div>
+
+            {calibration ? (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">MAE (Mean Absolute Error)</p>
+                    <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {calibration.meanAbsoluteError.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Quadratic Weighted Kappa</p>
+                    <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {calibration.quadraticWeightedKappa.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Согласие ±0.5 / Точное</p>
+                    <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {Math.round(calibration.withinHalfBandRate * 100)}% /{' '}
+                      {Math.round(calibration.exactAgreementRate * 100)}%
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Precision / Recall / FPR</p>
+                    <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {Math.round(calibration.errorPrecision * 100)}% /{' '}
+                      {Math.round(calibration.errorRecall * 100)}% /{' '}
+                      {Math.round(calibration.falsePositiveRate * 100)}%
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  {calibration.byCategory.map((cat) => (
+                    <div
+                      key={cat.group}
+                      className="p-4 rounded-lg border border-slate-200 bg-white flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900">{cat.group}</p>
+                        <p className="text-slate-500 mt-0.5">
+                          Образцов: {cat.sampleCount} · ±0.5: {Math.round(cat.withinHalfBandRate * 100)}%
+                        </p>
+                      </div>
+                      <span className="font-mono tabular-nums font-semibold text-slate-900">
+                        MAE {cat.mae.toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="text-left py-2.5 px-4 font-semibold">Образец</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">Формат / Тип</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">Ожидаемый Band</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">Internal Band</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">Отклонение</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">Найдено ошибок</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {calibration.samples.map((s) => (
+                        <tr key={s.id} className="border-b border-slate-100 last:border-0">
+                          <td className="py-2.5 px-4 font-mono text-slate-700">{s.id}</td>
+                          <td className="py-2.5 px-4 text-slate-800">
+                            {s.format === 'academic' ? 'Academic' : 'GT'} · Task {s.taskNumber} ·{' '}
+                            {s.taskType}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                            {s.expectedBand.toFixed(1)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold">
+                            {s.predictedBand.toFixed(1)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                            {s.absoluteError.toFixed(1)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                            {s.detectedErrorCount} / {s.expectedErrorCount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <p className="text-xs text-slate-500 font-mono tabular-nums">
+                  Модель: {calibration.modelVersion} · Повторяемость при повторном прогоне:{' '}
+                  {Math.round(calibration.repeatRunConsistency * 100)}%
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">Загрузка калибровочного отчёта…</p>
+            )}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-blue-700" />
+              <h2 className="text-lg font-semibold text-slate-900">
+                Мониторинг External AI (токены, стоимость и задержка)
+              </h2>
+            </div>
+            {aiUsage ? (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-xs">
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Запросов</p>
+                    <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {aiUsage.summary.totalRequests}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Всего токенов</p>
+                    <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {aiUsage.summary.totalTokens}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Оценка затрат</p>
+                    <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      ${aiUsage.summary.estimatedCostUsd.toFixed(4)}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Средняя задержка</p>
+                    <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {aiUsage.summary.avgLatencyMs} мс
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Успешность</p>
+                    <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                      {Math.round(aiUsage.summary.successRate * 100)}%
+                    </p>
+                  </div>
+                </div>
+                {aiUsage.records.length > 0 && (
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                          <th className="text-left py-2 px-3 font-semibold">Эндпоинт</th>
+                          <th className="text-left py-2 px-3 font-semibold">Модель</th>
+                          <th className="text-right py-2 px-3 font-semibold">Токены</th>
+                          <th className="text-right py-2 px-3 font-semibold">Задержка</th>
+                          <th className="text-right py-2 px-3 font-semibold">Статус</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {aiUsage.records.slice(0, 12).map((r) => (
+                          <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                            <td className="py-2 px-3 font-mono text-slate-800">{r.endpoint}</td>
+                            <td className="py-2 px-3 text-slate-600">{r.model}</td>
+                            <td className="py-2 px-3 text-right font-mono tabular-nums">
+                              {r.totalTokens}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono tabular-nums">
+                              {r.latencyMs} мс
+                            </td>
+                            <td
+                              className={`py-2 px-3 text-right font-semibold ${
+                                r.status === 'success' ? 'text-emerald-700' : 'text-red-700'
+                              }`}
+                            >
+                              {r.status}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">Загрузка статистики AI…</p>
+            )}
+          </div>
+        </div>
+      )}
+
       {activeTab === 'settings' && (
         <form
           onSubmit={handleSaveSettings}
           className="max-w-xl bg-white border border-slate-200 rounded-xl p-6 space-y-5"
         >
           <h2 className="text-base font-semibold text-slate-900">
-            Настройки калибровки ИИ-проверки
+            Настройки калибровки и движка оценивания
           </h2>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Движок оценивания по умолчанию
+            </label>
+            <select
+              value={preferredEngine}
+              onChange={(e) => setPreferredEngine(e.target.value as AssessmentEngineMode)}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+            >
+              <option value="internal">Internal IELTS Examiner (офлайн и мгновенно)</option>
+              <option value="external">External AI Examiner (облачная модель Gemini)</option>
+              <option value="compare">Compare Both Assessments (оба движка рядом)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Модель для External AI Examiner
+            </label>
+            <select
+              value={externalModel}
+              onChange={(e) =>
+                setExternalModel(
+                  e.target.value as 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'
+                )
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+            >
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (основная)</option>
+              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (быстрая)</option>
+            </select>
+          </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -719,6 +1093,171 @@ export const AdminView: React.FC<AdminViewProps> = ({
             )}
           </div>
         </form>
+      )}
+
+      {activeTab === 'toefl-vocab' && (
+        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-blue-700" />
+                База 1,800 TOEFL слов · Импорт и Экспорт
+              </h2>
+              <p className="text-xs text-slate-500">
+                Строгая валидация: отклоняются дубликаты слов/ID, пустые переводы (таджикский/английский), некорректные регионы и уровни сложности.
+              </p>
+            </div>
+            {toeflStats && (
+              <div className="flex items-center gap-3 shrink-0 text-xs font-mono tabular-nums">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold">
+                  Слов: {toeflStats.totalWords}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold">
+                  Регионов: {toeflStats.regionCount}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="text-xs font-medium text-slate-700">Формат по умолчанию:</label>
+                {(['csv', 'xlsx', 'json'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setToeflFormat(fmt)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer uppercase ${
+                      toeflFormat === fmt
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={toeflReplaceCatalog}
+                  onChange={(e) => setToeflReplaceCatalog(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                <span>Заменить активный каталог при успешной валидации (иначе только проверка файла)</span>
+              </label>
+
+              <label className="block border-2 border-dashed border-slate-200 hover:border-blue-400 rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/50">
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.json"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null;
+                    void handleToeflFileUpload(file);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+                <div className="flex flex-col items-center gap-2">
+                  {toeflImporting ? (
+                    <Loader2 className="w-6 h-6 text-blue-700 animate-spin" />
+                  ) : (
+                    <Upload className="w-6 h-6 text-slate-400" />
+                  )}
+                  <span className="text-sm font-semibold text-slate-800">
+                    {toeflImporting
+                      ? 'Проверка и импорт словаря...'
+                      : 'Выберите файл CSV, XLSX или JSON'}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {toeflFileName ? `Последний файл: ${toeflFileName}` : 'Поддерживаются таблицы 1,800 слов с таджикским и русским переводами'}
+                  </span>
+                </div>
+              </label>
+
+              {toeflError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {toeflError}
+                </div>
+              )}
+
+              {toeflReport && (
+                <div
+                  className={`p-4 rounded-xl border space-y-3 ${
+                    toeflReport.ok
+                      ? 'bg-emerald-50 border-emerald-200'
+                      : 'bg-red-50 border-red-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold inline-flex items-center gap-1.5 text-slate-900">
+                      {toeflReport.ok ? (
+                        <>
+                          <Check className="w-4 h-4 text-emerald-700" />
+                          Валидация пройдена · {toeflReport.importedCount} уникальных слов
+                        </>
+                      ) : (
+                        <>
+                          <AlertTriangle className="w-4 h-4 text-red-700" />
+                          Импорт отклонён · найдено ошибок: {toeflReport.errors.length}
+                        </>
+                      )}
+                    </span>
+                  </div>
+
+                  {toeflReport.errors.length > 0 && (
+                    <div className="max-h-56 overflow-y-auto bg-white border border-red-200 rounded-lg divide-y divide-slate-100">
+                      {toeflReport.errors.slice(0, 50).map((err, idx) => (
+                        <div key={idx} className="px-3 py-2 text-xs flex items-start gap-3">
+                          <span className="font-mono tabular-nums font-semibold text-red-700 shrink-0">
+                            Стр. {err.row}
+                          </span>
+                          <span className="font-mono text-slate-600 shrink-0">{err.field}</span>
+                          <span className="text-slate-800">{err.message}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-4">
+              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <Download className="w-4 h-4 text-slate-600" />
+                Экспорт текущего словаря (1,800 слов)
+              </h3>
+              <p className="text-xs text-slate-600">
+                Скачайте текущий словарь в качестве шаблона для редактирования и повторного импорта.
+              </p>
+              <div className="flex flex-col gap-2">
+                <a
+                  href="/api/toefl/admin/export?format=xlsx"
+                  download="toefl-1800-vocabulary.xlsx"
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 text-center"
+                >
+                  Скачать XLSX (Excel)
+                </a>
+                <a
+                  href="/api/toefl/admin/export?format=csv"
+                  download="toefl-1800-vocabulary.csv"
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-center"
+                >
+                  Скачать CSV (UTF-8)
+                </a>
+                <a
+                  href="/api/toefl/admin/export?format=json"
+                  download="toefl-1800-vocabulary.json"
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-center"
+                >
+                  Скачать JSON
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

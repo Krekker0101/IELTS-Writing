@@ -44,6 +44,10 @@ export type TaskTypeLabel =
   | GeneralTask1Type
   | GeneralTask2Type;
 
+export type AssessmentEngineMode = 'internal' | 'external' | 'compare';
+export type AssessmentEngineId = 'internal' | 'external_ai';
+export type TimerMode = 'timed' | 'untimed';
+
 export type AnnotationCategory =
   | 'Grammar'
   | 'Vocabulary'
@@ -53,7 +57,9 @@ export type AnnotationCategory =
   | 'Sentence Structure'
   | 'Coherence'
   | 'Task Achievement / Task Response'
-  | 'Register and Style';
+  | 'Register and Style'
+  | 'Logic and Argumentation'
+  | 'Data Inaccuracy';
 
 export interface ChartSeries {
   name: string;
@@ -138,9 +144,16 @@ export interface TextAnnotation {
   subRule: string;
   severity: 'error' | 'suggestion';
   confidence: 'high' | 'medium' | 'low';
+  findingSource?: 'rule' | 'model' | 'hybrid';
   explanation: string;
+  whyIncorrect?: string;
+  grammarContext?: string;
+  ieltsRuleReference?: string;
+  correctedInSentence?: string;
   ieltsImpact: string;
   improvementTip: string;
+  alternatives?: string[];
+  learningTopic?: string;
   practice?: AnnotationPractice;
 }
 
@@ -148,6 +161,8 @@ export interface CriterionAssessment {
   name: string;
   band: number;
   explanation: string;
+  matchedDescriptorPhrases?: string[];
+  whyNotHigherBand?: string;
   strengths: string[];
   weaknesses: string[];
   nextBandSteps: string[];
@@ -167,6 +182,212 @@ export interface RevisionDiffSummary {
   summary: string;
 }
 
+export interface SentenceIssueSummary {
+  category: AnnotationCategory;
+  subRule: string;
+  originalPhrase: string;
+  correction: string;
+  explanation: string;
+  whyWeak: string;
+  grammarContext?: string;
+  ieltsRuleReference?: string;
+  correctedInSentence?: string;
+  naturalAlternative: string;
+  learningTopic: string;
+  confidence: 'high' | 'medium' | 'low';
+  findingSource: 'rule' | 'model' | 'hybrid';
+}
+
+export interface SentenceAnalysisItem {
+  index: number;
+  sentence: string;
+  paragraphIndex: number;
+  hasIssue: boolean;
+  grammarComplexity: 'simple' | 'compound' | 'complex' | 'compound-complex';
+  issues: SentenceIssueSummary[];
+  note: string;
+}
+
+export interface ParagraphAnalysisItem {
+  index: number;
+  role: 'Introduction' | 'Overview' | 'Body' | 'Conclusion' | 'Opening' | 'Closing';
+  wordCount: number;
+  mainIdea: string;
+  logicalEffectiveness: 'strong' | 'moderate' | 'weak';
+  relevanceScore: number;
+  strengths: string[];
+  weaknesses: string[];
+  suggestions: string[];
+}
+
+export interface TaskRecognitionSummary {
+  detectedTaskType: string;
+  confidence: 'high' | 'medium' | 'low';
+  mainTopic: string;
+  mainQuestion: string;
+  requiredComponents: string[];
+  addressedComponents: string[];
+  missingComponents: string[];
+  letterTone?: 'formal' | 'semi-formal' | 'informal';
+  letterPurpose?: string;
+  overviewQuality?: 'effective' | 'present_weak' | 'missing';
+  dataAccuracyReport?: {
+    checked: boolean;
+    accuracyRate: number;
+    verifiedNumbers: string[];
+    dataErrors: string[];
+  };
+}
+
+export interface DetailedFeedbackBreakdown {
+  criticalMistakes: string[];
+  minorMistakes: string[];
+  structuralProblems: string[];
+  vocabularyProblems: string[];
+  grammaticalProblems: string[];
+  argumentationProblems: string[];
+}
+
+export interface EngineSubScores {
+  engine: AssessmentEngineId;
+  modelVersion: string;
+  processingMs: number;
+  ruleFindingsCount: number;
+  modelFindingsCount: number;
+  highConfidenceCount: number;
+  lowConfidenceCount: number;
+  linguisticMetrics?: {
+    wordCount: number;
+    paragraphCount: number;
+    sentenceCount: number;
+    avgSentenceLength: number;
+    typeTokenRatio: number;
+    academicWordRatio: number;
+    complexSentenceRatio: number;
+    passiveCount: number;
+    conditionalCount: number;
+    relativeClauseCount: number;
+    linkerDensityPerSentence: number;
+    mechanicalLinkerCount: number;
+    semanticPromptRelevance: number;
+    claimSupportRatio: number;
+  };
+}
+
+export type EssayVersionGenerationMode =
+  | 'corrected'
+  | 'improved'
+  | 'band7_plus'
+  | 'band8_demo'
+  | 'model_answer';
+
+export interface EssayVersionChange {
+  before: string;
+  after: string;
+  reason: string;
+  category: string;
+}
+
+export interface GeneratedEssayVersion {
+  id: string;
+  mode: EssayVersionGenerationMode;
+  engineUsed: AssessmentEngineId;
+  text: string;
+  keyChanges: EssayVersionChange[];
+  disclaimer: string;
+  createdAt: string;
+}
+
+export interface ExaminerComparisonCriterionRow {
+  criterion: string;
+  internalBand: number;
+  externalBand: number;
+  diff: number;
+  explanation: string;
+}
+
+export interface ExaminerDisagreement {
+  topic: string;
+  internalView: string;
+  externalView: string;
+  reason: string;
+  needsHumanReview: boolean;
+}
+
+export interface ExaminerComparisonReport {
+  criteriaRows: ExaminerComparisonCriterionRow[];
+  overallInternal: number;
+  overallExternal: number;
+  agreements: string[];
+  disagreements: ExaminerDisagreement[];
+  sharedErrors: string[];
+  internalOnlyErrors: string[];
+  externalOnlyErrors: string[];
+  confidenceSummary: string;
+  humanReviewRecommendations: string[];
+}
+
+export interface FillerAnalysisSummary {
+  detectedFillers: string[];
+  severity: 'none' | 'low' | 'moderate' | 'high';
+  fillerWordCount: number;
+  substantiveWordCount: number;
+  penaltySummary: string;
+}
+
+export interface ContextualGrammarSummary {
+  totalGrammarAndLexicalErrors: number;
+  enrichedWithIeltsContext: number;
+  dominantRulePatterns: string[];
+  aiContextEnhanced: boolean;
+  overallContextNote: string;
+}
+
+export type ParagraphTransitionLinkType =
+  | 'builds_on_previous'
+  | 'contrastive_pivot'
+  | 'conclusive_synthesis'
+  | 'abrupt_shift'
+  | 'repetitive_stall';
+
+export interface ParagraphTransitionAudit {
+  fromParagraph: number;
+  toParagraph: number;
+  fromRole: string;
+  toRole: string;
+  linkType: ParagraphTransitionLinkType;
+  continuityScore: number; // 0..1
+  discourseMarkersUsed: string[];
+  bridgingConcepts: string[];
+  critique: string;
+}
+
+export interface DiscourseMarkerInventory {
+  additive: string[];
+  contrastive: string[];
+  causal: string[];
+  exemplifying: string[];
+  sequencing: string[];
+  conclusive: string[];
+  referencingPronounsCount: number;
+  mechanicalOpenerCount: number;
+  repeatedMarkers: Array<{ marker: string; count: number }>;
+}
+
+export interface FlowAndCohesionCritique {
+  overallFlowScore: number; // 0..100
+  cohesionBandCeilingImpact: string;
+  thematicFragmentationDetected: boolean;
+  fragmentationSeverity: 'none' | 'mild' | 'moderate' | 'severe';
+  fragmentationPenaltyApplied: number;
+  discourseMarkers: DiscourseMarkerInventory;
+  paragraphTransitions: ParagraphTransitionAudit[];
+  strengths: string[];
+  weaknesses: string[];
+  actionableFixes: string[];
+  summary: string;
+}
+
 export interface TaskEvaluation {
   taskBand: number;
   criteria: CriterionAssessment[];
@@ -177,6 +398,17 @@ export interface TaskEvaluation {
   contentChecklist: ContentCheckItem[];
   annotations: TextAnnotation[];
   revisionDiff?: RevisionDiffSummary;
+  engineUsed?: AssessmentEngineId;
+  modelVersion?: string;
+  engineMeta?: EngineSubScores;
+  taskRecognition?: TaskRecognitionSummary;
+  sentenceAnalysis?: SentenceAnalysisItem[];
+  paragraphAnalysis?: ParagraphAnalysisItem[];
+  detailedFeedback?: DetailedFeedbackBreakdown;
+  fillerAnalysis?: FillerAnalysisSummary;
+  contextualGrammarSummary?: ContextualGrammarSummary;
+  flowAndCohesion?: FlowAndCohesionCritique;
+  generatedVersions?: GeneratedEssayVersion[];
 }
 
 export interface RevisionRecord {
@@ -185,6 +417,20 @@ export interface RevisionRecord {
   wordCount: number;
   createdAt: string;
   evaluation: TaskEvaluation;
+  secondaryEvaluation?: TaskEvaluation;
+  comparisonReport?: ExaminerComparisonReport;
+  resolvedAnnotations?: Record<
+    string,
+    { status: 'accepted' | 'rejected' | 'edited'; customText?: string; updatedAt: string }
+  >;
+}
+
+export interface TimeDistributionBreakdown {
+  planningSec: number;
+  writingSec: number;
+  reviewingSec: number;
+  totalSec: number;
+  source: 'tracked' | 'estimated';
 }
 
 export interface TaskSubmissionPart {
@@ -195,12 +441,14 @@ export interface TaskSubmissionPart {
   promptSnapshot: string;
   revisions: RevisionRecord[];
   timeSpentSec: number;
+  timeDistribution?: TimeDistributionBreakdown;
 }
 
 export interface Submission {
   id: string;
   mode: 'mock' | PracticeMode;
   format: IeltsFormat;
+  engineMode?: AssessmentEngineMode;
   mockTestId?: string;
   mockTestTitle?: string;
   createdAt: string;
@@ -208,6 +456,9 @@ export interface Submission {
   task1?: TaskSubmissionPart;
   task2?: TaskSubmissionPart;
   overallWritingBand?: number;
+  bookmarked?: boolean;
+  bookmarkedAt?: string;
+  bookmarkNote?: string;
   focusEvents?: FocusEventRecord[];
   sessionIntegrity?: 'standard' | 'interrupted';
 }
@@ -215,9 +466,13 @@ export interface Submission {
 export interface ErrorExampleRecord {
   submissionId: string;
   taskTitle: string;
+  taskType?: string;
+  engineUsed?: AssessmentEngineId;
   originalPhrase: string;
+  sentenceSnippet?: string;
   correction: string;
   explanation: string;
+  resolved?: boolean;
   createdAt: string;
 }
 
@@ -230,6 +485,8 @@ export interface ErrorJournalEntry {
   normalizedPer1000Words: number;
   masteryStreak: number;
   mastered: boolean;
+  wasCorrectedCount?: number;
+  recurredCount?: number;
   lastSeenAt: string;
   examples: ErrorExampleRecord[];
 }
@@ -238,7 +495,15 @@ export interface PersonalizedExercise {
   id: string;
   targetSubRule: string;
   category: AnnotationCategory;
-  exerciseType: 'sentence_correction' | 'article_choice' | 'preposition_fit' | 'collocation' | 'topic_sentence' | 'argument_development';
+  exerciseType:
+    | 'sentence_correction'
+    | 'article_choice'
+    | 'preposition_fit'
+    | 'collocation'
+    | 'topic_sentence'
+    | 'argument_development';
+  sourceEngine?: AssessmentEngineId;
+  difficulty?: 'foundation' | 'intermediate' | 'advanced';
   prompt: string;
   sentenceWithBlankOrError: string;
   options: string[];
@@ -262,6 +527,21 @@ export interface VocabularyFlashcard {
   createdAt: string;
 }
 
+export interface DailyTip {
+  id: string;
+  dateIso: string;
+  language: 'ru' | 'en';
+  title: string;
+  tip: string;
+  focusRule: string;
+  wrongExample: string;
+  rightExample: string;
+  practiceAction: string;
+  basedOnCount: number;
+  errorCountSnapshot: number;
+  generatedAt: string;
+}
+
 export interface ComplaintRecord {
   id: string;
   submissionId: string;
@@ -279,6 +559,59 @@ export interface EvaluationSettings {
   feedbackLanguage: 'ru' | 'en';
   strictness: 'standard' | 'strict';
   customExaminerNote: string;
+  preferredEngine?: AssessmentEngineMode;
+  externalModel?: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+  timerMode?: TimerMode;
+}
+
+export interface AiUsageRecord {
+  id: string;
+  endpoint: string;
+  model: string;
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  latencyMs: number;
+  estimatedCostUsd: number;
+  status: 'success' | 'error';
+  createdAt: string;
+}
+
+export interface CalibrationSampleMetric {
+  id: string;
+  format: IeltsFormat;
+  taskNumber: TaskNumber;
+  taskType: string;
+  expectedBand: number;
+  predictedBand: number;
+  absoluteError: number;
+  expectedCriterionBands: number[];
+  predictedCriterionBands: number[];
+  expectedErrorCount: number;
+  detectedErrorCount: number;
+  precision: number;
+  recall: number;
+}
+
+export interface CalibrationReport {
+  modelVersion: string;
+  evaluatedAt: string;
+  sampleCount: number;
+  meanAbsoluteError: number;
+  quadraticWeightedKappa: number;
+  withinHalfBandRate: number;
+  exactAgreementRate: number;
+  errorPrecision: number;
+  errorRecall: number;
+  falsePositiveRate: number;
+  repeatRunConsistency: number;
+  byCategory: Array<{
+    group: string;
+    sampleCount: number;
+    mae: number;
+    withinHalfBandRate: number;
+  }>;
+  samples: CalibrationSampleMetric[];
 }
 
 export interface DraftEntry {
@@ -288,6 +621,9 @@ export interface DraftEntry {
   remainingSeconds: number;
   startedAtIso?: string;
   updatedAt: string;
+  bookmarked?: boolean;
+  bookmarkedAt?: string;
+  bookmarkTitle?: string;
 }
 
 export type SpeakingPartNumber = 1 | 2 | 3;
@@ -427,6 +763,21 @@ export interface StudyPlanDailyTask {
   targetRoute: string;
 }
 
+export type AchievementId =
+  | 'first_step'
+  | 'early_bird'
+  | 'marathon_5'
+  | 'streak_7'
+  | 'band_7_plus'
+  | 'polyglot_dual'
+  | 'error_slayer'
+  | 'night_owl';
+
+export interface UnlockedAchievement {
+  id: AchievementId;
+  unlockedAt: string;
+}
+
 export interface UserProfile {
   name: string;
   format: IeltsFormat;
@@ -452,6 +803,7 @@ export interface UserProfile {
   showHeroBanner: boolean;
   leaderboardUsername?: string;
   showUsernameOnLeaderboard?: boolean;
+  unlockedAchievements?: UnlockedAchievement[];
 }
 
 export interface LeaderboardEntry {
@@ -481,6 +833,9 @@ export interface AppDatabase {
   speakingSessions: SpeakingSessionRecord[];
   userProfile: UserProfile;
   leaderboard: LeaderboardEntry[];
+  dailyTip?: DailyTip | null;
+  aiUsageLog?: AiUsageRecord[];
+  lastCalibration?: CalibrationReport | null;
 }
 
 export interface AnalysisProgressEvent {
@@ -523,5 +878,33 @@ export interface AIHealthStatus {
   message: string;
 }
 
+export type MasteryQuizQuestionType =
+  | 'context_replacement'
+  | 'academic_upgrade'
+  | 'error_identification'
+  | 'precision_match';
 
+export interface MasteryQuizQuestion {
+  id: string;
+  targetWord: string;
+  expectedCorrection: string;
+  ruleKey: string;
+  subRule: string;
+  category: AnnotationCategory;
+  questionType: MasteryQuizQuestionType;
+  prompt: string;
+  contextSentence: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  occurrences: number;
+  taskTitle?: string;
+}
 
+export interface MasteryQuizPayload {
+  id: string;
+  questions: MasteryQuizQuestion[];
+  engine: 'internal' | 'external';
+  sourceWords: string[];
+  createdAt: string;
+}

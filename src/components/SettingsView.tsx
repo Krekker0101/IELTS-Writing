@@ -8,9 +8,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { CoachPersona, CoachVoiceName, UserProfile } from '../types/ielts';
+import type { EvaluatedAchievement } from '../utils/achievements';
+import { AchievementsSection } from './AchievementsSection';
 
 interface SettingsViewProps {
   userProfile: UserProfile;
+  achievements?: EvaluatedAchievement[];
   onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   onAudioDeleted: () => Promise<void>;
   onAllUserDataCleared: () => Promise<void>;
@@ -26,6 +29,7 @@ const VOICES: Array<{ id: CoachVoiceName; label: string }> = [
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   userProfile,
+  achievements = [],
   onUpdateProfile,
   onAudioDeleted,
   onAllUserDataCleared,
@@ -179,6 +183,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       </form>
+
+      {/* User Achievements */}
+      {achievements.length > 0 && <AchievementsSection achievements={achievements} />}
 
       {/* AI Coach & Voice */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">

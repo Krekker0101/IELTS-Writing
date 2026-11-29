@@ -463,6 +463,48 @@ export const SEED_TASKS: WritingTask[] = [
     createdAt: NOW,
   },
 
+  // General Training Task 1 - Informal Invitation
+  {
+    id: 'gt-t1-invitation-reunion',
+    title: 'Inviting a Former Colleague to a Farewell Dinner',
+    format: 'general',
+    taskNumber: 1,
+    taskType: 'Informal Letters',
+    promptText:
+      'You are organising a small dinner to celebrate a close friend leaving for a new job abroad.\n\nWrite a letter to a former colleague inviting them to the dinner.',
+    bulletPoints: [
+      'Explain why you are organising the dinner',
+      'Give the date, time, and location details',
+      'Ask your colleague to let you know if they have any dietary requirements',
+    ],
+    tags: ['Informal', 'Invitation'],
+    difficulty: 'Band 6.0',
+    recommendedMinutes: 20,
+    isCustom: false,
+    createdAt: NOW,
+  },
+
+  // General Training Task 1 - Semi-formal Apology & Explanation
+  {
+    id: 'gt-t1-apology-library',
+    title: 'Apologising for Late Return of Reference Books',
+    format: 'general',
+    taskNumber: 1,
+    taskType: 'Explanations',
+    promptText:
+      'You borrowed several specialised reference books from your college library and returned them two weeks late due to an unexpected family emergency.\n\nWrite a letter to the head librarian.',
+    bulletPoints: [
+      'Apologise for returning the books late',
+      'Explain the reason for the delay',
+      'Say what you will do to ensure this does not happen again',
+    ],
+    tags: ['Semi-formal', 'Apology', 'Explanation'],
+    difficulty: 'Band 7.0',
+    recommendedMinutes: 20,
+    isCustom: false,
+    createdAt: NOW,
+  },
+
   // General Training Task 2 - Opinion Essay
   {
     id: 'gt-t2-opinion-fourday-week',
@@ -701,6 +743,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   showHeroBanner: true,
   leaderboardUsername: '',
   showUsernameOnLeaderboard: false,
+  unlockedAchievements: [],
 };
 
 export const SEED_LEADERBOARD: LeaderboardEntry[] = [
@@ -826,11 +869,16 @@ export const INITIAL_DB: AppDatabase = {
     feedbackLanguage: 'ru',
     strictness: 'standard',
     customExaminerNote: '',
+    preferredEngine: 'internal',
+    externalModel: 'gemini-4-hydrogen',
+    timerMode: 'timed',
   },
   speakingTopics: SEED_SPEAKING_TOPICS,
   speakingMockTests: SEED_SPEAKING_MOCK_TESTS,
   speakingSessions: [],
   userProfile: DEFAULT_USER_PROFILE,
   leaderboard: SEED_LEADERBOARD,
+  aiUsageLog: [],
+  lastCalibration: null,
 };
 

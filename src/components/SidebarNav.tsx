@@ -5,6 +5,7 @@ import {
   Compass,
   FileEdit,
   Flame,
+  Gamepad2,
   Home,
   Layers,
   Menu,
@@ -25,12 +26,14 @@ import { getLevelProgress } from '../utils/levelSystem';
 export type AppRoute =
   | 'home'
   | 'study-plan'
+  | 'writing-dashboard'
   | 'mock'
   | 'practice1'
   | 'practice2'
   | 'topics'
   | 'speaking'
   | 'coach'
+  | 'toefl-games'
   | 'progress'
   | 'settings'
   | 'admin'
@@ -73,12 +76,14 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   }> = [
     { id: 'home', label: 'Главная', icon: Home },
     { id: 'study-plan', label: 'Учебный план', icon: CalendarCheck },
+    { id: 'writing-dashboard', label: 'Writing Studio', icon: Compass },
     { id: 'mock', label: 'Writing Mock', icon: PenTool },
     { id: 'practice1', label: 'Writing Task 1', icon: Layers },
     { id: 'practice2', label: 'Writing Task 2', icon: BookOpen },
     { id: 'topics', label: 'Мои темы', icon: FileEdit },
     { id: 'speaking', label: 'Speaking Lab', icon: Mic, badge: 'NEW' },
     { id: 'coach', label: 'AI Coach', icon: Sparkles, badge: 'LIVE', featured: true },
+    { id: 'toefl-games', label: 'TOEFL Game World', icon: Gamepad2, badge: '1800' },
     { id: 'progress', label: 'Прогресс и ошибки', icon: TrendingUp },
   ];
 
@@ -94,7 +99,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <button
           type="button"
           onClick={() => handleSelect('home')}
-          className="flex items-center gap-2.5 text-left cursor-pointer group"
+          className="flex items-center gap-2.5 text-left cursor-pointer group px-2 py-1.5 -mx-2 rounded-xl border border-transparent hover:bg-white/60 hover:border-white/80 hover:shadow-xs transition-all liquid-glass-interactive liquid-glass-nav-link"
         >
           <CoachMascot
             size="sm"
@@ -132,7 +137,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelect(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer my-2 ${
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer my-2 border border-white/25 liquid-glass-interactive liquid-glass-tinted liquid-glass-nav-link ${
                   active
                     ? 'bg-[#e03828] text-white shadow-sm'
                     : 'bg-[#FF4B3A] text-white hover:bg-[#e84232] shadow-sm'
@@ -156,10 +161,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               key={item.id}
               type="button"
               onClick={() => handleSelect(item.id)}
-              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer liquid-glass-interactive liquid-glass-nav-link ${
                 active
-                  ? 'bg-slate-100 text-slate-900 font-semibold'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  ? 'bg-white/80 border border-white/90 shadow-xs text-slate-900 font-semibold backdrop-blur-md'
+                  : 'text-slate-600 border border-transparent hover:bg-white/65 hover:border-white/85 hover:shadow-xs hover:text-slate-900'
               }`}
             >
               <span className="flex items-center gap-2.5 whitespace-nowrap">
@@ -177,8 +182,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       </nav>
 
       {/* Bottom Profile, Settings & Admin */}
-      <div className="px-3.5 py-3 border-t border-slate-100 space-y-1 shrink-0">
-        <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-100 mb-2 space-y-1.5">
+      <div className="px-3.5 py-3 border-t border-white/70 space-y-1 shrink-0">
+        <div className="px-3 py-2.5 rounded-xl bg-white/65 backdrop-blur-md border border-white/85 shadow-xs mb-2 space-y-1.5 liquid-glass-interactive">
           <div className="flex items-center justify-between text-xs gap-2">
             <span className="font-semibold text-slate-800 truncate">{userProfile.name}</span>
             <span className="font-mono tabular-nums font-semibold text-amber-700 inline-flex items-center gap-1 shrink-0">
@@ -209,26 +214,34 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <button
           type="button"
           onClick={() => handleSelect('settings')}
-          className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+          className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer border liquid-glass-interactive liquid-glass-nav-link ${
             currentRoute === 'settings'
-              ? 'bg-slate-100 text-slate-900 font-semibold'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              ? 'bg-white/80 border-white/90 shadow-xs text-slate-900 font-semibold backdrop-blur-md'
+              : 'border-transparent text-slate-600 hover:bg-white/65 hover:border-white/85 hover:shadow-xs hover:text-slate-900'
           }`}
         >
-          <Settings className="w-4 h-4 text-slate-400" />
+          <Settings
+            className={`w-4 h-4 shrink-0 ${
+              currentRoute === 'settings' ? 'text-[#FF4B3A]' : 'text-slate-400'
+            }`}
+          />
           <span>Настройки</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleSelect('admin')}
-          className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+          className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer border liquid-glass-interactive liquid-glass-nav-link ${
             currentRoute === 'admin'
-              ? 'bg-slate-100 text-slate-900 font-semibold'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              ? 'bg-white/80 border-white/90 shadow-xs text-slate-900 font-semibold backdrop-blur-md'
+              : 'border-transparent text-slate-600 hover:bg-white/65 hover:border-white/85 hover:shadow-xs hover:text-slate-900'
           }`}
         >
-          <Shield className="w-4 h-4 text-slate-400" />
+          <Shield
+            className={`w-4 h-4 shrink-0 ${
+              currentRoute === 'admin' ? 'text-[#FF4B3A]' : 'text-slate-400'
+            }`}
+          />
           <span>Админ-панель</span>
         </button>
 
@@ -239,9 +252,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               setMobileOpen(false);
               onReplayOnboarding();
             }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 border border-transparent hover:bg-white/65 hover:border-white/85 hover:shadow-xs hover:text-slate-900 transition-all cursor-pointer liquid-glass-interactive liquid-glass-nav-link"
           >
-            <Compass className="w-4 h-4 text-slate-400" />
+            <Compass className="w-4 h-4 shrink-0 text-slate-400" />
             <span>Гид по платформе</span>
           </button>
         )}
@@ -254,7 +267,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       {/* Desktop Left Sidebar */}
       <aside
         data-onboarding="sidebar"
-        className="hidden lg:flex lg:flex-col lg:w-[252px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-white border-r border-slate-200 z-30"
+        className="hidden lg:flex lg:flex-col lg:w-[252px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen liquid-glass-chrome border-r border-white/75 z-30"
       >
         {renderLinks()}
       </aside>
@@ -262,7 +275,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       {/* Mobile Top Header */}
       <header
         data-onboarding="mobile-nav"
-        className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 h-14 flex items-center justify-between gap-3"
+        className="lg:hidden sticky top-0 z-30 liquid-glass-chrome border-b border-white/75 px-4 h-14 flex items-center justify-between gap-3"
       >
         <div className="flex items-center gap-2.5">
           <button
@@ -276,7 +289,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           <button
             type="button"
             onClick={() => handleSelect('home')}
-            className="flex items-center gap-2 cursor-pointer"
+            className="flex items-center gap-2 px-2 py-1 -mx-1 rounded-xl border border-transparent hover:bg-white/60 hover:border-white/80 transition-all cursor-pointer liquid-glass-interactive liquid-glass-nav-link"
           >
             <CoachMascot
               size="sm"
@@ -304,9 +317,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           <button
             type="button"
             onClick={() => handleSelect('speaking')}
-            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#FF4B3A] rounded-lg whitespace-nowrap cursor-pointer"
+            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#FF4B3A] rounded-lg whitespace-nowrap cursor-pointer liquid-glass-interactive liquid-glass-tinted liquid-glass-nav-link"
           >
-            Speaking
+            <span>Speaking</span>
           </button>
         </div>
         <div
@@ -324,10 +337,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] bg-white h-full shadow-xl z-10">
+          <div className="relative w-72 max-w-[85vw] liquid-glass-modal h-full z-10">
             {renderLinks()}
           </div>
         </div>
@@ -346,12 +359,14 @@ interface TopContextBarProps {
 const ROUTE_TITLES: Record<AppRoute, string> = {
   home: 'Главная панель подготовки',
   'study-plan': 'Персональный учебный план',
+  'writing-dashboard': 'Writing Studio · Центр подготовки и оценки',
   mock: 'Writing Mock Tests (60 минут)',
   practice1: 'Writing Task 1 · Тренировка',
   practice2: 'Writing Task 2 · Тренировка',
   topics: 'Мои темы Writing',
   speaking: 'Speaking Lab · Экзамен и практика',
   coach: 'AI Coach · Живая разговорная практика',
+  'toefl-games': 'TOEFL Vocabulary Game World · 1,800 Words',
   progress: 'Прогресс, журнал ошибок и упражнения',
   settings: 'Настройки профиля и приватности',
   admin: 'Администрирование библиотеки',
@@ -370,7 +385,7 @@ export const TopContextBar: React.FC<TopContextBarProps> = ({
   const levelInfo = getLevelProgress(xp);
 
   return (
-    <div className="hidden lg:flex sticky top-0 z-20 h-14 bg-white/90 backdrop-blur-sm border-b border-slate-200 px-8 items-center justify-between gap-4">
+    <div className="hidden lg:flex sticky top-0 z-20 h-14 liquid-glass-chrome border-b border-white/75 px-8 items-center justify-between gap-4">
       <span className="text-sm font-medium text-slate-600 truncate">
         {ROUTE_TITLES[currentRoute] ?? 'IELTS Writing & Speaking Lab'}
       </span>
@@ -381,7 +396,7 @@ export const TopContextBar: React.FC<TopContextBarProps> = ({
           type="button"
           onClick={() => onNavigate('progress')}
           title={`Уровень ${levelInfo.level} (${levelInfo.title}): ${levelInfo.totalXp} XP · До следующего уровня осталось ${levelInfo.xpRemaining} XP`}
-          className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white/65 border border-white/80 hover:bg-white/85 hover:border-white/95 shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer liquid-glass-interactive liquid-glass-nav-link"
         >
           <span className="text-xs font-bold text-slate-900">
             Ур. {levelInfo.level} · {levelInfo.title}
@@ -417,16 +432,16 @@ export const TopContextBar: React.FC<TopContextBarProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('speaking')}
-          className="px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-white/65 border border-white/80 rounded-lg hover:bg-white/85 hover:border-white/95 shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer liquid-glass-interactive liquid-glass-nav-link"
         >
-          Speaking Mock
+          <span>Speaking Mock</span>
         </button>
         <button
           type="button"
           onClick={() => onNavigate('mock')}
-          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-all whitespace-nowrap shrink-0 cursor-pointer liquid-glass-interactive liquid-glass-tinted liquid-glass-nav-link"
         >
-          Writing Mock
+          <span>Writing Mock</span>
         </button>
       </div>
     </div>

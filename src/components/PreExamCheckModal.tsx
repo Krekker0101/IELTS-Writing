@@ -23,6 +23,7 @@ import {
 interface PreExamCheckModalProps {
   title: string;
   requireMicrophone: boolean;
+  timerMinutes?: number | null;
   onCancel: () => void;
   onStart: (enteredFullscreen: boolean) => void;
 }
@@ -30,6 +31,7 @@ interface PreExamCheckModalProps {
 export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
   title,
   requireMicrophone,
+  timerMinutes,
   onCancel,
   onStart,
 }) => {
@@ -171,12 +173,16 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-xl my-auto">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+      <div className="liquid-glass-modal liquid-glass-interactive rounded-2xl max-w-lg w-full p-6 space-y-5 my-auto">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold text-blue-700">
-              Предэкзаменационная проверка · Exam Mode
+              {timerMinutes === null
+                ? 'Предэкзаменационная проверка · Untimed Practice'
+                : typeof timerMinutes === 'number'
+                ? `Предэкзаменационная проверка · Timed (${timerMinutes} мин)`
+                : 'Предэкзаменационная проверка · Exam Mode'}
             </p>
             <h2 className="text-xl font-bold text-slate-900 mt-1">{title}</h2>
           </div>

@@ -10,21 +10,29 @@ import {
   Layers,
   Mic,
   Sparkles,
+  Target,
   X,
 } from 'lucide-react';
 import type {
   CoachPersona,
+  DailyTip,
+  DraftEntry,
   ErrorJournalEntry,
   LeaderboardEntry,
+  MockTest,
   SpeakingSessionRecord,
   Submission,
   UserProfile,
   WritingTask,
 } from '../types/ielts';
 import type { AppRoute } from './SidebarNav';
+import { AchievementsSection } from './AchievementsSection';
 import { CoachMascot, CoachPersonaFan } from './CoachMascot';
+import { DailyGoalReminderBanner } from './DailyGoalReminderBanner';
 import { DailyGoalTracker } from './DailyGoalTracker';
+import { DailyTipCard } from './DailyTipCard';
 import { GlobalLeaderboard } from './GlobalLeaderboard';
+import type { EvaluatedAchievement } from '../utils/achievements';
 import { getLevelProgress } from '../utils/levelSystem';
 import {
   buildFourSkillSchedule,
@@ -40,12 +48,22 @@ interface HomeViewProps {
   speakingSessions: SpeakingSessionRecord[];
   errorJournal: ErrorJournalEntry[];
   tasks: WritingTask[];
+  mockTests?: MockTest[];
+  drafts?: Record<string, DraftEntry>;
   userProfile: UserProfile;
   leaderboard?: LeaderboardEntry[];
+  dailyTip?: DailyTip | null;
+  feedbackLanguage?: 'ru' | 'en';
+  achievements?: EvaluatedAchievement[];
+  onDailyTipUpdated?: (tip: DailyTip) => void;
+  onRecordLocalActivity?: (isoTimestamp: string) => void;
   onNavigate: (route: AppRoute) => void;
   onOpenSubmission: (submission: Submission) => void;
   onOpenSpeakingSession: (session: SpeakingSessionRecord) => void;
   onStartTask: (task: WritingTask) => void;
+  onStartMock?: (mock: MockTest) => void;
+  onResumeDraft?: (draftKey: string) => void;
+  onViewWeakPoints?: () => void;
   onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
 }
 
@@ -54,12 +72,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
   speakingSessions,
   errorJournal,
   tasks,
+  mockTests = [],
+  drafts = {},
   userProfile,
   leaderboard,
+  dailyTip = null,
+  feedbackLanguage = 'ru',
+  achievements = [],
+  onDailyTipUpdated,
+  onRecordLocalActivity,
   onNavigate,
   onOpenSubmission,
   onOpenSpeakingSession,
   onStartTask,
+  onStartMock,
+  onResumeDraft,
+  onViewWeakPoints,
   onUpdateProfile,
 }) => {
   const latestSubmission = submissions[0];
@@ -82,6 +110,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
     return tasks.find((t) => t.id === 'acad-t1-maps-mapledurham') ?? tasks[0];
   })();
+
+  const featuredMock = useMemo(
+    () => mockTests.find((m) => m.format === userProfile.format) ?? mockTests[0] ?? null,
+    [mockTests, userProfile.format]
+  );
+
+  const latestDraftInfo = useMemo(() => {
+    const entries = Object.values(drafts)
+      .filter((d) => d.task1Text.trim().length > 0 || d.task2Text.trim().length > 0)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+
+    for (const draft of entries) {
+      let title = draft.bookmarkTitle || '';
+      let canResume = false;
+      if (draft.key.startsWith('mock_')) {
+        const mock = mockTests.find((m) => m.id === draft.key.slice('mock_'.length));
+        if (mock) {
+          title = title || mock.title;
+          canResume = true;
+        }
+      } else if (draft.key.startsWith('task_')) {
+        const task = tasks.find((t) => t.id === draft.key.slice('task_'.length));
+        if (task) {
+          title = title || task.title;
+          canResume = true;
+        }
+      }
+
+      if (canResume) {
+        const countWords = (txt: string) => (txt.trim() ? txt.trim().split(/\s+/).length : 0);
+        const totalWords = countWords(draft.task1Text) + countWords(draft.task2Text);
+        return {
+          key: draft.key,
+          title,
+          totalWords,
+          updatedAt: draft.updatedAt,
+        };
+      }
+    }
+    return null;
+  }, [drafts, mockTests, tasks]);
 
   const writingActions = [
     {
@@ -196,6 +265,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   const handleToggleTodaySkill = (taskKey: string) => {
+    const willComplete = !localPlanRef.current.completedTasks[taskKey];
     applyPlanUpdate((prev) => ({
       ...prev,
       completedTasks: {
@@ -203,6 +273,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         [taskKey]: !prev.completedTasks[taskKey],
       },
     }));
+    if (willComplete) {
+      onRecordLocalActivity?.(new Date().toISOString());
+    }
   };
 
   const handleCompleteAllToday = () => {
@@ -215,6 +288,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       }
       return { ...prev, completedTasks: nextTasks };
     });
+    onRecordLocalActivity?.(new Date().toISOString());
   };
 
   const levelInfo = getLevelProgress(userProfile.xp);
@@ -224,7 +298,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Top Dashboard XP & Level Progress Bar */}
       <section
         aria-label="Уровень и шкала опыта"
-        className="bg-white border border-slate-200 rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        className="bg-white border border-slate-200 rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 liquid-glass-interactive"
       >
         <div className="flex items-center gap-3.5 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-[#FF4B3A] text-white flex items-center justify-center shrink-0">
@@ -267,6 +341,150 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
+      {/* Quick Actions Row below Main Dashboard Header */}
+      <section aria-label="Quick Actions" className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Quick Actions
+          </span>
+          <span className="text-[11px] text-slate-500">
+            Быстрый переход к экзамену, черновику и зонам роста
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Start Mock Test */}
+          <button
+            type="button"
+            onClick={() => {
+              if (featuredMock && onStartMock) {
+                onStartMock(featuredMock);
+              } else {
+                onNavigate('mock');
+              }
+            }}
+            className="group w-full text-left bg-white border border-slate-200 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer liquid-glass-interactive liquid-glass-clickable"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 group-hover:text-blue-700 transition-colors truncate">
+                  Start Mock Test
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {featuredMock
+                    ? `${featuredMock.format === 'academic' ? 'Academic' : 'General'} · ${featuredMock.totalMinutes} мин`
+                    : 'Полный экзамен · 60 мин'}
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          {/* Continue Last Draft */}
+          <button
+            type="button"
+            disabled={!latestDraftInfo || !onResumeDraft}
+            aria-disabled={!latestDraftInfo || !onResumeDraft}
+            onClick={() => {
+              if (latestDraftInfo && onResumeDraft) {
+                onResumeDraft(latestDraftInfo.key);
+              }
+            }}
+            className={`group w-full text-left bg-white border border-slate-200 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 liquid-glass-interactive ${
+              latestDraftInfo && onResumeDraft
+                ? 'liquid-glass-clickable cursor-pointer'
+                : 'opacity-70 cursor-not-allowed'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  latestDraftInfo
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-400 border border-slate-200'
+                }`}
+              >
+                <FileEdit className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p
+                  className={`text-sm font-bold truncate transition-colors ${
+                    latestDraftInfo
+                      ? 'text-slate-900 group-hover:text-[#FF4B3A]'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Continue Last Draft
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {latestDraftInfo
+                    ? `${latestDraftInfo.title} · ${latestDraftInfo.totalWords} сл.`
+                    : 'Активных черновиков пока нет'}
+                </p>
+              </div>
+            </div>
+            <ArrowRight
+              className={`w-4 h-4 shrink-0 transition-all ${
+                latestDraftInfo
+                  ? 'text-slate-400 group-hover:text-[#FF4B3A] group-hover:translate-x-0.5'
+                  : 'text-slate-300'
+              }`}
+            />
+          </button>
+
+          {/* View Weak Points */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onViewWeakPoints) {
+                onViewWeakPoints();
+              } else {
+                onNavigate('progress');
+              }
+            }}
+            className="group w-full text-left bg-white border border-slate-200 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer liquid-glass-interactive liquid-glass-clickable"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#FF4B3A] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Target className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 group-hover:text-[#FF4B3A] transition-colors truncate">
+                  View Weak Points
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {topWeakness
+                    ? `${activeErrors.length} зон роста · ${topWeakness.subRule}`
+                    : 'Журнал ошибок и аналитика'}
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#FF4B3A] group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+        </div>
+      </section>
+
+      {/* 8 PM Evening Reminder Alert if Daily Goal Incomplete */}
+      {todayPlan && (
+        <DailyGoalReminderBanner
+          todayPlan={todayPlan}
+          onOpenStudyPlan={() => onNavigate('study-plan')}
+          onCompleteAllToday={handleCompleteAllToday}
+          onStartQuickPractice={() =>
+            onNavigate(
+              !todayPlan.skills.writing.completed
+                ? 'practice2'
+                : !todayPlan.skills.speaking.completed
+                ? 'speaking'
+                : 'study-plan'
+            )
+          }
+        />
+      )}
+
       {/* Daily Goal Tracker: Remaining Minutes & Celebration */}
       {todayPlan && (
         <DailyGoalTracker
@@ -278,14 +496,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
         />
       )}
 
+      {/* AI Tip of the Day from ErrorJournal */}
+      <DailyTipCard
+        dailyTip={dailyTip}
+        errorJournal={errorJournal}
+        feedbackLanguage={feedbackLanguage}
+        onDailyTipUpdated={(tip) => onDailyTipUpdated?.(tip)}
+        onNavigate={onNavigate}
+      />
+
       {/* Dismissible Hero Banner with Pastel Mesh + Centered AI Coach Mascot (matches screenshot) */}
       {userProfile.showHeroBanner ? (
         <section className="space-y-6">
-          <div className="relative hero-pastel-mesh border border-slate-200/80 rounded-3xl px-6 py-10 sm:py-12 text-center shadow-xs overflow-hidden">
+          <div className="relative hero-pastel-mesh liquid-glass-interactive border border-white/80 rounded-3xl px-6 py-10 sm:py-12 text-center overflow-hidden">
             <button
               type="button"
               onClick={() => onUpdateProfile({ showHeroBanner: false })}
-              className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 bg-white/85 hover:bg-white border border-slate-200/80 rounded-full transition-colors cursor-pointer"
+              className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white/75 hover:bg-white/95 backdrop-blur-md border border-white/85 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
             >
               <X className="w-3.5 h-3.5" />
               Больше не показывать
@@ -357,7 +584,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
       ) : (
-        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5">
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5 liquid-glass-interactive">
           <div className="flex items-center gap-4">
             <CoachMascot
               state="idle"
@@ -418,7 +645,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onNavigate(action.id);
                   }
                 }}
-                className="group bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between hover:border-slate-300 transition-colors cursor-pointer"
+                className="group bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive liquid-glass-clickable cursor-pointer"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -471,7 +698,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onNavigate(action.id);
                   }
                 }}
-                className="group bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between hover:border-slate-300 transition-colors cursor-pointer"
+                className="group bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive liquid-glass-clickable cursor-pointer"
               >
                 <div>
                   <div className="flex items-start justify-between gap-4">
@@ -505,7 +732,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Summary Strip Below Primary Actions */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-1">
         {/* Latest Result (Writing or Speaking) */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive">
           <div>
             <p className="text-xs font-medium text-slate-500">Последний результат</p>
             {latestSpeaking && (!latestSubmission || latestSpeaking.createdAt >= latestSubmission.updatedAt) ? (
@@ -571,7 +798,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Progress & Streak */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive">
           <div>
             <p className="text-xs font-medium text-slate-500">Прогресс и регулярность</p>
             <div className="mt-2 grid grid-cols-3 gap-3">
@@ -615,7 +842,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Recommended Practice */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive">
           <div>
             <p className="text-xs font-medium text-slate-500">Рекомендованная задача</p>
             {recommendedTask ? (
@@ -640,6 +867,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
         </div>
       </section>
+
+      {/* Achievements Profile Preview */}
+      {achievements.length > 0 && (
+        <AchievementsSection
+          compact
+          achievements={achievements}
+          onOpenProfile={() => onNavigate('settings')}
+        />
+      )}
 
       {/* Global Streak Leaderboard */}
       <GlobalLeaderboard

@@ -418,7 +418,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
   return (
     <div className="max-w-[1220px] mx-auto px-6 py-8 space-y-7">
       {/* Hero Banner with Silent Auto-Registration Status (On-Device Only) */}
-      <section className="hero-pastel-mesh border border-slate-200/80 rounded-3xl px-6 py-7 sm:px-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <section className="hero-pastel-mesh border border-slate-200/80 rounded-3xl px-6 py-7 sm:px-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 liquid-glass-interactive">
         <div className="space-y-2.5 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#FF4B3A]">
@@ -447,7 +447,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         </div>
 
         {/* Local Device Name + Streak/XP Summary */}
-        <div className="bg-white/90 border border-slate-200 rounded-2xl p-4 sm:min-w-[290px] space-y-3 shrink-0">
+        <div className="bg-white/90 border border-slate-200 rounded-2xl p-4 sm:min-w-[290px] space-y-3 shrink-0 liquid-glass-interactive">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="local-learner-name" className="text-xs font-semibold text-slate-500">
               Имя на этом устройстве
@@ -524,7 +524,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
       )}
 
       {/* Calibration Panel: Exam Settings + 4-Module Baselines */}
-      <section className="bg-white border border-slate-200 rounded-3xl p-6 space-y-6">
+      <section className="bg-white border border-slate-200 rounded-3xl p-6 space-y-6 liquid-glass-interactive">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {/* Overall Current Band */}
           <div className="space-y-2">
@@ -718,7 +718,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               return (
                 <div
                   key={meta.key}
-                  className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5"
+                  className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5 liquid-glass-interactive"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -759,7 +759,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
       </section>
 
       {/* Calibrated Trajectory Banner */}
-      <section className="bg-slate-900 text-white rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <section className="bg-slate-900 text-white rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 liquid-glass-interactive liquid-glass-tinted">
         <div className="space-y-1.5 max-w-2xl">
           <p className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4" />
@@ -792,7 +792,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
       </section>
 
       {/* Main Schedule Toolbar + View Mode Switcher (Календарь / Таблица) */}
-      <section className="bg-white border border-slate-200 rounded-3xl p-6 space-y-6">
+      <section className="bg-white border border-slate-200 rounded-3xl p-6 space-y-6 liquid-glass-interactive">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
@@ -1204,7 +1204,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
       </section>
 
       {/* Rest Days Configuration */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3 liquid-glass-interactive">
         <div className="flex items-center gap-2">
           <Coffee className="w-4 h-4 text-emerald-600" />
           <h2 className="text-base font-bold text-slate-900">

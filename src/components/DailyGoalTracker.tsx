@@ -109,9 +109,9 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
   return (
     <section
       aria-label="Трекер дневной цели"
-      className={`rounded-3xl border p-5 sm:p-6 transition-colors duration-300 ${
+      className={`rounded-3xl border p-5 sm:p-6 transition-colors duration-300 liquid-glass-interactive ${
         isGoalReached
-          ? 'hero-pastel-mesh border-emerald-200'
+          ? 'hero-pastel-mesh border-white/85'
           : 'bg-white border-slate-200'
       }`}
     >
@@ -119,7 +119,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
         {/* Left: Circular Progress Ring + Celebration Burst + Remaining Minutes Headline */}
         <div className="flex items-center gap-5 min-w-0">
           <div
-            className={`relative w-24 h-24 shrink-0 flex items-center justify-center ${
+            className={`relative w-24 h-24 shrink-0 flex items-center justify-center rounded-full liquid-ring-housing ${
               celebrating && !reducedMotion ? 'goal-ring-pop' : ''
             }`}
           >
@@ -147,13 +147,24 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
               viewBox="0 0 88 88"
               role="img"
               aria-label={`Выполнено ${progressPercent}% дневной цели`}
+              style={{
+                filter: isGoalReached
+                  ? 'drop-shadow(0 3px 8px rgba(5, 150, 105, 0.28))'
+                  : 'drop-shadow(0 3px 8px rgba(255, 75, 58, 0.24))',
+              }}
             >
+              <defs>
+                <linearGradient id="homeGoalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor={isGoalReached ? '#34d399' : '#ff8a65'} />
+                  <stop offset="100%" stopColor={isGoalReached ? '#059669' : '#FF4B3A'} />
+                </linearGradient>
+              </defs>
               <circle
                 cx="44"
                 cy="44"
                 r={radius}
                 fill="none"
-                stroke="#e2e8f0"
+                stroke="rgba(148, 163, 184, 0.22)"
                 strokeWidth="7"
               />
               <circle
@@ -161,7 +172,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
                 cy="44"
                 r={radius}
                 fill="none"
-                stroke={isGoalReached ? '#16a34a' : '#FF4B3A'}
+                stroke="url(#homeGoalRingGrad)"
                 strokeWidth="7"
                 strokeLinecap="round"
                 strokeDasharray={circumference}

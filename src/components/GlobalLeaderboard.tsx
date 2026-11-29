@@ -233,7 +233,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
   return (
     <section
       aria-label="Глобальный рейтинг по серии дней"
-      className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
+      className="bg-white border border-slate-200 rounded-2xl overflow-hidden liquid-glass-interactive"
     >
       {/* Header Row */}
       <div className="px-6 py-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">

@@ -494,7 +494,7 @@ const SPEAKING_DRILLS: DrillTemplate[] = [
   },
 ];
 
-function allocateDailyMinutes(
+export function allocateDailyMinutes(
   totalMinutes: number,
   skillBands: SkillBands,
   targetBand: number
