@@ -32,15 +32,18 @@ import type {
   PracticeMode,
   Submission,
   TimerMode,
+  VocabularyFlashcard,
   WritingTask,
 } from '../types/ielts';
 import type { AppRoute } from './SidebarNav';
+import { VocabularyBuilder } from './VocabularyBuilder';
 
 interface WritingDashboardViewProps {
   tasks: WritingTask[];
   mockTests: MockTest[];
   submissions: Submission[];
   drafts: Record<string, DraftEntry>;
+  flashcards: VocabularyFlashcard[];
   errorJournal: ErrorJournalEntry[];
   settings: EvaluationSettings;
   onNavigate: (route: AppRoute) => void;
@@ -66,7 +69,10 @@ interface WritingDashboardViewProps {
   ) => Promise<void> | void;
   onResumeDraft: (draftKey: string) => void;
   onDeleteDraft: (draftKey: string) => Promise<void> | void;
+  onFlashcardsUpdated: (flashcards: VocabularyFlashcard[]) => void;
   onUpdateSettings: (patch: Partial<EvaluationSettings>) => Promise<void> | void;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
 }
 
 type SavedEssaysTab = 'all' | 'bookmarked' | 'high_score' | 'drafts';
@@ -134,6 +140,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
   mockTests,
   submissions,
   drafts,
+  flashcards,
   errorJournal,
   settings,
   onNavigate,
@@ -144,18 +151,24 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
   onToggleDraftBookmark,
   onResumeDraft,
   onDeleteDraft,
+  onFlashcardsUpdated,
   onUpdateSettings,
+  hasVipAccess = true,
+  onOpenPricing,
 }) => {
   const [selectedEngine, setSelectedEngine] = useState<AssessmentEngineMode>(
-    settings.preferredEngine ?? 'internal'
+    !hasVipAccess && settings.preferredEngine === 'compare'
+      ? 'internal'
+      : settings.preferredEngine ?? 'internal'
   );
   const [savingEngine, setSavingEngine] = useState(false);
   const [timerMode, setTimerMode] = useState<TimerMode>(settings.timerMode ?? 'timed');
   const [savingTimer, setSavingTimer] = useState(false);
 
   useEffect(() => {
-    setSelectedEngine(settings.preferredEngine ?? 'internal');
-  }, [settings.preferredEngine]);
+    const nextPref = settings.preferredEngine ?? 'internal';
+    setSelectedEngine(!hasVipAccess && nextPref === 'compare' ? 'internal' : nextPref);
+  }, [settings.preferredEngine, hasVipAccess]);
 
   useEffect(() => {
     setTimerMode(settings.timerMode ?? 'timed');
@@ -169,6 +182,10 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
   const [savedOnlySubmissions, setSavedOnlySubmissions] = useState(false);
 
   const handleEngineSelect = async (mode: AssessmentEngineMode) => {
+    if (mode === 'compare' && !hasVipAccess) {
+      onOpenPricing?.();
+      return;
+    }
     setSelectedEngine(mode);
     setSavingEngine(true);
     try {
@@ -578,6 +595,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           {ENGINE_OPTIONS.map((opt) => {
             const Icon = opt.icon;
             const active = selectedEngine === opt.id;
+            const locked = opt.id === 'compare' && !hasVipAccess;
             return (
               <button
                 key={opt.id}
@@ -603,13 +621,15 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                   <p className="text-xs text-slate-600 mt-2 leading-relaxed">{opt.subtitle}</p>
                 </div>
                 <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100">
-                  <span className="text-slate-500">{opt.badge}</span>
+                  <span className="text-slate-500">
+                    {locked ? `VIP · ${opt.badge}` : opt.badge}
+                  </span>
                   <span
                     className={`font-semibold ${
-                      active ? 'text-blue-700' : 'text-slate-400'
+                      locked ? 'text-[#FF4B3A]' : active ? 'text-blue-700' : 'text-slate-400'
                     }`}
                   >
-                    {active ? 'Выбран' : 'Выбрать'}
+                    {locked ? 'Открыть VIP' : active ? 'Выбран' : 'Выбрать'}
                   </span>
                 </div>
               </button>
@@ -1234,6 +1254,16 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* Vocabulary Builder from Writing Workspace Drafts */}
+      <VocabularyBuilder
+        drafts={drafts}
+        flashcards={flashcards}
+        onFlashcardsUpdated={onFlashcardsUpdated}
+        onStartWriting={() => onNavigate('practice2')}
+        hasVipAccess={hasVipAccess}
+        onOpenPricing={onOpenPricing}
+      />
 
       {/* Recent Assessments + Top Errors + Recommendations */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

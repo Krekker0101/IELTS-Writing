@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Clock,
   Cpu,
+  Crown,
   Eye,
   FileText,
   Focus,
@@ -35,15 +36,18 @@ import type {
   MockTest,
   PracticeMode,
   Submission,
+  VocabularyFlashcard,
   WritingTask,
 } from '../types/ielts';
 import { TaskVisual } from './TaskVisual';
 import { AnalysisProgressPanel } from './AnalysisProgressPanel';
 import { AIStatusIndicator } from './AIStatusIndicator';
 import { FocusLockOverlay } from './FocusLockOverlay';
+import { VocabularyBuilder } from './VocabularyBuilder';
 import { useAIStatus } from '../contexts/AIStatusContext';
 import { postSseStream } from '../utils/sseClient';
 import { useScreenLock } from '../hooks/useScreenLock';
+import { authorizedFetch } from '../utils/apiFetch';
 
 export interface ActiveSessionConfig {
   sessionType: 'mock' | 'single';
@@ -61,9 +65,14 @@ export interface ActiveSessionConfig {
 interface WritingWorkspaceProps {
   session: ActiveSessionConfig;
   initialDraft?: DraftEntry;
+  allDrafts?: Record<string, DraftEntry>;
+  flashcards?: VocabularyFlashcard[];
+  onFlashcardsUpdated?: (flashcards: VocabularyFlashcard[]) => void;
   onExit: () => void;
   onCompleted: (submission: Submission) => void;
   onDraftUpdated?: (draft: DraftEntry) => void;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
 }
 
 function countWords(text: string): number {
@@ -88,9 +97,14 @@ function formatTime(totalSeconds: number): string {
 export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
   session,
   initialDraft,
+  allDrafts = {},
+  flashcards = [],
+  onFlashcardsUpdated,
   onExit,
   onCompleted,
   onDraftUpdated,
+  hasVipAccess = true,
+  onOpenPricing,
 }) => {
   const hasTask1 = Boolean(session.task1);
   const hasTask2 = Boolean(session.task2);
@@ -98,7 +112,9 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   const [activeTaskTab, setActiveTaskTab] = useState<1 | 2>(hasTask1 ? 1 : 2);
   const [engineMode, setEngineMode] = useState<AssessmentEngineMode>(
-    session.engineMode ?? 'internal'
+    !hasVipAccess && session.engineMode === 'compare'
+      ? 'internal'
+      : session.engineMode ?? 'internal'
   );
 
   const [task1Text, setTask1Text] = useState<string>(() => {
@@ -152,6 +168,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [showHints, setShowHints] = useState<boolean>(session.mode === 'learning');
+  const [showVocabBuilder, setShowVocabBuilder] = useState<boolean>(false);
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
   const [showFocusPromptPeek, setShowFocusPromptPeek] = useState<boolean>(false);
 
@@ -386,7 +403,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
     const timer = window.setTimeout(async () => {
       try {
-        await fetch(`/api/drafts/${encodeURIComponent(session.draftKey)}`, {
+        await authorizedFetch(`/api/drafts/${encodeURIComponent(session.draftKey)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -411,7 +428,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
     setIsTogglingBookmark(true);
     setIsDraftBookmarked(nextVal);
     try {
-      const res = await fetch(
+      const res = await authorizedFetch(
         `/api/drafts/${encodeURIComponent(session.draftKey)}/bookmark`,
         {
           method: 'PATCH',
@@ -814,12 +831,21 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                 ).map((opt) => {
                   const Icon = opt.icon;
                   const active = engineMode === opt.id;
+                  const locked = opt.id === 'compare' && !hasVipAccess;
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       disabled={isSubmitting}
-                      onClick={() => setEngineMode(opt.id)}
+                      onClick={() => {
+                        if (locked) {
+                          setErrorMsg(
+                            'Двойная проверка Compare Both доступна только по VIP-подписке. Ваш черновик автоматически сохранён.'
+                          );
+                          return;
+                        }
+                        setEngineMode(opt.id);
+                      }}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                         active
                           ? 'bg-white text-slate-900 shadow-sm'
@@ -828,6 +854,7 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                     >
                       <Icon className={`w-3 h-3 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
                       {opt.label}
+                      {locked && <Crown className="w-3 h-3 text-[#FF4B3A]" />}
                     </button>
                   );
                 })}
@@ -948,6 +975,22 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
                   {isDraftBookmarked ? 'В закладках' : 'В закладки'}
                 </button>
 
+                {!isExamOrMock && onFlashcardsUpdated && (
+                  <button
+                    type="button"
+                    onClick={() => setShowVocabBuilder((v) => !v)}
+                    aria-expanded={showVocabBuilder}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      showVocabBuilder
+                        ? 'bg-blue-700 border-blue-700 text-white'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Vocabulary</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleSubmit}
@@ -999,10 +1042,40 @@ export const WritingWorkspace: React.FC<WritingWorkspaceProps> = ({
 
       {errorMsg && (
         <div className="max-w-[1360px] w-full mx-auto px-6 pt-4">
-          <div className="flex items-center gap-2.5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+            <span className="inline-flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </span>
+            {!hasVipAccess && onOpenPricing && errorMsg.includes('VIP') && (
+              <button
+                type="button"
+                onClick={onOpenPricing}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                Открыть VIP-тарифы
+              </button>
+            )}
           </div>
+        </div>
+      )}
+
+      {!isExamOrMock && !isFocusMode && showVocabBuilder && onFlashcardsUpdated && (
+        <div className="max-w-[1360px] w-full mx-auto px-6 pt-4">
+          <VocabularyBuilder
+            drafts={allDrafts}
+            flashcards={flashcards}
+            onFlashcardsUpdated={onFlashcardsUpdated}
+            compact
+            hasVipAccess={hasVipAccess}
+            onOpenPricing={onOpenPricing}
+            liveDraft={{
+              draftKey: session.draftKey,
+              title: session.mockTest ? session.mockTest.title : currentTask.title,
+              task1Text,
+              task2Text,
+            }}
+          />
         </div>
       )}
 

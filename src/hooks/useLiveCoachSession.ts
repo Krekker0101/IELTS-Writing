@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CoachPersona, CoachVisualState, CoachVoiceName } from '../types/ielts';
+import { authorizedFetch, getFreshIdToken } from '../utils/apiFetch';
 
 export interface LiveTranscriptTurn {
   id: string;
@@ -677,13 +678,38 @@ export function useLiveCoachSession() {
           setIsMicActive(false);
         }
 
+        const idToken = await getFreshIdToken(false);
+        if (!idToken) {
+          stopSession();
+          setErrorMsg('Требуется вход в аккаунт для подключения к Live Coach.');
+          setStatus('error');
+          setCoachEmotion('reconnecting');
+          return;
+        }
+
+        const preflightRes = await authorizedFetch('/api/speaking/live-coach/preflight');
+        if (!preflightRes.ok) {
+          const preflightBody = (await preflightRes.json().catch(() => ({}))) as { error?: string };
+          stopSession();
+          setErrorMsg(
+            preflightBody.error ||
+              'Недостаточно квоты или отсутствует VIP-доступ для запуска Live Coach.'
+          );
+          setStatus('error');
+          setCoachEmotion('reconnecting');
+          return;
+        }
+
         const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const qs = new URLSearchParams({
           topic: opts.topic,
           persona: opts.persona,
           voice: opts.voiceName,
         });
-        const ws = new WebSocket(`${wsProto}//${window.location.host}/ws/live-coach?${qs.toString()}`);
+        const ws = new WebSocket(
+          `${wsProto}//${window.location.host}/ws/live-coach?${qs.toString()}`,
+          ['ielts-live-v1', idToken]
+        );
         wsRef.current = ws;
 
         ws.onopen = () => {

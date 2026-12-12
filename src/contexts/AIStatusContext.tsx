@@ -43,7 +43,7 @@ export const AIStatusProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setHealth((prev) => ({
           status: 'offline',
           configured: prev?.configured ?? false,
-          model: prev?.model ?? 'gemini-4-hydrogen',
+          model: prev?.model ?? 'Основная модель ИИ',
           activeRequests: 0,
           latencyMs: null,
           checkedAt: new Date().toISOString(),

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ErrorJournalEntry, VocabularyFlashcard } from '../types/ielts';
 import { useAIStatus } from '../contexts/AIStatusContext';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface VocabularyFlashcardsProps {
   flashcards: VocabularyFlashcard[];
@@ -128,7 +129,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
     setIsGenerating(true);
     beginProcessing('Извлечение словарных карточек из журнала ошибок');
     try {
-      const res = await fetch('/api/flashcards/generate', {
+      const res = await authorizedFetch('/api/flashcards/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ engine: activeEngine }),
@@ -166,7 +167,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
   const handleToggleMastered = async (card: VocabularyFlashcard) => {
     setBusyCardId(card.id);
     try {
-      const res = await fetch(`/api/flashcards/${card.id}`, {
+      const res = await authorizedFetch(`/api/flashcards/${card.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mastered: !card.mastered }),
@@ -190,7 +191,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
   const handleDeleteCard = async (cardId: string) => {
     setBusyCardId(cardId);
     try {
-      const res = await fetch(`/api/flashcards/${cardId}`, { method: 'DELETE' });
+      const res = await authorizedFetch(`/api/flashcards/${cardId}`, { method: 'DELETE' });
       const data = await res.json();
       if (res.ok && Array.isArray(data.flashcards)) {
         onFlashcardsUpdated(data.flashcards as VocabularyFlashcard[]);

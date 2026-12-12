@@ -1,4 +1,12 @@
-import type { IeltsFormat } from '../types/ielts';
+import type {
+  AdaptiveTrainingPlanSummary,
+  AiDiagnosticAnalysis,
+  IeltsFormat,
+  PreferredTimeOfDay,
+  SkillBandsMap,
+  UserProfile,
+  UserStudyPlanState,
+} from '../types/ielts';
 import type { AppRoute } from '../components/SidebarNav';
 
 export type SkillKey = 'listening' | 'reading' | 'writing' | 'speaking';
@@ -18,15 +26,19 @@ export interface LocalDeviceStudyProfile {
   currentBand: number;
   targetBand: number;
   skillBands: SkillBands;
+  targetSkillMinimums?: SkillBandsMap;
+  preferredTimeOfDay?: PreferredTimeOfDay;
   examDate: string; // YYYY-MM-DD
   dailyGoalMinutes: number;
   taperDaysBeforeExam: 2 | 3;
   restDays: string[]; // English weekday names e.g. ['Sunday']
-  /** Map of `${isoDate}::${skill}` -> true */
   completedTasks: Record<string, boolean>;
-  /** Map of `${isoDate}` -> user notes (e.g. Cambridge test score, difficult words) */
   dayNotes: Record<string, string>;
+  aiAnalysis?: AiDiagnosticAnalysis | null;
+  adaptiveFocus?: AdaptiveTrainingPlanSummary | null;
 }
+
+export type StudyPlanInput = LocalDeviceStudyProfile | UserStudyPlanState;
 
 export interface SkillRoutineItem {
   skill: SkillKey;
@@ -108,6 +120,90 @@ export function roundHalfBand(val: number): number {
   return Math.round(val * 2) / 2;
 }
 
+export function buildStudyPlanStateFromProfile(
+  userProfile: UserProfile,
+  existing?: UserStudyPlanState | null
+): UserStudyPlanState {
+  if (existing) {
+    return {
+      ...existing,
+      learnerName: existing.learnerName || userProfile.name || 'Кандидат IELTS',
+      format: existing.format || userProfile.format || 'academic',
+      currentBand: existing.currentBand || userProfile.currentBand || 6.0,
+      targetBand: existing.targetBand || userProfile.targetBand || 7.5,
+      skillBands: existing.skillBands ??
+        userProfile.skillBands ?? {
+          listening: userProfile.currentBand || 6.0,
+          reading: userProfile.currentBand || 6.0,
+          writing: userProfile.currentBand || 6.0,
+          speaking: userProfile.currentBand || 6.0,
+        },
+      targetSkillMinimums: existing.targetSkillMinimums ??
+        userProfile.targetSkillMinimums ?? {
+          listening: userProfile.targetBand || 7.5,
+          reading: userProfile.targetBand || 7.5,
+          writing: userProfile.targetBand || 7.5,
+          speaking: userProfile.targetBand || 7.5,
+        },
+      examDate:
+        existing.examDate && /^\d{4}-\d{2}-\d{2}$/.test(existing.examDate)
+          ? existing.examDate
+          : userProfile.examDate && /^\d{4}-\d{2}-\d{2}$/.test(userProfile.examDate)
+          ? userProfile.examDate
+          : toIsoDateLocal(addDays(new Date(), 30)),
+      dailyGoalMinutes: existing.dailyGoalMinutes || userProfile.dailyGoalMinutes || 60,
+      preferredTimeOfDay: existing.preferredTimeOfDay || 'evening',
+      taperDaysBeforeExam: existing.taperDaysBeforeExam === 3 ? 3 : 2,
+      restDays: Array.isArray(existing.restDays)
+        ? existing.restDays
+        : userProfile.restDays || ['Sunday'],
+      completedTasks: existing.completedTasks ?? {},
+      dayNotes: existing.dayNotes ?? {},
+      adaptiveFocus: existing.adaptiveFocus ?? null,
+    };
+  }
+
+  const baseBand = userProfile.currentBand && userProfile.currentBand >= 4 ? userProfile.currentBand : 6.0;
+  const target =
+    userProfile.targetBand && userProfile.targetBand >= baseBand
+      ? userProfile.targetBand
+      : Math.max(7.0, baseBand + 0.5);
+  const validExam =
+    userProfile.examDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(userProfile.examDate) &&
+    daysBetweenToday(userProfile.examDate) >= 1
+      ? userProfile.examDate
+      : toIsoDateLocal(addDays(new Date(), 30));
+
+  return {
+    learnerName: userProfile.name || 'Кандидат IELTS',
+    format: userProfile.format || 'academic',
+    currentBand: baseBand,
+    targetBand: target,
+    skillBands: userProfile.skillBands ?? {
+      listening: baseBand,
+      reading: baseBand,
+      writing: baseBand,
+      speaking: baseBand,
+    },
+    targetSkillMinimums: userProfile.targetSkillMinimums ?? {
+      listening: target,
+      reading: target,
+      writing: target,
+      speaking: target,
+    },
+    examDate: validExam,
+    dailyGoalMinutes: userProfile.dailyGoalMinutes >= 20 ? userProfile.dailyGoalMinutes : 60,
+    preferredTimeOfDay: 'evening',
+    taperDaysBeforeExam: userProfile.taperDaysBeforeExam === 3 ? 3 : 2,
+    restDays: userProfile.restDays?.length ? userProfile.restDays : ['Sunday'],
+    completedTasks: {},
+    dayNotes: {},
+    aiAnalysis: null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export function createDefaultLocalPlan(seed?: {
   format?: IeltsFormat;
   currentBand?: number;
@@ -119,7 +215,8 @@ export function createDefaultLocalPlan(seed?: {
   learnerName?: string;
 }): LocalDeviceStudyProfile {
   const baseBand = seed?.currentBand && seed.currentBand >= 4 ? seed.currentBand : 6.0;
-  const target = seed?.targetBand && seed.targetBand >= baseBand ? seed.targetBand : Math.max(7.0, baseBand + 0.5);
+  const target =
+    seed?.targetBand && seed.targetBand >= baseBand ? seed.targetBand : Math.max(7.0, baseBand + 0.5);
   const defaultExam =
     seed?.examDate && /^\d{4}-\d{2}-\d{2}$/.test(seed.examDate) && daysBetweenToday(seed.examDate) >= 1
       ? seed.examDate
@@ -210,13 +307,14 @@ export function saveLocalDevicePlan(plan: LocalDeviceStudyProfile): void {
   }
 }
 
-export function computeLocalStreakAndXp(plan: LocalDeviceStudyProfile): {
+export function computeLocalStreakAndXp(plan: Pick<StudyPlanInput, 'completedTasks'>): {
   completedSkillCount: number;
   completedFullDays: number;
   streakDays: number;
   xp: number;
 } {
-  const keys = Object.keys(plan.completedTasks).filter((k) => plan.completedTasks[k]);
+  const completedTasks = plan.completedTasks ?? {};
+  const keys = Object.keys(completedTasks).filter((k) => completedTasks[k]);
   const completedSkillCount = keys.length;
 
   const byDate: Record<string, number> = {};
@@ -227,7 +325,6 @@ export function computeLocalStreakAndXp(plan: LocalDeviceStudyProfile): {
 
   const completedFullDays = Object.values(byDate).filter((c) => c >= 4).length;
 
-  // Streak ending today or yesterday if at least 1 skill checked
   let streak = 0;
   const now = new Date();
   const todayIso = toIsoDateLocal(now);
@@ -314,9 +411,11 @@ function getReadingDrills(format: IeltsFormat): DrillTemplate[] {
       },
       {
         title: 'Перефразы и таблица синонимов',
-        details: 'Выпишите из выполненного текста 10 пар «слово в вопросе ↔ перефраз в тексте» и повторите ключевую лексику.',
+        details: 'Выпишите из выполненного текста 10 пар «слово в вопросе ↔ перефраз в тексте» и закрепите академическую лексику в TOEFL World.',
         tip: 'Почти 90% верных ответов опираются на синоним или переформулировку.',
-        resourceHint: 'Словарь синонимов из разобранного пассажа',
+        resourceHint: 'Словарь синонимов + TOEFL 1,800 на сайте',
+        siteRoute: 'toefl-games',
+        siteRouteLabel: 'Учить лексику',
       },
       {
         title: 'Тайминг-спринт General Reading (20/20 мин)',
@@ -341,10 +440,12 @@ function getReadingDrills(format: IeltsFormat): DrillTemplate[] {
       resourceHint: 'Cambridge Academic · Passage 2 (20 мин)',
     },
     {
-      title: 'Summary Completion & Sentence Completion',
-      details: 'Решите блок на заполнение пропусков. До чтения текста определите грамматическую форму (сущ./прил./причастие).',
+      title: 'Summary Completion & академическая лексика',
+      details: 'Решите блок на заполнение пропусков и потренируйте 15–20 академических слов в TOEFL Game World для быстрого узнавания перефразов.',
       tip: 'Слово из текста вписывается ровно так, как оно стоит в оригинале, без изменения под формат.',
-      resourceHint: 'Cambridge Academic · Summary & Diagram',
+      resourceHint: 'Cambridge Summary + TOEFL 1,800 на сайте',
+      siteRoute: 'toefl-games',
+      siteRouteLabel: 'Открыть слова',
     },
     {
       title: 'Анализ ловушек и карта перефразов',
@@ -497,13 +598,16 @@ const SPEAKING_DRILLS: DrillTemplate[] = [
 export function allocateDailyMinutes(
   totalMinutes: number,
   skillBands: SkillBands,
-  targetBand: number
+  targetBand: number,
+  targetSkillMinimums?: SkillBandsMap
 ): Record<SkillKey, number> {
+  const effectiveTarget = (k: SkillKey) =>
+    Math.max(targetBand, targetSkillMinimums?.[k] ?? targetBand);
   const gaps: Record<SkillKey, number> = {
-    listening: Math.max(0.25, targetBand - skillBands.listening + 0.5),
-    reading: Math.max(0.25, targetBand - skillBands.reading + 0.5),
-    writing: Math.max(0.25, targetBand - skillBands.writing + 0.65),
-    speaking: Math.max(0.25, targetBand - skillBands.speaking + 0.5),
+    listening: Math.max(0.25, effectiveTarget('listening') - skillBands.listening + 0.5),
+    reading: Math.max(0.25, effectiveTarget('reading') - skillBands.reading + 0.5),
+    writing: Math.max(0.25, effectiveTarget('writing') - skillBands.writing + 0.65),
+    speaking: Math.max(0.25, effectiveTarget('speaking') - skillBands.speaking + 0.5),
   };
   const sum = gaps.listening + gaps.reading + gaps.writing + gaps.speaking;
 
@@ -519,8 +623,27 @@ export function allocateDailyMinutes(
   return raw;
 }
 
+function getPhaseLabelForOffset(
+  offset: number,
+  plan: StudyPlanInput,
+  isMockDay: boolean
+): string {
+  if (isMockDay) return 'Контрольный срез';
+  const phases = plan.aiAnalysis?.personalizedPhases;
+  if (phases && phases.length > 0) {
+    let acc = 0;
+    for (const ph of phases) {
+      acc += Math.max(1, ph.durationDays);
+      if (offset < acc) {
+        return `Фаза ${ph.phaseNumber} · ${ph.title.replace(/^Фаза\s*\d+\s*[·:-]?\s*/i, '').slice(0, 28)}`;
+      }
+    }
+  }
+  return 'Активная подготовка';
+}
+
 export function buildFourSkillSchedule(
-  plan: LocalDeviceStudyProfile,
+  plan: StudyPlanInput,
   maxDaysLimit = 90
 ): FourSkillScheduledDay[] {
   const now = new Date();
@@ -532,6 +655,69 @@ export function buildFourSkillSchedule(
   const readingDrills = getReadingDrills(plan.format);
   const writingDrills = getWritingDrills(plan.format);
   const bandGap = Math.max(0, plan.targetBand - plan.currentBand);
+
+  const adaptiveFocus = plan.adaptiveFocus;
+  const aiSplit = plan.aiAnalysis?.dailyMinuteSplit;
+  const aiSplitSum = aiSplit
+    ? aiSplit.listening + aiSplit.reading + aiSplit.writing + aiSplit.speaking
+    : 0;
+
+  const computeAllocForPlan = (): Record<SkillKey, number> => {
+    if (adaptiveFocus && adaptiveFocus.dailySkillFocus?.length === 4) {
+      const map: Record<SkillKey, number> = {
+        listening: 15,
+        reading: 15,
+        writing: 20,
+        speaking: 10,
+      };
+      let rawSum = 0;
+      for (const item of adaptiveFocus.dailySkillFocus) {
+        map[item.skill] = item.allocatedMinutes;
+        rawSum += item.allocatedMinutes;
+      }
+      if (Math.abs(rawSum - plan.dailyGoalMinutes) <= 5) {
+        return map;
+      }
+      if (rawSum > 0) {
+        const scale = plan.dailyGoalMinutes / rawSum;
+        const scaled: Record<SkillKey, number> = {
+          listening: Math.max(5, Math.round((map.listening * scale) / 5) * 5),
+          reading: Math.max(5, Math.round((map.reading * scale) / 5) * 5),
+          writing: Math.max(10, Math.round((map.writing * scale) / 5) * 5),
+          speaking: Math.max(5, Math.round((map.speaking * scale) / 5) * 5),
+        };
+        const diff =
+          plan.dailyGoalMinutes -
+          (scaled.listening + scaled.reading + scaled.writing + scaled.speaking);
+        scaled.writing = Math.max(5, scaled.writing + diff);
+        return scaled;
+      }
+    }
+
+    if (aiSplit && aiSplitSum > 0) {
+      if (Math.abs(aiSplitSum - plan.dailyGoalMinutes) <= 5) {
+        return { ...aiSplit };
+      }
+      const scale = plan.dailyGoalMinutes / aiSplitSum;
+      const scaled: Record<SkillKey, number> = {
+        listening: Math.max(5, Math.round((aiSplit.listening * scale) / 5) * 5),
+        reading: Math.max(5, Math.round((aiSplit.reading * scale) / 5) * 5),
+        writing: Math.max(10, Math.round((aiSplit.writing * scale) / 5) * 5),
+        speaking: Math.max(5, Math.round((aiSplit.speaking * scale) / 5) * 5),
+      };
+      const diff =
+        plan.dailyGoalMinutes -
+        (scaled.listening + scaled.reading + scaled.writing + scaled.speaking);
+      scaled.writing = Math.max(5, scaled.writing + diff);
+      return scaled;
+    }
+    return allocateDailyMinutes(
+      plan.dailyGoalMinutes,
+      plan.skillBands,
+      plan.targetBand,
+      plan.targetSkillMinimums
+    );
+  };
 
   const days: FourSkillScheduledDay[] = [];
 
@@ -573,7 +759,7 @@ export function buildFourSkillSchedule(
         siteRoute: tpl.siteRoute,
         siteRouteLabel: tpl.siteRouteLabel,
         taskKey,
-        completed: Boolean(plan.completedTasks[taskKey]),
+        completed: Boolean(plan.completedTasks?.[taskKey]),
       };
     };
 
@@ -757,17 +943,18 @@ export function buildFourSkillSchedule(
       continue;
     }
 
-    // 4. ACTIVE TRAINING DAY (Full 4-skill routine)
-    const alloc = allocateDailyMinutes(plan.dailyGoalMinutes, plan.skillBands, plan.targetBand);
+    // 4. ACTIVE TRAINING DAY (Full 4-skill routine using personalized AI minute split)
+    const alloc = computeAllocForPlan();
     const isMockDay = offset > 0 && (offset + 1) % 7 === 0 && plan.dailyGoalMinutes >= 60;
 
     const lDrill = isMockDay
       ? LISTENING_DRILLS[4]
       : LISTENING_DRILLS[offset % (LISTENING_DRILLS.length - 1)];
-    const rDrill = isMockDay
+
+    let rDrill = isMockDay
       ? readingDrills[4]
       : readingDrills[offset % (readingDrills.length - 1)];
-    const wDrill = isMockDay
+    let wDrill: DrillTemplate = isMockDay
       ? {
           title: 'Контрольный Writing Mock (Task 1 + Task 2)',
           details:
@@ -780,7 +967,7 @@ export function buildFourSkillSchedule(
           siteRouteLabel: 'Запустить Mock',
         }
       : writingDrills[offset % writingDrills.length];
-    const sDrill = isMockDay
+    let sDrill: DrillTemplate = isMockDay
       ? {
           title: 'Полное Speaking-интервью (Parts 1–3)',
           details: 'Пройдите полный Speaking Mock Test на сайте от знакомства до Part 3 с диагностикой Fluency и Pronunciation.',
@@ -790,6 +977,46 @@ export function buildFourSkillSchedule(
           siteRouteLabel: 'Пройти Mock',
         }
       : SPEAKING_DRILLS[offset % SPEAKING_DRILLS.length];
+
+    // Dynamically personalize today's & even-day drills using adaptiveFocus error trends and criterion diagnostics
+    if (!isMockDay && adaptiveFocus && (offset === 0 || offset % 2 === 0)) {
+      const topErr = adaptiveFocus.topErrorTrends?.[0];
+      const adaptiveWriting = adaptiveFocus.priorityTodayDrills?.find((d) => d.skill === 'writing');
+      const adaptiveSpeaking = adaptiveFocus.priorityTodayDrills?.find((d) => d.skill === 'speaking');
+
+      if (offset === 0 && topErr && (topErr.category === 'Vocabulary' || topErr.category === 'Collocations')) {
+        rDrill = {
+          title: `Лексический фокус: ${topErr.subRule}`,
+          details: `Закрепите точные коллокации и перефразы (${topErr.occurrences} повторов в работах) через TOEFL Game World.`,
+          tip: 'Переносите минимум 3 новых академических коллокации в следующее эссе.',
+          resourceHint: 'Адаптивный фокус по журналу ошибок',
+          siteRoute: (topErr.recommendedRoute as AppRoute) || 'toefl-games',
+          siteRouteLabel: 'Открыть словарь',
+        };
+      }
+      if (adaptiveWriting && offset === 0) {
+        wDrill = {
+          title: adaptiveWriting.title,
+          details: adaptiveWriting.details,
+          tip: topErr
+            ? `Особое внимание к правилу «${topErr.subRule}» (${topErr.normalizedPer1000Words}/1000 слов).`
+            : 'Фокус автоматически подобран по вашим последним оценкам Writing.',
+          resourceHint: 'Адаптивный фокус дня',
+          siteRoute: (adaptiveWriting.targetRoute as AppRoute) || 'practice2',
+          siteRouteLabel: 'Открыть практику',
+        };
+      }
+      if (adaptiveSpeaking && offset === 0) {
+        sDrill = {
+          title: adaptiveSpeaking.title,
+          details: adaptiveSpeaking.details,
+          tip: 'Сравнивайте темп и уверенность речи с предыдущими сессиями Speaking.',
+          resourceHint: 'Адаптивный фокус дня',
+          siteRoute: (adaptiveSpeaking.targetRoute as AppRoute) || 'speaking',
+          siteRouteLabel: 'Открыть Speaking',
+        };
+      }
+    }
 
     const skills: Record<SkillKey, SkillRoutineItem> = {
       listening: makeItem('listening', 'Listening', 'L', alloc.listening, lDrill),
@@ -810,7 +1037,7 @@ export function buildFourSkillSchedule(
       weekdayName,
       weekdayShortRu,
       phase: 'active',
-      phaseLabel: isMockDay ? 'Контрольный срез' : 'Активная подготовка',
+      phaseLabel: getPhaseLabelForOffset(offset, plan, isMockDay),
       isRestDay: false,
       isMockDay,
       totalMinutes: alloc.listening + alloc.reading + alloc.writing + alloc.speaking,

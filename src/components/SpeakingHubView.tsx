@@ -16,6 +16,7 @@ import type {
   SpeakingQuestionItem,
   SpeakingTopic,
 } from '../types/ielts';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface SpeakingHubViewProps {
   speakingTopics: SpeakingTopic[];
@@ -81,7 +82,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
     setFormError(null);
     setAiLoading(true);
     try {
-      const res = await fetch('/api/speaking/suggest-questions', {
+      const res = await authorizedFetch('/api/speaking/suggest-questions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -131,7 +132,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
 
     setSaving(true);
     try {
-      const res = await fetch('/api/speaking/topics', {
+      const res = await authorizedFetch('/api/speaking/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -170,7 +171,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
   };
 
   const handleDeleteTopic = async (id: string) => {
-    const res = await fetch(`/api/speaking/topics/${id}`, { method: 'DELETE' });
+    const res = await authorizedFetch(`/api/speaking/topics/${id}`, { method: 'DELETE' });
     if (res.ok) {
       onTopicDeleted(id);
     }

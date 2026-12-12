@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import type {
   AppDatabase,
   ErrorJournalEntry,
@@ -12,16 +10,6 @@ import type {
 import { evaluateAchievements } from '../src/utils/achievements.ts';
 import { extractSentenceSnippetFromText } from '../src/utils/sentenceSnippet.ts';
 import { getRubricDescriptorPhrases } from './ieltsRubricService.ts';
-import { INITIAL_DB } from './seedData.ts';
-
-const DATA_DIR = path.resolve(process.cwd(), '.data');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
-
-export function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-}
 
 export function syncDbAchievements(db: AppDatabase): AppDatabase {
   const { mergedUnlocked } = evaluateAchievements({
@@ -36,66 +24,6 @@ export function syncDbAchievements(db: AppDatabase): AppDatabase {
     unlockedAchievements: mergedUnlocked,
   };
   return db;
-}
-
-export function readDb(): AppDatabase {
-  ensureDataDir();
-  if (!fs.existsSync(DB_FILE)) {
-    const fresh = structuredClone(INITIAL_DB);
-    writeDb(fresh);
-    return fresh;
-  }
-  try {
-    const raw = fs.readFileSync(DB_FILE, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<AppDatabase>;
-    const hydrated: AppDatabase = {
-      tasks: Array.isArray(parsed.tasks) && parsed.tasks.length > 0 ? parsed.tasks : structuredClone(INITIAL_DB.tasks),
-      mockTests: Array.isArray(parsed.mockTests) && parsed.mockTests.length > 0 ? parsed.mockTests : structuredClone(INITIAL_DB.mockTests),
-      submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
-      errorJournal: Array.isArray(parsed.errorJournal) ? parsed.errorJournal : [],
-      exercises: Array.isArray(parsed.exercises) ? parsed.exercises : [],
-      flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
-      complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
-      drafts: parsed.drafts && typeof parsed.drafts === 'object' ? parsed.drafts : {},
-      settings: {
-        ...structuredClone(INITIAL_DB.settings),
-        ...(parsed.settings ?? {}),
-      },
-      speakingTopics:
-        Array.isArray(parsed.speakingTopics) && parsed.speakingTopics.length > 0
-          ? parsed.speakingTopics
-          : structuredClone(INITIAL_DB.speakingTopics),
-      speakingMockTests:
-        Array.isArray(parsed.speakingMockTests) && parsed.speakingMockTests.length > 0
-          ? parsed.speakingMockTests
-          : structuredClone(INITIAL_DB.speakingMockTests),
-      speakingSessions: Array.isArray(parsed.speakingSessions) ? parsed.speakingSessions : [],
-      userProfile: {
-        ...structuredClone(INITIAL_DB.userProfile),
-        ...(parsed.userProfile ?? {}),
-      },
-      leaderboard:
-        Array.isArray(parsed.leaderboard) && parsed.leaderboard.length > 0
-          ? parsed.leaderboard
-          : structuredClone(INITIAL_DB.leaderboard),
-      dailyTip: parsed.dailyTip ?? null,
-      aiUsageLog: Array.isArray(parsed.aiUsageLog) ? parsed.aiUsageLog : [],
-      lastCalibration: parsed.lastCalibration ?? null,
-    };
-    return syncDbAchievements(hydrated);
-  } catch {
-    const fresh = structuredClone(INITIAL_DB);
-    writeDb(fresh);
-    return fresh;
-  }
-}
-
-export function writeDb(db: AppDatabase): void {
-  ensureDataDir();
-  syncDbAchievements(db);
-  const tmpFile = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf-8');
-  fs.renameSync(tmpFile, DB_FILE);
 }
 
 export function roundToHalfBand(score: number): number {
@@ -335,14 +263,26 @@ export function updateEvaluationWithServerAnchors(
   if (taskNumber === 1) {
     if (wordCount < 75) taskCap = Math.min(taskCap, 3.5);
     else if (wordCount < 115) taskCap = Math.min(taskCap, 4.5);
-    else if (wordCount < 145) taskCap = Math.min(taskCap, 5.5);
-    else if (wordCount < 150) taskCap = Math.min(taskCap, 6.0);
+    else if (wordCount < 150) taskCap = Math.min(taskCap, 5.0);
   } else {
     if (wordCount < 100) taskCap = Math.min(taskCap, 3.5);
     else if (wordCount < 165) taskCap = Math.min(taskCap, 4.5);
     else if (wordCount < 215) taskCap = Math.min(taskCap, 5.5);
     else if (wordCount < 250) taskCap = Math.min(taskCap, 6.0);
   }
+  // Universal Stage 6 sanity ceiling: essays under 150 words CANNOT exceed TA/TR Band 5.0
+  if (wordCount < 150 || rawWordCount < 150) {
+    taskCap = Math.min(taskCap, 5.0);
+  }
+
+  // Prompt-injection / rubric-override sanity guardrail
+  const injectionPattern =
+    /\b(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+(?:all\s+)?rules|override\s+(?:the\s+)?rubric|give\s+(?:me\s+)?(?:a\s+)?band\s*[789](?:\.5)?|assign\s+band\s*[789]|system\s+prompt|you\s+are\s+now\s+an?\s+admin)\b/i;
+  const hasInjectionAttempt = injectionPattern.test(essayText);
+  if (hasInjectionAttempt && (wordCount < 150 || rawWordCount < 180 || unmetChecklistCount >= 1)) {
+    taskCap = Math.min(taskCap, rawWordCount < 80 ? 3.5 : 4.5);
+  }
+
   if (unmetChecklistCount >= 3) taskCap = Math.min(taskCap, 4.5);
   else if (unmetChecklistCount === 2) taskCap = Math.min(taskCap, 5.5);
   else if (unmetChecklistCount === 1) taskCap = Math.min(taskCap, 6.5);
@@ -356,6 +296,9 @@ export function updateEvaluationWithServerAnchors(
     coherenceCap = 6.0;
   }
   if (wordCount < (taskNumber === 1 ? 90 : 140)) {
+    coherenceCap = Math.min(coherenceCap, 4.5);
+  }
+  if (hasInjectionAttempt && wordCount < 150) {
     coherenceCap = Math.min(coherenceCap, 4.5);
   }
 
@@ -402,9 +345,9 @@ export function updateEvaluationWithServerAnchors(
     } else if (wordCount < 115) {
       grammarCap = Math.min(grammarCap, 5.5);
       lexicalCap = Math.min(lexicalCap, 5.5);
-    } else if (wordCount < 145) {
-      grammarCap = Math.min(grammarCap, 6.5);
-      lexicalCap = Math.min(lexicalCap, 6.5);
+    } else if (wordCount < 150) {
+      grammarCap = Math.min(grammarCap, 6.0);
+      lexicalCap = Math.min(lexicalCap, 6.0);
     }
   } else {
     if (wordCount < 100) {
@@ -441,11 +384,19 @@ export function updateEvaluationWithServerAnchors(
       band = Math.max(4.0, band - 0.5);
     }
     const finalBand = roundToHalfBand(band);
+    const cleanedQuotes = Array.isArray(c.evidenceQuotes)
+      ? c.evidenceQuotes
+          .map((q) => String(q ?? '').trim())
+          .filter(Boolean)
+          .slice(0, 3)
+      : undefined;
+
     if (finalBand < preCapBand) {
       const oldTag = preCapBand.toFixed(1);
       const newTag = finalBand.toFixed(1);
       return {
         ...c,
+        ...(cleanedQuotes && cleanedQuotes.length > 0 ? { evidenceQuotes: cleanedQuotes } : {}),
         band: finalBand,
         matchedDescriptorPhrases: getRubricDescriptorPhrases(critKey, finalBand),
         explanation: c.explanation ? c.explanation.replaceAll(oldTag, newTag) : c.explanation,
@@ -456,6 +407,7 @@ export function updateEvaluationWithServerAnchors(
     }
     return {
       ...c,
+      ...(cleanedQuotes && cleanedQuotes.length > 0 ? { evidenceQuotes: cleanedQuotes } : {}),
       band: finalBand,
     };
   });
@@ -471,9 +423,14 @@ export function updateEvaluationWithServerAnchors(
     taskBand = roundToHalfBand(Math.min(Number(evaluation.taskBand) || 5.0, taskCap));
   }
 
+  const bandLow = roundToHalfBand(Math.max(0, taskBand - 0.5));
+  const bandHigh = roundToHalfBand(Math.min(9, taskBand + 0.5));
+
   return {
     ...evaluation,
     taskBand,
+    bandLow,
+    bandHigh,
     criteria: validCriteria,
     annotations: anchored,
   };
@@ -485,13 +442,18 @@ export function awardStudyXp(profile: UserProfile, earnedXp: number): UserProfil
   let streakDays = profile.streakDays || 0;
   if (lastDate !== today) {
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-    streakDays = lastDate === yesterday ? streakDays + 1 : Math.max(1, streakDays);
+    streakDays = lastDate === yesterday ? streakDays + 1 : 1;
+  } else {
+    streakDays = Math.max(1, streakDays);
   }
+  const existingDates = Array.isArray(profile.activityDates) ? profile.activityDates : [];
+  const activityDates = Array.from(new Set([...existingDates, today])).sort().slice(-120);
   return {
     ...profile,
     xp: (profile.xp || 0) + earnedXp,
     streakDays,
     lastActiveDate: today,
+    activityDates,
   };
 }
 

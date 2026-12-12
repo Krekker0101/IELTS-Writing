@@ -8,13 +8,26 @@ import {
   Lock,
   Maximize2,
   Mic,
+  PenLine,
+  RotateCcw,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Square,
+  TrendingUp,
   Volume2,
 } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  YAxis,
+} from 'recharts';
 import type {
   CoachVisualState,
+  CoachVoiceName,
   SpeakingMockTest,
   SpeakingMode,
   SpeakingPartNumber,
@@ -29,6 +42,12 @@ import { FocusLockOverlay } from './FocusLockOverlay';
 import { useAIStatus } from '../contexts/AIStatusContext';
 import { useCoachSpeech } from '../hooks/useCoachSpeech';
 import { useScreenLock } from '../hooks/useScreenLock';
+import {
+  AudioInputStreamBuffer,
+  readSseStream,
+  type CapturedAudioPayload,
+} from '../utils/audioStreamBuffer';
+import { authorizedFetch } from '../utils/apiFetch';
 
 export interface ActiveSpeakingConfig {
   title: string;
@@ -43,6 +62,8 @@ export interface ActiveSpeakingConfig {
 interface SpeakingWorkspaceProps {
   config: ActiveSpeakingConfig;
   userProfile: UserProfile;
+  speakingSessions?: SpeakingSessionRecord[];
+  onUpdateProfile?: (patch: Partial<UserProfile>) => Promise<void>;
   onExit: () => void;
   onCompleted: (session: SpeakingSessionRecord, updatedProfile: UserProfile) => void;
 }
@@ -54,17 +75,20 @@ interface QuestionStep {
   cueCard?: SpeakingTopic['cueCard'];
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = String(reader.result || '');
-      const idx = result.indexOf(',');
-      resolve(idx >= 0 ? result.slice(idx + 1) : result);
-    };
-    reader.onerror = () => reject(new Error('Не удалось прочитать аудиозапись.'));
-    reader.readAsDataURL(blob);
-  });
+const NEURAL_VOICE_PROFILES: Array<{
+  id: CoachVoiceName;
+  gender: 'female' | 'male';
+  label: string;
+}> = [
+  { id: 'Kore', gender: 'female', label: 'Kore (нейтральный)' },
+  { id: 'Zephyr', gender: 'female', label: 'Zephyr (мягкий)' },
+  { id: 'Charon', gender: 'male', label: 'Charon (глубокий)' },
+  { id: 'Puck', gender: 'male', label: 'Puck (живой)' },
+  { id: 'Fenrir', gender: 'male', label: 'Fenrir (чёткий)' },
+];
+
+function isMaleVoiceProfile(voice: CoachVoiceName): boolean {
+  return voice === 'Charon' || voice === 'Puck' || voice === 'Fenrir';
 }
 
 function formatTimer(sec: number): string {
@@ -76,6 +100,8 @@ function formatTimer(sec: number): string {
 export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   config,
   userProfile,
+  speakingSessions = [],
+  onUpdateProfile,
   onExit,
   onCompleted,
 }) => {
@@ -106,6 +132,46 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     return list;
   }, [config]);
 
+  const recentBandTrend = useMemo(() => {
+    const valid = speakingSessions.filter(
+      (s) => s.evaluation && typeof s.evaluation.speakingBand === 'number'
+    );
+    const ordered = [...valid]
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+      .slice(-10);
+
+    return ordered.map((s, idx) => {
+      const d = new Date(s.createdAt);
+      const dateLabel = Number.isNaN(d.getTime())
+        ? `#${idx + 1}`
+        : d.toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' });
+      return {
+        idx: idx + 1,
+        dateLabel,
+        title: s.title,
+        band: Number(s.evaluation.speakingBand.toFixed(1)),
+      };
+    });
+  }, [speakingSessions]);
+
+  const trendStats = useMemo(() => {
+    if (recentBandTrend.length === 0) return null;
+    const bands = recentBandTrend.map((p) => p.band);
+    const minBand = Math.min(...bands, userProfile.targetBand || 9);
+    const maxBand = Math.max(...bands, userProfile.targetBand || 0);
+    const latest = bands[bands.length - 1];
+    const first = bands[0];
+    const delta = bands.length >= 2 ? Number((latest - first).toFixed(1)) : 0;
+    const avg = Number((bands.reduce((acc, b) => acc + b, 0) / bands.length).toFixed(1));
+    return {
+      latest,
+      delta,
+      avg,
+      domainMin: Math.max(0, Math.floor((minBand - 0.5) * 2) / 2),
+      domainMax: Math.min(9, Math.ceil((maxBand + 0.5) * 2) / 2),
+    };
+  }, [recentBandTrend, userProfile.targetBand]);
+
   const [stepIdx, setStepIdx] = useState(0);
   const currentStep = steps[stepIdx];
 
@@ -118,9 +184,10 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   const [repeatNotice, setRepeatNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Part 2 1-min prep timer + scratchpad
+  // Part 2 1-min prep timer + scratchpad & persistent Quick Notes
   const [prepSecondsLeft, setPrepSecondsLeft] = useState<number>(0);
   const [part2Notes, setPart2Notes] = useState('');
+  const [quickNotes, setQuickNotes] = useState('');
 
   // Recording & Live Audio Meter
   const [isRecording, setIsRecording] = useState(false);
@@ -134,7 +201,19 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   const [typedAnswer, setTypedAnswer] = useState('');
   const [autoHandsFree, setAutoHandsFree] = useState(config.mode !== 'exam');
 
-  // Real-time TTS speech & single-play subtitles
+  // AI Voice Profile & Speech Rate controls
+  const [selectedVoice, setSelectedVoice] = useState<CoachVoiceName>(
+    userProfile.coachVoice || 'Kore'
+  );
+  const [speechRate, setSpeechRate] = useState<number>(
+    userProfile.coachSpeed || 1.0
+  );
+  const selectedVoiceRef = useRef<CoachVoiceName>(selectedVoice);
+  selectedVoiceRef.current = selectedVoice;
+  const speechRateRef = useRef<number>(speechRate);
+  speechRateRef.current = speechRate;
+
+  // Real-time TTS stream buffer, lookahead prefetch & single-play subtitles
   const {
     isSpeaking,
     isTtsLoading,
@@ -142,6 +221,11 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     liveSubtitle,
     isSubtitleVisible,
     speak,
+    prefetch: prefetchSpeech,
+    hasCached: hasCachedSpeech,
+    beginExternalStream,
+    pushExternalChunk,
+    finishExternalStream,
     stop: stopCoachSpeech,
   } = useCoachSpeech();
 
@@ -160,15 +244,69 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   });
   const [sessionElapsedSec, setSessionElapsedSec] = useState(0);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const micStreamRef = useRef<MediaStream | null>(null);
+  const inputStreamBufferRef = useRef<AudioInputStreamBuffer | null>(null);
+  if (!inputStreamBufferRef.current) {
+    inputStreamBufferRef.current = new AudioInputStreamBuffer();
+  }
   const analyserRafRef = useRef<number | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const recordTimerRef = useRef<number | null>(null);
   const recordStartMsRef = useRef<number>(0);
+  const isStoppingRef = useRef(false);
+  const skipAutoSpeakStepRef = useRef<number | null>(null);
+  const [isSpaceHoldActive, setIsSpaceHoldActive] = useState(false);
 
-  // Hands-free VAD & Silence Nudge refs
+  const confidenceStats = useMemo(() => {
+    const scoredTurns = turns
+      .map((t) => {
+        const raw = t.fluencySignals?.confidenceScore;
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+          return Math.min(100, Math.max(0, Math.round(raw)));
+        }
+        return null;
+      })
+      .filter((v): v is number => v !== null);
+
+    if (scoredTurns.length === 0) {
+      return {
+        hasData: false,
+        score: 0,
+        latestScore: null as number | null,
+        totalPauses: 0,
+        totalFillers: 0,
+        latestNote: '',
+        tierLabel: 'Ожидание ответа',
+      };
+    }
+
+    const avg = Math.round(
+      scoredTurns.reduce((sum, s) => sum + s, 0) / scoredTurns.length
+    );
+    const latestScore = scoredTurns[scoredTurns.length - 1];
+    const latestTurn = turns[turns.length - 1];
+    const totalPauses = turns.reduce(
+      (sum, t) => sum + (t.fluencySignals?.longPausesCount ?? 0),
+      0
+    );
+    const totalFillers = turns.reduce(
+      (sum, t) => sum + (t.fluencySignals?.fillerWordsCount ?? 0),
+      0
+    );
+
+    const tierLabel =
+      avg >= 75 ? 'Уверенно' : avg >= 50 ? 'Средне' : 'Колебания';
+
+    return {
+      hasData: true,
+      score: avg,
+      latestScore,
+      totalPauses,
+      totalFillers,
+      latestNote: latestTurn?.fluencySignals?.confidenceNote || '',
+      tierLabel,
+    };
+  }, [turns]);
+
+  // Hands-free VAD, Push-to-Talk & Silence Nudge refs
   const autoHandsFreeRef = useRef(autoHandsFree);
   autoHandsFreeRef.current = autoHandsFree;
   const useTextFallbackRef = useRef(useTextFallback);
@@ -179,13 +317,23 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   evaluatingSessionRef.current = evaluatingSession;
   const prepSecondsLeftRef = useRef(prepSecondsLeft);
   prepSecondsLeftRef.current = prepSecondsLeft;
-  const skipSubmitOnStopRef = useRef(false);
+  const isRecordingRef = useRef(isRecording);
+  isRecordingRef.current = isRecording;
+  const isSpeakingRef = useRef(isSpeaking);
+  isSpeakingRef.current = isSpeaking;
+  const isTtsLoadingRef = useRef(isTtsLoading);
+  isTtsLoadingRef.current = isTtsLoading;
+  const isFocusLockedRef = useRef(isFocusLocked);
+  isFocusLockedRef.current = isFocusLocked;
   const nudgeCountThisStepRef = useRef(0);
   const hasSpokenThisTurnRef = useRef(false);
   const speechAccumMsRef = useRef(0);
   const lastFrameMsRef = useRef(0);
   const lastVoiceActiveMsRef = useRef(0);
+  const spaceDownAtRef = useRef<number | null>(null);
+  const startedViaSpaceRef = useRef(false);
   const startRecordingRef = useRef<() => Promise<void>>(async () => {});
+  const stopRecordingRef = useRef<() => Promise<void>>(async () => {});
 
   // Initialize Part 2 1-minute prep timer when entering a Part 2 step
   useEffect(() => {
@@ -205,15 +353,20 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  const stopMeterTimersOnly = () => {
+    if (analyserRafRef.current !== null) {
+      cancelAnimationFrame(analyserRafRef.current);
+      analyserRafRef.current = null;
+    }
+    if (recordTimerRef.current !== null) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+  };
+
   const cleanupRecorderResources = () => {
-    if (analyserRafRef.current) cancelAnimationFrame(analyserRafRef.current);
-    if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-    micStreamRef.current?.getTracks().forEach((t) => t.stop());
-    audioCtxRef.current?.close().catch(() => {});
-    micStreamRef.current = null;
-    audioCtxRef.current = null;
-    analyserRafRef.current = null;
-    recordTimerRef.current = null;
+    stopMeterTimersOnly();
+    inputStreamBufferRef.current?.release();
   };
 
   useEffect(() => {
@@ -221,7 +374,61 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       cleanupRecorderResources();
       stopCoachSpeech();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopCoachSpeech]);
+
+  const triggerNextStepPrefetch = (
+    activeIdx: number,
+    voiceOverride?: CoachVoiceName,
+    rateOverride?: number
+  ) => {
+    const upcoming = steps[activeIdx + 1];
+    if (!upcoming?.questionText) return;
+    void prefetchSpeech(upcoming.questionText, {
+      voiceName: voiceOverride ?? selectedVoiceRef.current,
+      speed: rateOverride ?? speechRateRef.current,
+      mode: config.mode,
+      persona: userProfile.coachPersona,
+    });
+  };
+
+  const handleVoiceProfileChange = (nextVoice: CoachVoiceName) => {
+    setSelectedVoice(nextVoice);
+    selectedVoiceRef.current = nextVoice;
+    triggerNextStepPrefetch(stepIdx, nextVoice, speechRateRef.current);
+    void onUpdateProfile?.({ coachVoice: nextVoice });
+  };
+
+  const handleVoiceGenderToggle = (gender: 'female' | 'male') => {
+    const currentlyMale = isMaleVoiceProfile(selectedVoice);
+    if (gender === 'male' && !currentlyMale) {
+      handleVoiceProfileChange('Charon');
+    } else if (gender === 'female' && currentlyMale) {
+      handleVoiceProfileChange('Kore');
+    }
+  };
+
+  const handleSpeechRateChange = (nextRate: number) => {
+    const clamped = Math.max(0.8, Math.min(1.25, Number(nextRate.toFixed(2))));
+    setSpeechRate(clamped);
+    speechRateRef.current = clamped;
+    void onUpdateProfile?.({ coachSpeed: clamped });
+  };
+
+  const handleVoicePromptEnded = () => {
+    setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'idle');
+    triggerNextStepPrefetch(stepIdx);
+    if (
+      config.mode !== 'exam' &&
+      autoHandsFreeRef.current &&
+      !useTextFallbackRef.current &&
+      !processingTurnRef.current &&
+      !evaluatingSessionRef.current &&
+      prepSecondsLeftRef.current === 0
+    ) {
+      void startRecordingRef.current();
+    }
+  };
 
   const handlePlayExaminerVoice = async (
     text: string,
@@ -232,33 +439,30 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       config.mode === 'exam' ? 'neutral_examiner' : overrideEmotion || 'speaking';
     setCoachState(baseState);
     await speak(text, {
-      voiceName: userProfile.coachVoice,
-      speed: userProfile.coachSpeed || 1.0,
+      voiceName: selectedVoiceRef.current,
+      speed: speechRateRef.current,
       mode: config.mode,
       persona: userProfile.coachPersona,
-      onEnded: () => {
-        setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'idle');
-        if (
-          config.mode !== 'exam' &&
-          autoHandsFreeRef.current &&
-          !useTextFallbackRef.current &&
-          !processingTurnRef.current &&
-          !evaluatingSessionRef.current &&
-          prepSecondsLeftRef.current === 0
-        ) {
-          void startRecordingRef.current();
-        }
-      },
+      onEnded: handleVoicePromptEnded,
     });
   };
 
-  // Auto-read prompt aloud on new step (preserving angry/calming reaction briefly on coaching mode)
+  // Auto-read prompt aloud on new step (unless already streamed directly by turn-stream)
   useEffect(() => {
     nudgeCountThisStepRef.current = 0;
+    if (skipAutoSpeakStepRef.current === stepIdx) {
+      skipAutoSpeakStepRef.current = null;
+      triggerNextStepPrefetch(stepIdx);
+      return;
+    }
     if (currentStep) {
-      handlePlayExaminerVoice(
+      void handlePlayExaminerVoice(
         currentStep.questionText,
-        config.mode === 'exam' ? 'neutral_examiner' : coachState === 'angry_fire' || coachState === 'teasing' || coachState === 'calming_down' ? coachState : 'speaking'
+        config.mode === 'exam'
+          ? 'neutral_examiner'
+          : coachState === 'angry_fire' || coachState === 'teasing' || coachState === 'calming_down'
+          ? coachState
+          : 'speaking'
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -293,15 +497,11 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     evaluatingSession,
   ]);
 
-  const triggerSilenceNudge = () => {
-    skipSubmitOnStopRef.current = true;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    } else {
-      cleanupRecorderResources();
-      setIsRecording(false);
-      setWaveformLevel(0);
-    }
+  const triggerSilenceNudge = async () => {
+    stopMeterTimersOnly();
+    await inputStreamBufferRef.current?.abortCapture();
+    setIsRecording(false);
+    setWaveformLevel(0);
 
     const nudgeCount = nudgeCountThisStepRef.current + 1;
     nudgeCountThisStepRef.current = nudgeCount;
@@ -315,11 +515,11 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   };
 
   const startRecording = async () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') return;
+    const inputBuf = inputStreamBufferRef.current;
+    if (!inputBuf || inputBuf.isCapturing() || isStoppingRef.current) return;
     stopCoachSpeech();
     setErrorMsg(null);
     setRepeatNotice(null);
-    skipSubmitOnStopRef.current = false;
     hasSpokenThisTurnRef.current = false;
     speechAccumMsRef.current = 0;
     const now = Date.now();
@@ -329,49 +529,12 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     if (prepSecondsLeft > 0) setPrepSecondsLeft(0);
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      micStreamRef.current = stream;
+      await inputBuf.startCapture(200);
+      // Warm up next question audio in background while candidate speaks
+      triggerNextStepPrefetch(stepIdx);
 
-      const mimeCandidate = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : '';
-
-      const recorder = mimeCandidate
-        ? new MediaRecorder(stream, { mimeType: mimeCandidate })
-        : new MediaRecorder(stream);
-
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (evt) => {
-        if (evt.data.size > 0) audioChunksRef.current.push(evt.data);
-      };
-      recorder.onstop = () => {
-        const shouldSkip = skipSubmitOnStopRef.current;
-        skipSubmitOnStopRef.current = false;
-        const finalMime = recorder.mimeType || 'audio/webm';
-        const blob = new Blob(audioChunksRef.current, { type: finalMime });
-        const dur = Math.max(1, Math.round((Date.now() - recordStartMsRef.current) / 1000));
-        cleanupRecorderResources();
-        setIsRecording(false);
-        setWaveformLevel(0);
-        if (!shouldSkip) {
-          submitTurnAudio(blob, finalMime, dur);
-        }
-      };
-
-      // Live audio analyser + optional hands-free VAD / silence nudge
-      const ctx = new AudioContext();
-      audioCtxRef.current = ctx;
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 128;
-      src.connect(analyser);
-      const buf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       const draw = () => {
-        analyser.getByteFrequencyData(buf);
-        const avg = buf.reduce((s, v) => s + v, 0) / buf.length;
-        const level = Math.min(100, Math.round((avg / 85) * 100));
+        const level = inputBuf.readMicLevel();
         setWaveformLevel(level);
 
         const frameNow = Date.now();
@@ -389,13 +552,13 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
             if (!hasSpokenThisTurnRef.current) {
               const silentElapsed = frameNow - recordStartMsRef.current;
               if (silentElapsed >= 6500 && nudgeCountThisStepRef.current < 2) {
-                triggerSilenceNudge();
+                void triggerSilenceNudge();
                 return;
               }
             } else {
               const pauseAfterSpeech = frameNow - lastVoiceActiveMsRef.current;
               if (pauseAfterSpeech >= 2300) {
-                stopRecording();
+                void stopRecording();
                 return;
               }
             }
@@ -411,8 +574,6 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         setRecordSeconds((s) => s + 1);
       }, 1000);
 
-      mediaRecorderRef.current = recorder;
-      recorder.start(250);
       setIsRecording(true);
       setCoachState('listening');
     } catch {
@@ -424,95 +585,280 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   };
   startRecordingRef.current = startRecording;
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
+  const stopRecording = async () => {
+    const inputBuf = inputStreamBufferRef.current;
+    if (!inputBuf || !inputBuf.isCapturing() || isStoppingRef.current) return;
+    isStoppingRef.current = true;
+    stopMeterTimersOnly();
+    try {
+      const captured = await inputBuf.stopAndFlush();
+      setIsRecording(false);
+      setWaveformLevel(0);
+      await submitTurnAudio(captured);
+    } finally {
+      isStoppingRef.current = false;
     }
   };
+  stopRecordingRef.current = stopRecording;
 
-  const submitTurnAudio = async (blob: Blob | null, mimeType: string, dur: number, typedText?: string) => {
+  // Global Spacebar Push-to-Talk hotkey when coach is waiting for input
+  useEffect(() => {
+    const isEditableElement = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (el.isContentEditable) return true;
+      return Boolean(el.closest('[contenteditable="true"]'));
+    };
+
+    const isSpaceKey = (e: KeyboardEvent) =>
+      (e.code === 'Space' || e.key === ' ') && !e.ctrlKey && !e.metaKey && !e.altKey;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!isSpaceKey(e)) return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+      if (useTextFallbackRef.current || isFocusLockedRef.current) return;
+      if (processingTurnRef.current || evaluatingSessionRef.current) return;
+
+      const isCoachWaitingForInput =
+        !isSpeakingRef.current && !isTtsLoadingRef.current;
+
+      if (!isRecordingRef.current && !isCoachWaitingForInput) return;
+
+      e.preventDefault();
+      if (e.repeat) return;
+
+      if (isRecordingRef.current) {
+        spaceDownAtRef.current = null;
+        startedViaSpaceRef.current = false;
+        setIsSpaceHoldActive(false);
+        void stopRecordingRef.current();
+        return;
+      }
+
+      spaceDownAtRef.current = Date.now();
+      startedViaSpaceRef.current = true;
+      setIsSpaceHoldActive(true);
+      void startRecordingRef.current();
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!isSpaceKey(e)) return;
+      if (!startedViaSpaceRef.current) {
+        setIsSpaceHoldActive(false);
+        return;
+      }
+
+      e.preventDefault();
+      const heldMs =
+        spaceDownAtRef.current !== null ? Date.now() - spaceDownAtRef.current : 0;
+      spaceDownAtRef.current = null;
+      startedViaSpaceRef.current = false;
+      setIsSpaceHoldActive(false);
+
+      // Hold >= 450ms behaves as Push-to-Talk release-to-send; short tap toggles recording on
+      if (heldMs >= 450 && isRecordingRef.current) {
+        void stopRecordingRef.current();
+      }
+    };
+
+    const onBlur = () => {
+      spaceDownAtRef.current = null;
+      startedViaSpaceRef.current = false;
+      setIsSpaceHoldActive(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  const submitTurnAudio = async (
+    captured: CapturedAudioPayload | null,
+    typedText?: string
+  ) => {
     if (!currentStep) return;
     setProcessingTurn(true);
     setCoachState('thinking');
     beginProcessing('Анализ устного ответа', 35);
 
-    try {
-      let audioBase64: string | undefined;
-      let audioDataUrl: string | undefined;
-      if (blob) {
-        audioBase64 = await blobToBase64(blob);
-        audioDataUrl = `data:${mimeType};base64,${audioBase64}`;
-      }
+    const nextStep = stepIdx < steps.length - 1 ? steps[stepIdx + 1] : undefined;
+    const nextPromptText = nextStep?.questionText;
+    const hasPrefetchedNext = nextPromptText
+      ? hasCachedSpeech(nextPromptText, {
+          voiceName: selectedVoiceRef.current,
+          mode: config.mode,
+          persona: userProfile.coachPersona,
+        })
+      : false;
 
-      const res = await fetch('/api/speaking/turn', {
+    let externalStreamId: number | null = null;
+    let shouldFinalizeAfterStream: SpeakingTurnRecord[] | null = null;
+    const pendingChunkJobs: Promise<void>[] = [];
+
+    try {
+      const audioBase64 = captured?.audioBase64;
+      const mimeType = captured?.mimeType;
+      const dur = captured?.durationSec ?? 20;
+      const audioDataUrl =
+        captured && userProfile.storeAudioRecordings
+          ? captured.buildDataUrl()
+          : undefined;
+
+      const res = await authorizedFetch('/api/speaking/turn-stream', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        },
         body: JSON.stringify({
           topicTitle: currentStep.topicTitle,
           part: currentStep.part,
           questionText: currentStep.questionText,
           mode: config.mode,
           persona: userProfile.coachPersona,
+          voiceName: selectedVoiceRef.current,
           durationSec: dur,
           history: turns.map((t) => ({ question: t.questionText, transcript: t.transcript })),
           audioBase64,
-          mimeType: blob ? mimeType : undefined,
+          mimeType,
           typedFallbackText: typedText,
+          nextQuestionText: nextPromptText,
+          skipNextTts: hasPrefetchedNext,
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось проанализировать ответ.');
-
-      if (data.clarityOk === false) {
-        setRepeatNotice(
-          data.repeatPrompt ||
-            'Речь была плохо слышна. Пожалуйста, повторите ответ чуть громче и ближе к микрофону.'
-        );
-        setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'encouraging');
-        return;
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || contentType.includes('application/json')) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Не удалось проанализировать ответ.');
       }
 
-      const newTurn: SpeakingTurnRecord = {
-        id: `turn-${Date.now()}`,
-        part: currentStep.part,
-        questionText: currentStep.questionText,
-        audioDataUrl: userProfile.storeAudioRecordings ? audioDataUrl : undefined,
-        durationSec: dur,
-        transcript: data.transcript,
-        uncertainWords: data.uncertainWords || [],
-        fluencySignals: data.fluencySignals,
-        annotations: data.annotations || [],
-        examinerNote: data.coachTip,
-      };
+      let receivedResult = false;
+      let turnData: {
+        transcript: string;
+        uncertainWords?: string[];
+        clarityOk?: boolean;
+        repeatPrompt?: string;
+        fluencySignals: SpeakingTurnRecord['fluencySignals'];
+        annotations?: SpeakingTurnRecord['annotations'];
+        coachTip?: string;
+      } | null = null;
 
-      const nextTurns = [...turns, newTurn];
-      setTurns(nextTurns);
-      setTypedAnswer('');
-      setCoachTip(data.coachTip || null);
+      await readSseStream(res, (eventName, payload) => {
+        if (eventName === 'turn_result') {
+          receivedResult = true;
+          const data = payload as NonNullable<typeof turnData>;
+          turnData = data;
 
-      if (config.mode !== 'exam') {
-        const hasErrors = Array.isArray(data.annotations)
-          ? data.annotations.some((a: { severity?: string }) => a.severity === 'error')
-          : false;
-        const prevStreak = mistakeStreak;
-        const nextStreak = hasErrors ? prevStreak + 1 : 0;
-        setMistakeStreak(nextStreak);
-        if (hasErrors) {
-          setCoachState(nextStreak >= 2 ? 'angry_fire' : 'teasing');
-        } else if (prevStreak >= 1) {
-          setCoachState('calming_down');
-        } else {
-          setCoachState('encouraging');
+          if (data.clarityOk === false) {
+            setRepeatNotice(
+              data.repeatPrompt ||
+                'Речь была плохо слышна. Пожалуйста, повторите ответ чуть громче и ближе к микрофону.'
+            );
+            setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'encouraging');
+            return;
+          }
+
+          const newTurn: SpeakingTurnRecord = {
+            id: `turn-${Date.now()}`,
+            part: currentStep.part,
+            questionText: currentStep.questionText,
+            audioDataUrl,
+            durationSec: dur,
+            transcript: data.transcript,
+            uncertainWords: data.uncertainWords || [],
+            fluencySignals: data.fluencySignals,
+            annotations: data.annotations || [],
+            examinerNote: data.coachTip,
+          };
+
+          const nextTurns = [...turns, newTurn];
+          setTurns(nextTurns);
+          setTypedAnswer('');
+          setCoachTip(data.coachTip || null);
+
+          let nextVisualState: CoachVisualState = 'neutral_examiner';
+          if (config.mode !== 'exam') {
+            const hasErrors = Array.isArray(data.annotations)
+              ? data.annotations.some((a) => a.severity === 'error')
+              : false;
+            const prevStreak = mistakeStreak;
+            const nextStreak = hasErrors ? prevStreak + 1 : 0;
+            setMistakeStreak(nextStreak);
+            if (hasErrors) {
+              nextVisualState = nextStreak >= 2 ? 'angry_fire' : 'teasing';
+            } else if (prevStreak >= 1) {
+              nextVisualState = 'calming_down';
+            } else {
+              nextVisualState = 'encouraging';
+            }
+          }
+          setCoachState(nextVisualState);
+
+          if (stepIdx < steps.length - 1) {
+            if (!hasPrefetchedNext) {
+              skipAutoSpeakStepRef.current = stepIdx + 1;
+            }
+            setStepIdx((i) => i + 1);
+          } else {
+            shouldFinalizeAfterStream = nextTurns;
+          }
+        } else if (eventName === 'tts_start') {
+          const ttsMeta = payload as { text?: string; isRepeatPrompt?: boolean };
+          if (ttsMeta.text) {
+            setProcessingTurn(false);
+            endProcessing();
+            externalStreamId = beginExternalStream(ttsMeta.text, {
+              voiceName: selectedVoiceRef.current,
+              speed: speechRateRef.current,
+              mode: config.mode,
+              persona: userProfile.coachPersona,
+              onEnded: () => {
+                setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'idle');
+                if (
+                  config.mode !== 'exam' &&
+                  autoHandsFreeRef.current &&
+                  !useTextFallbackRef.current &&
+                  !processingTurnRef.current &&
+                  !evaluatingSessionRef.current &&
+                  prepSecondsLeftRef.current === 0
+                ) {
+                  void startRecordingRef.current();
+                }
+              },
+            });
+          }
+        } else if (eventName === 'audio_chunk') {
+          if (externalStreamId !== null) {
+            const chunk = payload as { data?: string; format?: string };
+            pendingChunkJobs.push(pushExternalChunk(externalStreamId, chunk));
+          }
+        } else if (eventName === 'error') {
+          const errPayload = payload as { error?: string };
+          throw new Error(errPayload.error || 'Ошибка анализа ответа.');
         }
-      } else {
-        setCoachState('neutral_examiner');
+      });
+
+      if (pendingChunkJobs.length > 0) {
+        await Promise.allSettled(pendingChunkJobs);
+      }
+      if (externalStreamId !== null) {
+        finishExternalStream(externalStreamId);
       }
 
-      if (stepIdx < steps.length - 1) {
-        setStepIdx((i) => i + 1);
-      } else {
-        await finalizeSession(nextTurns);
+      if (!receivedResult) {
+        throw new Error('Сервер не вернул результат анализа речи.');
+      }
+
+      if (shouldFinalizeAfterStream) {
+        await finalizeSession(shouldFinalizeAfterStream);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Ошибка анализа ответа.');
@@ -532,7 +878,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     setCoachState('thinking');
     beginProcessing('Итоговая диагностика Speaking', 70);
     try {
-      const res = await fetch('/api/speaking/evaluate', {
+      const res = await authorizedFetch('/api/speaking/evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -592,7 +938,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <AIStatusIndicator compact />
             {!strictFocusEnabled ? (
               <button
@@ -612,16 +958,96 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                 Screen Lock активен
               </span>
             )}
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono tabular-nums text-slate-700">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono tabular-nums text-slate-700 whitespace-nowrap shrink-0">
               <Clock className="w-3.5 h-3.5" />
               {formatTimer(sessionElapsedSec)}
             </div>
+
+            {/* AI Confidence Score Circular Gauge */}
+            {(() => {
+              const radius = 12;
+              const circumference = 2 * Math.PI * radius;
+              const pct = confidenceStats.hasData ? confidenceStats.score : 0;
+              const dashOffset = circumference - (pct / 100) * circumference;
+              const strokeColor = !confidenceStats.hasData
+                ? '#CBD5E1'
+                : pct >= 75
+                ? '#059669'
+                : pct >= 50
+                ? '#D97706'
+                : '#DC2626';
+              const textColor = !confidenceStats.hasData
+                ? 'text-slate-500'
+                : pct >= 75
+                ? 'text-emerald-700'
+                : pct >= 50
+                ? 'text-amber-700'
+                : 'text-red-700';
+
+              const tooltipText = confidenceStats.hasData
+                ? `Confidence Score: ${pct}% (последний ответ: ${confidenceStats.latestScore}%) · Паузы: ${confidenceStats.totalPauses}, филлеры: ${confidenceStats.totalFillers}${confidenceStats.latestNote ? ` — ${confidenceStats.latestNote}` : ''}`
+                : 'Confidence Score появится после первого ответа — ИИ оценит уверенность речи по паузам и словам-паразитам';
+
+              return (
+                <div
+                  role="status"
+                  aria-label={tooltipText}
+                  title={tooltipText}
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-xs whitespace-nowrap shrink-0 liquid-glass-interactive"
+                >
+                  <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
+                    <svg
+                      className="w-8 h-8 -rotate-90"
+                      viewBox="0 0 32 32"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="16"
+                        cy="16"
+                        r={radius}
+                        fill="none"
+                        stroke="#E2E8F0"
+                        strokeWidth="3"
+                      />
+                      <circle
+                        cx="16"
+                        cy="16"
+                        r={radius}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={dashOffset}
+                        className="transition-[stroke-dashoffset,stroke] duration-500 ease-out"
+                      />
+                    </svg>
+                    <span
+                      className={`absolute inset-0 flex items-center justify-center text-[9px] font-bold font-mono tabular-nums ${
+                        confidenceStats.hasData ? 'text-slate-900' : 'text-slate-400'
+                      }`}
+                    >
+                      {confidenceStats.hasData ? pct : '—'}
+                    </span>
+                  </div>
+                  <div className="leading-tight pr-0.5">
+                    <p className="text-[10px] font-semibold text-slate-500">Confidence</p>
+                    <p className={`text-[11px] font-bold tabular-nums ${textColor}`}>
+                      {confidenceStats.hasData
+                        ? `${confidenceStats.tierLabel} · ${pct}%`
+                        : 'Ожидание'}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
+
             {turns.length > 0 && (
               <button
                 type="button"
                 onClick={() => finalizeSession(turns)}
                 disabled={evaluatingSession || processingTurn}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Завершить и оценить
               </button>
@@ -656,7 +1082,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       )}
 
       {/* Main Studio Body */}
-      <div className="flex-1 max-w-[960px] w-full mx-auto px-6 py-8 space-y-6">
+      <div className="flex-1 max-w-[1040px] w-full mx-auto px-6 py-8 space-y-6">
         {/* Coach / Examiner Card */}
         <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 text-center space-y-5 shadow-xs">
           <div className="flex flex-col items-center gap-3">
@@ -732,13 +1158,86 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Audio Play Question Button */}
-          <div className="flex justify-center">
+          {/* AI Voice Toggle & Question Playback Controls */}
+          <div className="flex flex-col items-center gap-3 pt-1">
+            <div className="w-full max-w-2xl bg-slate-50 border border-slate-200/80 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 liquid-glass-interactive">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF4B3A]" />
+                <span>AI Voice:</span>
+              </div>
+
+              {/* Female / Male Neural Voice Profile Toggle */}
+              <div
+                role="group"
+                aria-label="Переключатель мужского или женского голоса ИИ"
+                className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleVoiceGenderToggle('female')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    !isMaleVoiceProfile(selectedVoice)
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Женский
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleVoiceGenderToggle('male')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    isMaleVoiceProfile(selectedVoice)
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Мужской
+                </button>
+              </div>
+
+              {/* Specific Neural Voice Selector for Active Gender */}
+              <select
+                aria-label="Нейронный профиль голоса"
+                value={selectedVoice}
+                onChange={(e) => handleVoiceProfileChange(e.target.value as CoachVoiceName)}
+                className="px-2.5 py-1 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 cursor-pointer"
+              >
+                {NEURAL_VOICE_PROFILES.filter((v) =>
+                  isMaleVoiceProfile(selectedVoice) ? v.gender === 'male' : v.gender === 'female'
+                ).map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+
+              {/* Speech Rate Adjustment */}
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                <span>Темп</span>
+                <input
+                  type="range"
+                  aria-label="Скорость речи ИИ"
+                  min={0.8}
+                  max={1.25}
+                  step={0.05}
+                  value={speechRate}
+                  onChange={(e) => handleSpeechRateChange(Number(e.target.value))}
+                  className="w-24 accent-[#FF4B3A] cursor-pointer"
+                />
+                <span className="font-mono text-[11px] font-bold text-slate-900 tabular-nums w-11 text-right">
+                  {speechRate.toFixed(2)}x
+                </span>
+              </label>
+            </div>
+
             <button
               type="button"
               onClick={() => handlePlayExaminerVoice(currentStep.questionText)}
               disabled={isTtsLoading || isRecording}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               {isTtsLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -768,145 +1267,308 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Microphone / Recording Control Card */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
-          {evaluatingSession ? (
-            <div className="py-8 flex flex-col items-center gap-3 text-slate-700">
-              <Loader2 className="w-7 h-7 animate-spin text-[#FF4B3A]" />
-              <p className="text-sm font-semibold">
-                Формируем итоговый диагностический отчёт по 4 критериям IELTS Speaking…
-              </p>
-            </div>
-          ) : processingTurn ? (
-            <div className="py-6 flex flex-col items-center gap-3 text-slate-700">
-              <Loader2 className="w-6 h-6 animate-spin text-blue-700" />
-              <p className="text-sm font-medium">
-                Расшифровываем аудиозапись, анализируем произношение, паузы и лексику…
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-4">
-              {!useTextFallback ? (
-                <>
-                  {isRecording ? (
-                    <div className="w-full max-w-md space-y-3 text-center">
-                      <div className="flex items-center justify-center gap-2 text-sm font-mono font-bold text-[#FF4B3A]">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#FF4B3A] animate-pulse" />
-                        Запись: {formatTimer(recordSeconds)}
-                        {currentStep.part === 2 && ' / 02:00'}
+        {/* Microphone Push-to-Talk Control + Persistent Quick Notes Split */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          {/* Microphone / Recording Control Card */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-center space-y-5 liquid-glass-interactive">
+            {evaluatingSession ? (
+              <div className="py-8 flex flex-col items-center gap-3 text-slate-700">
+                <Loader2 className="w-7 h-7 animate-spin text-[#FF4B3A]" />
+                <p className="text-sm font-semibold text-center">
+                  Формируем итоговый диагностический отчёт по 4 критериям IELTS Speaking…
+                </p>
+              </div>
+            ) : processingTurn ? (
+              <div className="py-6 flex flex-col items-center gap-3 text-slate-700">
+                <Loader2 className="w-6 h-6 animate-spin text-blue-700" />
+                <p className="text-sm font-medium text-center">
+                  Расшифровываем аудиозапись, анализируем произношение, паузы и лексику…
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-4">
+                {!useTextFallback ? (
+                  <>
+                    {isRecording ? (
+                      <div className="w-full max-w-md space-y-3 text-center">
+                        <div className="flex items-center justify-center gap-2 text-sm font-mono font-bold text-[#FF4B3A] tabular-nums">
+                          <Mic className="w-4 h-4 text-[#FF4B3A]" />
+                          Запись: {formatTimer(recordSeconds)}
+                          {currentStep.part === 2 && ' / 02:00'}
+                        </div>
+                        <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#FF4B3A] transition-all duration-75"
+                            style={{ width: `${Math.max(10, waveformLevel)}%` }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          aria-keyshortcuts="Space"
+                          onClick={() => void stopRecording()}
+                          className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-bold text-white rounded-2xl cursor-pointer transition-all ${
+                            isSpaceHoldActive
+                              ? 'bg-[#FF4B3A] ring-4 ring-red-200 scale-[0.99]'
+                              : 'bg-slate-900 hover:bg-slate-800'
+                          }`}
+                        >
+                          <Square className="w-4 h-4 fill-current" />
+                          Остановить и отправить ответ
+                          <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white/15 text-white/90 rounded border border-white/25">
+                            Space
+                          </kbd>
+                        </button>
+                        <p className="text-[11px] text-slate-500">
+                          {isSpaceHoldActive
+                            ? 'Push-to-Talk активен — отпустите клавишу Space после фразы для отправки'
+                            : 'Нажмите Space, чтобы завершить запись и отправить ответ'}
+                        </p>
                       </div>
-                      <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-[#FF4B3A] transition-all duration-75"
-                          style={{ width: `${Math.max(10, waveformLevel)}%` }}
-                        />
+                    ) : (
+                      <div className="flex flex-col items-center gap-2">
+                        <button
+                          type="button"
+                          aria-keyshortcuts="Space"
+                          onClick={() => void startRecording()}
+                          className="inline-flex items-center gap-2.5 px-7 py-3.5 text-sm font-bold text-white bg-[#FF4B3A] rounded-2xl hover:bg-[#e84232] shadow-sm cursor-pointer"
+                        >
+                          <Mic className="w-4 h-4" />
+                          {prepSecondsLeft > 0
+                            ? 'Начать монолог досрочно'
+                            : 'Записать голосовой ответ'}
+                          <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white/20 text-white rounded border border-white/30">
+                            Space
+                          </kbd>
+                        </button>
+                        <p className="text-[11px] text-slate-500 text-center">
+                          {isSpeaking || isTtsLoading
+                            ? 'Дослушайте вопрос — затем нажмите или удерживайте Space для ответа'
+                            : 'Тренер ждёт ответ: нажмите или удерживайте Space (Push-to-Talk)'}
+                        </p>
                       </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="w-full space-y-3">
+                    <textarea
+                      rows={3}
+                      value={typedAnswer}
+                      onChange={(e) => setTypedAnswer(e.target.value)}
+                      placeholder="Текстовый режим доступности (Practice / Coaching): введите ваш ответ на английском…"
+                      className="w-full p-3.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
+                    />
+                    <div className="flex justify-end">
                       <button
                         type="button"
-                        onClick={stopRecording}
-                        className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold text-white bg-slate-900 rounded-2xl hover:bg-slate-800 cursor-pointer"
+                        onClick={() => void submitTurnAudio(null, typedAnswer.trim())}
+                        disabled={!typedAnswer.trim()}
+                        className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-40 cursor-pointer"
                       >
-                        <Square className="w-4 h-4 fill-current" />
-                        Остановить и отправить ответ
+                        <Send className="w-3.5 h-3.5" />
+                        Отправить ответ
                       </button>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={startRecording}
-                      className="inline-flex items-center gap-2.5 px-7 py-3.5 text-sm font-bold text-white bg-[#FF4B3A] rounded-2xl hover:bg-[#e84232] shadow-sm cursor-pointer"
-                    >
-                      <Mic className="w-4 h-4" />
-                      {prepSecondsLeft > 0
-                        ? 'Начать монолог досрочно'
-                        : 'Записать голосовой ответ'}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <div className="w-full space-y-3">
-                  <textarea
-                    rows={3}
-                    value={typedAnswer}
-                    onChange={(e) => setTypedAnswer(e.target.value)}
-                    placeholder="Текстовый режим доступности (Practice / Coaching): введите ваш ответ на английском…"
-                    className="w-full p-3.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        submitTurnAudio(null, 'text/plain', 20, typedAnswer.trim())
-                      }
-                      disabled={!typedAnswer.trim()}
-                      className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-40 cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      Отправить ответ
-                    </button>
                   </div>
-                </div>
-              )}
+                )}
 
-              {config.mode !== 'exam' && (
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                  {!isRecording && (
-                    <button
-                      type="button"
-                      onClick={() => setUseTextFallback((v) => !v)}
-                      className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
-                    >
-                      <Keyboard className="w-3.5 h-3.5" />
-                      {useTextFallback
-                        ? 'Вернуться к записи голосом'
-                        : 'Нет микрофона? Ввести ответ текстом (Accessibility)'}
-                    </button>
-                  )}
+                {config.mode !== 'exam' && (
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    {!isRecording && (
+                      <button
+                        type="button"
+                        onClick={() => setUseTextFallback((v) => !v)}
+                        className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        <Keyboard className="w-3.5 h-3.5" />
+                        {useTextFallback
+                          ? 'Вернуться к записи голосом'
+                          : 'Нет микрофона? Ввести ответ текстом (Accessibility)'}
+                      </button>
+                    )}
 
-                  {!useTextFallback && (
-                    <button
-                      type="button"
-                      onClick={() => setAutoHandsFree((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                        autoHandsFree
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-slate-50 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      <Mic className="w-3.5 h-3.5" />
-                      {autoHandsFree
-                        ? 'Авто-ответ (Hands-free) включён'
-                        : 'Авто-ответ выключен'}
-                    </button>
-                  )}
-                </div>
-              )}
+                    {!useTextFallback && (
+                      <button
+                        type="button"
+                        onClick={() => setAutoHandsFree((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                          autoHandsFree
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        <Mic className="w-3.5 h-3.5" />
+                        {autoHandsFree
+                          ? 'Авто-ответ (Hands-free) включён'
+                          : 'Авто-ответ выключен'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Persistent Quick Notes Card */}
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-3 liquid-glass-interactive">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="speaking-quick-notes"
+                className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800"
+              >
+                <PenLine className="w-3.5 h-3.5 text-[#FF4B3A] shrink-0" />
+                <span>Quick Notes · Идеи и ключевые слова</span>
+              </label>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                  {quickNotes.trim() ? quickNotes.trim().split(/\s+/).length : 0} сл.
+                </span>
+                {quickNotes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickNotes('')}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    title="Очистить заметки"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Очистить
+                  </button>
+                )}
+              </div>
             </div>
-          )}
+
+            <textarea
+              id="speaking-quick-notes"
+              rows={4}
+              value={quickNotes}
+              onChange={(e) => setQuickNotes(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder="Набросайте ключевые слова, примеры или связки перед тем, как нажать Push-to-Talk…"
+              className="flex-1 w-full min-h-[108px] p-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl resize-y focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4B3A] focus:border-slate-300 leading-relaxed"
+            />
+
+            <p className="text-[11px] text-slate-500 leading-snug">
+              Всегда перед глазами во время разговора · Нажмите <kbd className="px-1 py-0.5 font-mono text-[10px] bg-slate-100 border border-slate-200 rounded">Esc</kbd>, чтобы вернуть фокус на <kbd className="px-1 py-0.5 font-mono text-[10px] bg-slate-100 border border-slate-200 rounded">Space</kbd> Push-to-Talk
+            </p>
+          </div>
         </div>
 
-        {/* Recorded Turns History */}
-        {turns.length > 0 && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <p className="text-xs font-semibold text-slate-500">
-              Записано ответов в этой сессии: {turns.length}
-            </p>
-            <div className="space-y-2">
-              {turns.map((t, i) => (
-                <div
-                  key={t.id}
-                  className="flex items-start gap-2.5 text-xs p-3 rounded-xl bg-slate-50 border border-slate-100"
-                >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <p className="font-semibold text-slate-800">
-                      Part {t.part} · Ответ {i + 1} ({t.durationSec} сек)
+        {/* History Log: Band Score Sparkline (Last 10 Sessions) + Recorded Turns */}
+        {(recentBandTrend.length > 0 || turns.length > 0) && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 liquid-glass-interactive">
+            {recentBandTrend.length > 0 && trendStats && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1 min-w-[200px]">
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-[#FF4B3A] shrink-0" />
+                    <p className="text-xs font-bold text-slate-800">
+                      Тренд Band Score (последние {recentBandTrend.length} сессий)
                     </p>
-                    <p className="text-slate-600 mt-0.5 line-clamp-2">{t.transcript}</p>
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-2.5">
+                    <span className="text-xl font-bold text-slate-900 tabular-nums">
+                      Band {trendStats.latest.toFixed(1)}
+                    </span>
+                    {recentBandTrend.length >= 2 && (
+                      <span
+                        className={`text-xs font-semibold tabular-nums px-2 py-0.5 rounded-md ${
+                          trendStats.delta > 0
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : trendStats.delta < 0
+                            ? 'bg-red-50 text-red-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {trendStats.delta > 0 ? `+${trendStats.delta.toFixed(1)}` : trendStats.delta.toFixed(1)}
+                      </span>
+                    )}
+                    <span className="text-[11px] text-slate-500 tabular-nums">
+                      Среднее: {trendStats.avg.toFixed(1)} · Цель: {userProfile.targetBand.toFixed(1)}
+                    </span>
                   </div>
                 </div>
-              ))}
-            </div>
+
+                <div className="w-full sm:w-[300px] h-[72px] shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={recentBandTrend}
+                      margin={{ top: 6, right: 8, bottom: 4, left: 8 }}
+                    >
+                      <defs>
+                        <linearGradient id="speakingBandSparkGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#FF4B3A" stopOpacity={0.28} />
+                          <stop offset="100%" stopColor="#FF4B3A" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <YAxis domain={[trendStats.domainMin, trendStats.domainMax]} hide />
+                      {userProfile.targetBand > 0 && (
+                        <ReferenceLine
+                          y={userProfile.targetBand}
+                          stroke="#94A3B8"
+                          strokeDasharray="3 3"
+                          strokeWidth={1}
+                        />
+                      )}
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload || payload.length === 0) return null;
+                          const item = payload[0].payload as {
+                            dateLabel: string;
+                            title: string;
+                            band: number;
+                          };
+                          return (
+                            <div className="rounded-xl bg-slate-900/95 text-white px-2.5 py-1.5 text-[11px] shadow-lg border border-white/10">
+                              <p className="font-bold tabular-nums">Band {item.band.toFixed(1)}</p>
+                              <p className="text-slate-300 truncate max-w-[180px]">{item.title}</p>
+                              <p className="text-slate-400 text-[10px]">{item.dateLabel}</p>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="band"
+                        stroke="#FF4B3A"
+                        strokeWidth={2.25}
+                        fill="url(#speakingBandSparkGrad)"
+                        dot={{ r: 3, fill: '#FF4B3A', stroke: '#ffffff', strokeWidth: 1.5 }}
+                        activeDot={{ r: 5, fill: '#FF4B3A', stroke: '#ffffff', strokeWidth: 2 }}
+                        isAnimationActive={!userProfile.reducedMotion}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            {turns.length > 0 && (
+              <div className={recentBandTrend.length > 0 ? 'pt-3 border-t border-slate-100 space-y-3' : 'space-y-3'}>
+                <p className="text-xs font-semibold text-slate-500">
+                  Записано ответов в этой сессии: {turns.length}
+                </p>
+                <div className="space-y-2">
+                  {turns.map((t, i) => (
+                    <div
+                      key={t.id}
+                      className="flex items-start gap-2.5 text-xs p-3 rounded-xl bg-slate-50 border border-slate-100"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-800">
+                          Part {t.part} · Ответ {i + 1} ({t.durationSec} сек)
+                        </p>
+                        <p className="text-slate-600 mt-0.5 line-clamp-2">{t.transcript}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

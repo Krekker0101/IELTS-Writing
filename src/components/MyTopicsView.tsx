@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { IeltsFormat, TaskNumber, TaskTypeLabel, WritingTask } from '../types/ielts';
 import { useAIStatus } from '../contexts/AIStatusContext';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface MyTopicsViewProps {
   tasks: WritingTask[];
@@ -123,7 +124,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
     setIsClassifying(true);
     beginProcessing('Определение формата задания');
     try {
-      const res = await fetch('/api/ai/classify-topic', {
+      const res = await authorizedFetch('/api/ai/classify-topic', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -183,7 +184,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
         .map((t) => t.trim())
         .filter(Boolean);
 
-      const res = await fetch('/api/tasks', {
+      const res = await authorizedFetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -222,7 +223,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
   };
 
   const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
+    const res = await authorizedFetch(`/api/tasks/${id}`, { method: 'DELETE' });
     if (res.ok) onTopicDeleted(id);
   };
 

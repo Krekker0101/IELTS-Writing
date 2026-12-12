@@ -732,6 +732,41 @@
   transform-origin: bottom center;
 }
 
+@keyframes streakFireFlicker {
+  0%, 100% {
+    transform: translateY(0px) scale(1) rotate(-2deg);
+    opacity: 0.94;
+  }
+  35% {
+    transform: translateY(-1.5px) scale(1.09, 1.14) rotate(2deg);
+    opacity: 1;
+  }
+  70% {
+    transform: translateY(-0.5px) scale(0.96, 1.06) rotate(-1deg);
+    opacity: 0.96;
+  }
+}
+
+@keyframes streakFireGlow {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.68;
+  }
+}
+
+.streak-fire-flicker {
+  animation: streakFireFlicker 1.15s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.streak-fire-glow {
+  animation: streakFireGlow 1.15s ease-in-out infinite;
+}
+
 .coach-angry-shake {
   animation: coachAngryShake 0.48s ease-in-out infinite;
 }

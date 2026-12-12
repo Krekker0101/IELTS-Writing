@@ -46,6 +46,7 @@ import type {
   VocabularyFlashcard,
 } from '../types/ielts';
 import { useAIStatus } from '../contexts/AIStatusContext';
+import { authorizedFetch } from '../utils/apiFetch';
 import { VocabularyFlashcards } from './VocabularyFlashcards';
 import { MasteryQuizPanel } from './MasteryQuizPanel';
 import { MilestoneTimeline } from './MilestoneTimeline';
@@ -100,6 +101,16 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   onOpenGoalSettings,
   onUserDataCleared,
 }) => {
+  const getEvalModelLabel = (ev?: {
+    engineUsed?: string;
+    model_used?: string;
+    modelVersion?: string;
+  }): string => {
+    const direct = ev?.model_used?.trim() || ev?.modelVersion?.trim();
+    if (direct) return direct;
+    return ev?.engineUsed === 'internal' ? 'internal-rule-engine' : 'legacy-untagged';
+  };
+
   const { beginProcessing, endProcessing } = useAIStatus();
   const [selectedRuleKey, setSelectedRuleKey] = useState<string | null>(
     errorJournal[0]?.key ?? null
@@ -162,6 +173,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   );
   const [chartScope, setChartScope] = useState<'criteria' | 'all'>('criteria');
   const [revisionBasis, setRevisionBasis] = useState<'latest' | 'initial'>('latest');
+  const [selectedWritingModelFilter, setSelectedWritingModelFilter] = useState<string>('all');
+  const [selectedCriteriaModelFilter, setSelectedCriteriaModelFilter] = useState<string>('all');
   const [visibleSeries, setVisibleSeries] = useState<Record<string, boolean>>({
     overallBand: true,
     taskAchievement: true,
@@ -177,6 +190,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     dateLabel: string;
     fullDate: string;
     title: string;
+    modelUsed: string;
+    promptVersion?: string;
     overallBand: number;
     taskAchievement?: number;
     coherence?: number;
@@ -187,9 +202,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   }
 
   // Chronological Band + 4 IELTS criteria points (last 30 days or all time)
-  const { bandPoints, totalInModule } = useMemo<{
+  const { bandPoints, totalInModule, criteriaAvailableModels, hasMixedCriteriaModels } = useMemo<{
     bandPoints: CriteriaTrendPoint[];
     totalInModule: number;
+    criteriaAvailableModels: Array<{ model: string; count: number }>;
+    hasMixedCriteriaModels: boolean;
   }>(() => {
     const cutoffMs = Date.now() - 30 * 86_400_000;
 
@@ -210,7 +227,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         return found ? Number(found.band.toFixed(1)) : undefined;
       };
 
-      const pts: CriteriaTrendPoint[] = filtered.map((s, idx) => ({
+      const allPts: CriteriaTrendPoint[] = filtered.map((s, idx) => ({
         indexLabel: `#${idx + 1}`,
         dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
           day: '2-digit',
@@ -223,6 +240,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           minute: '2-digit',
         }),
         title: s.title || `Speaking #${idx + 1}`,
+        modelUsed: getEvalModelLabel(s.evaluation),
+        promptVersion: s.evaluation.prompt_version,
         overallBand: Number(s.evaluation.speakingBand.toFixed(1)),
         fluency: findCrit(s.evaluation.criteria, (n) => n.toLowerCase().includes('fluency')),
         lexical: findCrit(s.evaluation.criteria, (n) => n.toLowerCase().includes('lexical')),
@@ -232,7 +251,32 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         ),
       }));
 
-      return { bandPoints: pts, totalInModule: sorted.length };
+      const modelCounts = new Map<string, number>();
+      for (const p of allPts) {
+        modelCounts.set(p.modelUsed, (modelCounts.get(p.modelUsed) ?? 0) + 1);
+      }
+      const availableModels = Array.from(modelCounts.entries()).map(([model, count]) => ({
+        model,
+        count,
+      }));
+      const activeFilter =
+        selectedCriteriaModelFilter !== 'all' &&
+        availableModels.some((m) => m.model === selectedCriteriaModelFilter)
+          ? selectedCriteriaModelFilter
+          : 'all';
+      const pts =
+        activeFilter === 'all'
+          ? allPts
+          : allPts
+              .filter((p) => p.modelUsed === activeFilter)
+              .map((p, idx) => ({ ...p, indexLabel: `#${idx + 1}` }));
+
+      return {
+        bandPoints: pts,
+        totalInModule: sorted.length,
+        criteriaAvailableModels: availableModels,
+        hasMixedCriteriaModels: availableModels.length > 1 && activeFilter === 'all',
+      };
     }
 
     const sorted = [...submissions].sort(
@@ -243,7 +287,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         ? sorted.filter((s) => new Date(s.createdAt).getTime() >= cutoffMs)
         : sorted;
 
-    const pts: CriteriaTrendPoint[] = filtered.map((s, idx) => {
+    const allPts: CriteriaTrendPoint[] = filtered.map((s, idx) => {
       const pickRev = (part: Submission['task1']) => {
         if (!part || part.revisions.length === 0) return undefined;
         return revisionBasis === 'initial'
@@ -278,6 +322,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         return Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2));
       };
 
+      const models = Array.from(
+        new Set(activeRevs.map((rev) => getEvalModelLabel(rev.evaluation)))
+      );
+      const modelUsed = models.length > 0 ? models.join(' + ') : 'legacy-untagged';
+      const promptVersion = r2?.evaluation.prompt_version ?? r1?.evaluation.prompt_version;
+
       return {
         indexLabel: `#${idx + 1}`,
         dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
@@ -291,6 +341,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           minute: '2-digit',
         }),
         title: s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle ?? `Работа #${idx + 1}`,
+        modelUsed,
+        promptVersion,
         overallBand,
         taskAchievement: avgCriterion((n) => {
           const l = n.toLowerCase();
@@ -302,8 +354,40 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       };
     });
 
-    return { bandPoints: pts, totalInModule: sorted.length };
-  }, [submissions, speakingSessions, chartModule, timeRange, revisionBasis]);
+    const modelCounts = new Map<string, number>();
+    for (const p of allPts) {
+      modelCounts.set(p.modelUsed, (modelCounts.get(p.modelUsed) ?? 0) + 1);
+    }
+    const availableModels = Array.from(modelCounts.entries()).map(([model, count]) => ({
+      model,
+      count,
+    }));
+    const activeFilter =
+      selectedCriteriaModelFilter !== 'all' &&
+      availableModels.some((m) => m.model === selectedCriteriaModelFilter)
+        ? selectedCriteriaModelFilter
+        : 'all';
+    const pts =
+      activeFilter === 'all'
+        ? allPts
+        : allPts
+            .filter((p) => p.modelUsed === activeFilter)
+            .map((p, idx) => ({ ...p, indexLabel: `#${idx + 1}` }));
+
+    return {
+      bandPoints: pts,
+      totalInModule: sorted.length,
+      criteriaAvailableModels: availableModels,
+      hasMixedCriteriaModels: availableModels.length > 1 && activeFilter === 'all',
+    };
+  }, [
+    submissions,
+    speakingSessions,
+    chartModule,
+    timeRange,
+    revisionBasis,
+    selectedCriteriaModelFilter,
+  ]);
 
   const bandTrendlineStats = useMemo(() => {
     const targetBand =
@@ -311,19 +395,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         ? Number(userProfile.targetBand.toFixed(1))
         : 7.5;
 
-    const chronological = [...submissions].sort(
-      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-    );
-
-    const windowed =
-      bandTrendWindow === '10'
-        ? chronological.slice(-10)
-        : bandTrendWindow === '20'
-        ? chronological.slice(-20)
-        : chronological;
-
-    const rawPoints = windowed
-      .map((s, idx) => {
+    const chronologicalAll = [...submissions]
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+      .map((s) => {
         const r1 = s.task1?.revisions[s.task1.revisions.length - 1];
         const r2 = s.task2?.revisions[s.task2.revisions.length - 1];
         let estimatedBand = s.overallWritingBand;
@@ -339,44 +413,99 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         }
         if (typeof estimatedBand !== 'number' || estimatedBand <= 0) return null;
 
-        const words = (r1?.wordCount ?? 0) + (r2?.wordCount ?? 0);
-        const taskScopeLabel =
-          s.task1 && s.task2 ? 'Mock Test' : s.task2 ? 'Task 2' : 'Task 1';
+        const revs = [r1, r2].filter((r): r is NonNullable<typeof r> => Boolean(r));
+        const models = Array.from(new Set(revs.map((rev) => getEvalModelLabel(rev.evaluation))));
+        const modelUsed = models.length > 0 ? models.join(' + ') : 'legacy-untagged';
+        const promptVersion = r2?.evaluation.prompt_version ?? r1?.evaluation.prompt_version;
+        const primaryEval = r2?.evaluation ?? r1?.evaluation;
+        const bandLow = primaryEval?.bandLow;
+        const bandHigh = primaryEval?.bandHigh;
 
         return {
-          id: s.id,
-          idx,
-          indexLabel: `#${idx + 1}`,
-          dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
-            day: '2-digit',
-            month: '2-digit',
-          }),
-          fullDate: new Date(s.createdAt).toLocaleString('ru-RU', {
-            day: '2-digit',
-            month: 'short',
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-          title:
-            s.mockTestTitle ??
-            s.task2?.taskTitle ??
-            s.task1?.taskTitle ??
-            `Эссе #${idx + 1}`,
-          formatLabel: s.format === 'academic' ? 'Academic' : 'General Training',
-          taskScopeLabel,
-          words,
-          estimatedBand: Number(estimatedBand.toFixed(1)),
-          targetBand,
-          deltaToTarget: Number((estimatedBand - targetBand).toFixed(1)),
+          s,
+          r1,
+          r2,
+          estimatedBand,
+          modelUsed,
+          promptVersion,
+          bandLow,
+          bandHigh,
         };
       })
-      .filter((pt): pt is NonNullable<typeof pt> => Boolean(pt));
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-    // Least-squares linear regression for Trendline
+    const modelCounts = new Map<string, number>();
+    for (const item of chronologicalAll) {
+      modelCounts.set(item.modelUsed, (modelCounts.get(item.modelUsed) ?? 0) + 1);
+    }
+    const availableModels = Array.from(modelCounts.entries()).map(([model, count]) => ({
+      model,
+      count,
+    }));
+
+    const activeModelFilter =
+      selectedWritingModelFilter !== 'all' &&
+      availableModels.some((m) => m.model === selectedWritingModelFilter)
+        ? selectedWritingModelFilter
+        : 'all';
+
+    const modelFiltered =
+      activeModelFilter === 'all'
+        ? chronologicalAll
+        : chronologicalAll.filter((item) => item.modelUsed === activeModelFilter);
+
+    const hasMixedModels = availableModels.length > 1 && activeModelFilter === 'all';
+
+    const windowed =
+      bandTrendWindow === '10'
+        ? modelFiltered.slice(-10)
+        : bandTrendWindow === '20'
+        ? modelFiltered.slice(-20)
+        : modelFiltered;
+
+    const rawPoints = windowed.map((item, idx) => {
+      const { s, r1, r2, estimatedBand, modelUsed, promptVersion, bandLow, bandHigh } = item;
+      const words = (r1?.wordCount ?? 0) + (r2?.wordCount ?? 0);
+      const taskScopeLabel =
+        s.task1 && s.task2 ? 'Mock Test' : s.task2 ? 'Task 2' : 'Task 1';
+
+      return {
+        id: s.id,
+        idx,
+        indexLabel: `#${idx + 1}`,
+        dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
+          day: '2-digit',
+          month: '2-digit',
+        }),
+        fullDate: new Date(s.createdAt).toLocaleString('ru-RU', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        title:
+          s.mockTestTitle ??
+          s.task2?.taskTitle ??
+          s.task1?.taskTitle ??
+          `Эссе #${idx + 1}`,
+        formatLabel: s.format === 'academic' ? 'Academic' : 'General Training',
+        taskScopeLabel,
+        modelUsed,
+        promptVersion,
+        bandLow,
+        bandHigh,
+        words,
+        estimatedBand: Number(estimatedBand.toFixed(1)),
+        targetBand,
+        deltaToTarget: Number((estimatedBand - targetBand).toFixed(1)),
+      };
+    });
+
+    // Least-squares linear regression for Trendline (disabled when scores mix incompatible AI models)
     const n = rawPoints.length;
     let slope = 0;
     let intercept = rawPoints[0]?.estimatedBand ?? 0;
-    if (n >= 2) {
+    if (!hasMixedModels && n >= 2) {
       const meanX = (n - 1) / 2;
       const meanY = rawPoints.reduce((sum, p) => sum + p.estimatedBand, 0) / n;
       let num = 0;
@@ -392,13 +521,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
     const points = rawPoints.map((pt, i) => ({
       ...pt,
-      trendBand: Number(Math.max(0, Math.min(9, intercept + slope * i)).toFixed(2)),
+      trendBand: hasMixedModels
+        ? null
+        : Number(Math.max(0, Math.min(9, intercept + slope * i)).toFixed(2)),
     }));
 
     const latestBand = n > 0 ? points[n - 1].estimatedBand : null;
     const firstBand = n > 0 ? points[0].estimatedBand : null;
     const netDelta =
-      latestBand !== null && firstBand !== null && n >= 2
+      !hasMixedModels && latestBand !== null && firstBand !== null && n >= 2
         ? Number((latestBand - firstBand).toFixed(1))
         : null;
     const gapToTarget =
@@ -406,7 +537,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     const bestBand =
       n > 0 ? Math.max(...points.map((p) => p.estimatedBand)) : null;
     const avgBand =
-      n > 0
+      !hasMixedModels && n > 0
         ? Number(
             (points.reduce((sum, p) => sum + p.estimatedBand, 0) / n).toFixed(1)
           )
@@ -414,16 +545,19 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
     return {
       points,
-      totalSubmissions: chronological.length,
+      totalSubmissions: modelFiltered.length,
+      availableModels,
+      activeModelFilter,
+      hasMixedModels,
       targetBand,
       latestBand,
       netDelta,
       gapToTarget,
       bestBand,
       avgBand,
-      slopePerEssay: Number(slope.toFixed(2)),
+      slopePerEssay: hasMixedModels ? null : Number(slope.toFixed(2)),
     };
-  }, [submissions, userProfile?.targetBand, bandTrendWindow]);
+  }, [submissions, userProfile?.targetBand, bandTrendWindow, selectedWritingModelFilter]);
 
   const seriesMeta = useMemo(() => {
     if (chartModule === 'speaking') {
@@ -1349,7 +1483,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     setIsGeneratingEx(true);
     beginProcessing('Генерация персональных упражнений');
     try {
-      const res = await fetch('/api/exercises/generate', {
+      const res = await authorizedFetch('/api/exercises/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ engine: exerciseEngine }),
@@ -1374,7 +1508,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         : 'Авто-создание карточек из журнала ошибок'
     );
     try {
-      const res = await fetch('/api/flashcards/generate', {
+      const res = await authorizedFetch('/api/flashcards/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1421,7 +1555,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     setIsGeneratingMasteryQuiz(true);
     beginProcessing('Генерация 5-вопросного Mastery Quiz по журналу ошибок');
     try {
-      const res = await fetch('/api/mastery-quiz/generate', {
+      const res = await authorizedFetch('/api/mastery-quiz/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ engine: engineToUse }),
@@ -1449,7 +1583,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     isCorrect: boolean
   ) => {
     try {
-      const res = await fetch('/api/mastery-quiz/answer', {
+      const res = await authorizedFetch('/api/mastery-quiz/answer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1471,7 +1605,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   const handleAnswerExercise = async (exerciseId: string, optionIdx: number) => {
     setSelectedAnswers((prev) => ({ ...prev, [exerciseId]: optionIdx }));
     try {
-      const res = await fetch(`/api/exercises/${exerciseId}/answer`, {
+      const res = await authorizedFetch(`/api/exercises/${exerciseId}/answer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ selectedIndex: optionIdx }),
@@ -1522,10 +1656,31 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   };
 
   const handleWipeUserData = async () => {
-    const res = await fetch('/api/user-data', { method: 'DELETE' });
+    const res = await authorizedFetch('/api/user-data', { method: 'DELETE' });
     if (res.ok) {
       setConfirmWipe(false);
       onUserDataCleared();
+    }
+  };
+
+  const [isExportingJson, setIsExportingJson] = useState(false);
+
+  const handleExportUserData = async () => {
+    setIsExportingJson(true);
+    try {
+      const res = await authorizedFetch('/api/user-data/export');
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ielts-writing-lab-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExportingJson(false);
     }
   };
 
@@ -1542,14 +1697,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <a
-            href="/api/user-data/export"
-            download="ielts-writing-lab-export.json"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+          <button
+            type="button"
+            disabled={isExportingJson}
+            onClick={() => void handleExportUserData()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:opacity-60"
           >
             <Download className="w-3.5 h-3.5" />
-            Экспорт данных (JSON)
-          </a>
+            {isExportingJson ? 'Экспорт…' : 'Экспорт данных (JSON)'}
+          </button>
           {!confirmWipe ? (
             <button
               type="button"
@@ -2764,6 +2920,59 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
         </div>
 
+        {bandTrendlineStats.availableModels.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="inline-flex items-center gap-1 text-slate-500 mr-1">
+                <Cpu className="w-3.5 h-3.5" />
+                Модель оценки:
+              </span>
+              {bandTrendlineStats.availableModels.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedWritingModelFilter('all')}
+                  className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors ${
+                    bandTrendlineStats.activeModelFilter === 'all'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  Все ({bandTrendlineStats.availableModels.reduce((s, m) => s + m.count, 0)})
+                </button>
+              )}
+              {bandTrendlineStats.availableModels.map((m) => (
+                <button
+                  key={m.model}
+                  type="button"
+                  onClick={() => setSelectedWritingModelFilter(m.model)}
+                  className={`px-2.5 py-1 rounded-md border text-xs font-mono cursor-pointer transition-colors ${
+                    bandTrendlineStats.activeModelFilter === m.model ||
+                    bandTrendlineStats.availableModels.length === 1
+                      ? 'bg-slate-900 border-slate-900 text-white'
+                      : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  {m.model} ({m.count})
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {bandTrendlineStats.hasMixedModels && (
+          <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">
+                Обнаружены оценки от разных моделей ИИ ({bandTrendlineStats.availableModels.map((m) => m.model).join(', ')})
+              </p>
+              <p className="text-amber-800 mt-0.5">
+                Баллы разных движков и версий моделей несопоставимы напрямую. Линия тренда и дельта прогресса скрыты — выберите одну модель выше, чтобы видеть чистый тренд.
+              </p>
+            </div>
+          </div>
+        )}
+
         {bandTrendlineStats.points.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
@@ -2830,35 +3039,39 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <span className="w-3 h-0.5 bg-[#1d4ed8]" />
               Расчётный IELTS Band эссе
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-0.5 border-t-2 border-dashed border-[#FF4B3A]" />
-              Линия тренда (Trendline)
-            </span>
+            {!bandTrendlineStats.hasMixedModels && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 border-t-2 border-dashed border-[#FF4B3A]" />
+                Линия тренда (Trendline)
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3 h-0.5 border-t-2 border-dashed border-[#059669]" />
               Целевой балл ({bandTrendlineStats.targetBand.toFixed(1)})
             </span>
           </div>
 
-          {bandTrendlineStats.points.length >= 2 && (
-            <span className="text-[11px] font-mono tabular-nums text-slate-500">
-              Наклон тренда:{' '}
-              <span
-                className={
-                  bandTrendlineStats.slopePerEssay > 0
-                    ? 'text-emerald-700 font-semibold'
-                    : bandTrendlineStats.slopePerEssay < 0
-                    ? 'text-red-700 font-semibold'
-                    : 'text-slate-700 font-semibold'
-                }
-              >
-                {bandTrendlineStats.slopePerEssay > 0
-                  ? `+${bandTrendlineStats.slopePerEssay.toFixed(2)}`
-                  : bandTrendlineStats.slopePerEssay.toFixed(2)}{' '}
-                Band / эссе
+          {!bandTrendlineStats.hasMixedModels &&
+            bandTrendlineStats.points.length >= 2 &&
+            bandTrendlineStats.slopePerEssay !== null && (
+              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                Наклон тренда:{' '}
+                <span
+                  className={
+                    bandTrendlineStats.slopePerEssay > 0
+                      ? 'text-emerald-700 font-semibold'
+                      : bandTrendlineStats.slopePerEssay < 0
+                      ? 'text-red-700 font-semibold'
+                      : 'text-slate-700 font-semibold'
+                  }
+                >
+                  {bandTrendlineStats.slopePerEssay > 0
+                    ? `+${bandTrendlineStats.slopePerEssay.toFixed(2)}`
+                    : bandTrendlineStats.slopePerEssay.toFixed(2)}{' '}
+                  Band / эссе
+                </span>
               </span>
-            </span>
-          )}
+            )}
         </div>
 
         {bandTrendlineStats.points.length === 0 ? (
@@ -2925,19 +3138,28 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         <p className="text-[11px] text-slate-500">
                           {pt.indexLabel} · {pt.fullDate} · {pt.taskScopeLabel}
                         </p>
+                        <p className="text-[10px] font-mono text-slate-500">
+                          Модель: {pt.modelUsed}
+                          {pt.promptVersion ? ` (${pt.promptVersion})` : ''}
+                        </p>
                         <div className="pt-1.5 border-t border-slate-100 space-y-1">
                           <div className="flex items-center justify-between gap-4">
                             <span className="text-slate-600">Оценка эссе</span>
                             <span className="font-mono tabular-nums font-bold text-blue-700">
                               Band {pt.estimatedBand.toFixed(1)}
+                              {typeof pt.bandLow === 'number' && typeof pt.bandHigh === 'number'
+                                ? ` (${pt.bandLow.toFixed(1)}–${pt.bandHigh.toFixed(1)})`
+                                : ''}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="text-slate-600">Линия тренда</span>
-                            <span className="font-mono tabular-nums font-semibold text-[#FF4B3A]">
-                              {pt.trendBand.toFixed(1)}
-                            </span>
-                          </div>
+                          {pt.trendBand !== null && (
+                            <div className="flex items-center justify-between gap-4">
+                              <span className="text-slate-600">Линия тренда</span>
+                              <span className="font-mono tabular-nums font-semibold text-[#FF4B3A]">
+                                {pt.trendBand.toFixed(1)}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-center justify-between gap-4">
                             <span className="text-slate-600">
                               К цели ({pt.targetBand.toFixed(1)})
@@ -2962,12 +3184,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   dataKey="estimatedBand"
                   name="Расчётный IELTS Band"
                   stroke="#1d4ed8"
-                  strokeWidth={2.5}
+                  strokeWidth={bandTrendlineStats.hasMixedModels ? 1.5 : 2.5}
+                  strokeDasharray={bandTrendlineStats.hasMixedModels ? '3 3' : undefined}
                   fill="url(#bandTrendFill)"
+                  fillOpacity={bandTrendlineStats.hasMixedModels ? 0.35 : 1}
                   dot={{ r: 4.5, fill: '#ffffff', stroke: '#1d4ed8', strokeWidth: 2 }}
                   activeDot={{ r: 6.5, fill: '#1d4ed8' }}
                 />
-                {bandTrendlineStats.points.length >= 2 && (
+                {!bandTrendlineStats.hasMixedModels && bandTrendlineStats.points.length >= 2 && (
                   <Line
                     type="linear"
                     dataKey="trendBand"
@@ -3034,7 +3258,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
-                  onClick={() => setChartModule('writing')}
+                  onClick={() => {
+                    setChartModule('writing');
+                    setSelectedCriteriaModelFilter('all');
+                  }}
                   className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
                     chartModule === 'writing'
                       ? 'bg-white text-slate-900 shadow-sm'
@@ -3045,7 +3272,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChartModule('speaking')}
+                  onClick={() => {
+                    setChartModule('speaking');
+                    setSelectedCriteriaModelFilter('all');
+                  }}
                   className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
                     chartModule === 'speaking'
                       ? 'bg-white text-slate-900 shadow-sm'
@@ -3137,6 +3367,56 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               })}
           </div>
 
+          {criteriaAvailableModels.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="inline-flex items-center gap-1 text-slate-500 mr-1">
+                <Cpu className="w-3.5 h-3.5" />
+                Модель:
+              </span>
+              {criteriaAvailableModels.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCriteriaModelFilter('all')}
+                  className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition-colors ${
+                    selectedCriteriaModelFilter === 'all'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  Все ({criteriaAvailableModels.reduce((s, m) => s + m.count, 0)})
+                </button>
+              )}
+              {criteriaAvailableModels.map((m) => (
+                <button
+                  key={m.model}
+                  type="button"
+                  onClick={() => setSelectedCriteriaModelFilter(m.model)}
+                  className={`px-2.5 py-1 rounded-md border text-xs font-mono cursor-pointer transition-colors ${
+                    selectedCriteriaModelFilter === m.model || criteriaAvailableModels.length === 1
+                      ? 'bg-slate-900 border-slate-900 text-white'
+                      : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  {m.model} ({m.count})
+                </button>
+              ))}
+            </div>
+          )}
+
+          {hasMixedCriteriaModels && (
+            <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">
+                  Смешаны баллы разных моделей ({criteriaAvailableModels.map((m) => m.model).join(', ')})
+                </p>
+                <p className="text-amber-800 mt-0.5">
+                  Сравнение динамики по критериям между разными моделями ИИ некорректно. Выберите одну модель выше для точного анализа прогресса.
+                </p>
+              </div>
+            </div>
+          )}
+
           {bandPoints.length === 0 ? (
             <div className="py-12 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
               <p className="text-sm font-medium text-slate-700">
@@ -3202,6 +3482,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                             <p className="text-[11px] text-slate-500">
                               {pt.indexLabel} · {pt.fullDate}
                             </p>
+                            <p className="text-[10px] font-mono text-slate-500">
+                              Модель: {pt.modelUsed}
+                              {pt.promptVersion ? ` (${pt.promptVersion})` : ''}
+                            </p>
                             <div className="pt-1 border-t border-slate-100 space-y-1">
                               {payload.map((entry) => (
                                 <div
@@ -3240,10 +3524,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           dataKey={s.key}
                           name={s.label}
                           stroke={s.color}
-                          strokeWidth={s.strokeWidth}
+                          strokeWidth={hasMixedCriteriaModels ? 1.5 : s.strokeWidth}
+                          strokeDasharray={hasMixedCriteriaModels ? '3 3' : undefined}
                           dot={{ r: 4, fill: '#ffffff', strokeWidth: 2 }}
                           activeDot={{ r: 6 }}
-                          connectNulls
+                          connectNulls={!hasMixedCriteriaModels}
                         />
                       ))}
                   </LineChart>
@@ -3263,7 +3548,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     </p>
                     <p className="text-sm font-bold font-mono tabular-nums text-slate-900">
                       {c.latest !== null ? c.latest.toFixed(1) : '—'}
-                      {c.delta !== null && (
+                      {!hasMixedCriteriaModels && c.delta !== null && (
                         <span
                           className={`ml-1.5 text-xs font-semibold ${
                             c.delta > 0

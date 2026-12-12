@@ -11,6 +11,7 @@ import {
 import type { DailyTip, ErrorJournalEntry } from '../types/ielts';
 import type { AppRoute } from './SidebarNav';
 import { toIsoDateLocal } from '../utils/localStudyPlan';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface DailyTipCardProps {
   dailyTip: DailyTip | null;
@@ -49,7 +50,7 @@ export const DailyTipCard: React.FC<DailyTipCardProps> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/daily-tip/generate', {
+      const res = await authorizedFetch('/api/daily-tip/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ forceRefresh, dateIso: todayIso }),

@@ -1,0 +1,118 @@
+[
+  {
+    "id": "cal-t1-band55",
+    "title": "Academic Task 1 — Missing Overview & Mechanical Data Listing (~Band 5.5)",
+    "task": {
+      "id": "cal-task-1",
+      "format": "academic",
+      "taskNumber": 1,
+      "taskType": "Bar Chart",
+      "title": "Household Energy Consumption by Source (2000–2020)",
+      "promptText": "The chart below shows the percentage of household energy consumption from gas, electricity, and solar power in one European country between 2000 and 2020. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.",
+      "chartSpec": {
+        "kind": "bar",
+        "title": "Household Energy Share (%)",
+        "unit": "%",
+        "categories": ["2000", "2010", "2020"],
+        "series": [
+          { "name": "Gas", "values": [62, 54, 38] },
+          { "name": "Electricity", "values": [35, 40, 46] },
+          { "name": "Solar", "values": [3, 6, 16] }
+        ]
+      }
+    },
+    "text": "The bar chart illustrates how much energy households used from three sources including gas, electricity and solar power in 2000, 2010 and 2020.\n\nIn 2000, gas was 62 percent. Electricity was 35 percent and solar was only 3 percent. After ten years, in 2010, gas dropped to 54 percent while electricity increased to 40 percent. In the same year, solar energy rose slightly to 6 percent.\n\nIn 2020, gas fell again and reached 38 percent. Meanwhile, electricity grew to 46 percent and became the largest source of household energy. Solar power also increased sharply to 16 percent in 2020 compared with 3 percent in 2000.\n\nIn summary, gas decreased from 62 percent to 38 percent, electricity went up from 35 percent to 46 percent, and solar power increased from 3 percent to 16 percent during this period.",
+    "official_scores": {
+      "overall": 5.5,
+      "tr_ta": 5.0,
+      "cc": 5.5,
+      "lr": 5.5,
+      "gra": 5.5
+    },
+    "notes": "Under 150 words (~145w) and repeats raw numbers mechanically in final summary instead of giving a clear trend/comparison overview."
+  },
+  {
+    "id": "cal-t2-band75",
+    "title": "Academic Task 2 — Well-Developed Remote Work Essay (~Band 7.5)",
+    "task": {
+      "id": "cal-task-2-remote",
+      "format": "academic",
+      "taskNumber": 2,
+      "taskType": "Agree or Disagree",
+      "title": "Long-Term Impact of Remote Work on Urban Centres",
+      "promptText": "As remote work becomes increasingly common, some commentators argue that traditional city-centre offices will soon become obsolete. To what extent do you agree or disagree?"
+    },
+    "text": "Although distributed working arrangements have reshaped corporate real estate since the early 2020s, I largely disagree with the claim that city-centre offices are heading toward complete obsolescence. Rather than disappearing, central business districts are evolving from daily attendance hubs into selective spaces for mentorship, client trust, and cross-team innovation.\n\nProponents of an all-remote future rightly point out that digital collaboration tools allow routine analytical tasks to be performed efficiently from home. Employees avoid costly commutes, while firms reduce fixed overheads on underused desk space. However, equating routine productivity with total organizational health overlooks how spontaneous problem-solving and junior staff development occur. When early-career workers operate solely through scheduled video calls, they miss the informal observation and rapid feedback loops that physical proximity provides. Consequently, many technology and finance employers have adopted hybrid schedules that preserve urban headquarters precisely to sustain institutional culture.\n\nFurthermore, dense metropolitan centres offer network advantages that virtual platforms cannot fully replicate. Face-to-face meetings remain critical when negotiating complex contracts or building trust among unfamiliar partners across sectors such as law, consulting, and venture capital. City centres also co-locate universities, regulators, and cultural amenities, attracting skilled graduates who value in-person social and professional ecosystems. Instead of emptying out permanently, surplus commercial floors are increasingly being converted into flexible project studios or mixed residential-workspace blocks.\n\nIn conclusion, while purely repetitive office occupancy has declined permanently, central workplaces retain enduring value for collaboration, mentorship, and high-trust coordination. Therefore, urban offices are transforming in function rather than becoming obsolete.",
+    "official_scores": {
+      "overall": 7.5,
+      "tr_ta": 7.5,
+      "cc": 7.5,
+      "lr": 7.5,
+      "gra": 7.5
+    },
+    "notes": "267 words, clear nuanced stance maintained throughout, strong paragraph progression, precise C1 academic collocations, error-free complex syntax."
+  },
+  {
+    "id": "cal-t2-band60",
+    "title": "Academic Task 2 — Adequate Argumentation with Moderate Errors (~Band 6.0)",
+    "task": {
+      "id": "cal-task-2-transport",
+      "format": "academic",
+      "taskNumber": 2,
+      "taskType": "Discuss Both Views",
+      "title": "Public Transport Investment vs Expanding Roads",
+      "promptText": "Some people think governments should spend money on improving public transport, while others believe building wider roads is a better solution to traffic congestion. Discuss both views and give your own opinion."
+    },
+    "text": "Traffic jam has become a serious problem in many modern cities. Some people believe that the government should invest more money on public transport, whereas others argue that building wider roads is better way to reduce congestion. In my opinion, developing public transportation brings more long-term benefits.\n\nOn the one hand, expanding highways and creating more lanes can help drivers move faster in the short term. When roads are narrow, bottlenecks easily happen during rush hours and waste a lot of fuel. For example, adding an extra lane on a busy ring road allows trucks and private cars to pass smoothly without waiting too long at intersections. However, this solution often encourages more citizens to buy cars, so traffic becomes heavy again after few years.\n\nOn the other hand, investing in reliable buses, subways and trains can reduce the total number of private vehicles on the street. If public transport is clean, affordable and always arrive on time, many commuters will prefer leaving their cars at home. Moreover, trains carry hundreds of passengers at once, which creates less pollution per person and saves urban space that would otherwise be used for parking lots.\n\nIn conclusion, although widening roads may temporarily ease traffic delays, it cannot solve the root cause of growing vehicle numbers. Therefore, I believe governments should prioritize efficient public transport systems because they offer a cleaner and more sustainable answer for busy cities.",
+    "official_scores": {
+      "overall": 6.0,
+      "tr_ta": 6.5,
+      "cc": 6.0,
+      "lr": 6.0,
+      "gra": 5.5
+    },
+    "notes": "254 words, covers both views + clear opinion, adequate cohesion, noticeable article/agreement/preposition errors ('Traffic jam', 'invest ... on', 'is better way', 'after few years', 'always arrive')."
+  },
+  {
+    "id": "cal-t2-band50-filler",
+    "title": "Academic Task 2 — Heavy Template Clichés & Grammar Slips (~Band 5.0)",
+    "task": {
+      "id": "cal-task-2-tech",
+      "format": "academic",
+      "taskNumber": 2,
+      "taskType": "Advantages and Disadvantages",
+      "title": "Artificial Intelligence in Schools",
+      "promptText": "Artificial intelligence tools are increasingly used by secondary school students. Do the advantages of this trend outweigh the disadvantages?"
+    },
+    "text": "In today's modern world, with the rapid development of science and technology, artificial intelligence plays a pivotal role in our daily lives. It is universally acknowledged that every coin has two sides, and this essay will discuss both advantages and disadvantages below.\n\nFirst of all, there are many advantages for this. Students can use AI tools to find information quickly when they doing homework at home. Also, different people have different opinions about this topic because technology help young learners learn new language faster. Needless to say, AI is becoming very popular among teenagers in every country nowadays.\n\nSecondly, there are numerous disadvantages to consider. As we all know, students may become lazy if they always depend from computers instead of thinking by themselves. Furthermore, some information from internet are not always correct, which make students get bad mark in exam.\n\nLast but not least, at the end of the day, AI has both good points and bad points. In my view, if students use it carefully, it will be useful for their study in future.",
+    "official_scores": {
+      "overall": 5.0,
+      "tr_ta": 5.0,
+      "cc": 5.0,
+      "lr": 5.0,
+      "gra": 4.5
+    },
+    "notes": "182 words full of memorized boilerplate/padding ('every coin has two sides', 'plays a pivotal role', 'different people have different opinions'), never explicitly answers whether advantages outweigh disadvantages, plus multiple grammar/agreement errors."
+  },
+  {
+    "id": "cal-t2-band40-short",
+    "title": "Academic Task 2 — Severely Under-Length Response (~Band 4.0)",
+    "task": {
+      "id": "cal-task-2-health",
+      "format": "academic",
+      "taskNumber": 2,
+      "taskType": "Problem and Solution",
+      "title": "Sedentary Lifestyle Among Office Workers",
+      "promptText": "Many office workers spend most of the day sitting at desks, leading to health problems. What are the causes of this issue, and what measures can be taken?"
+    },
+    "text": "Today many office worker sit all day in front of computer and it is very bad for health. The main cause is they have too much work and boss always ask them finish report very fast. So they do not have time to walk or go gym.\n\nTo solve this, company should give free gym ticket for worker and let them stand up every hour. Also government can make more park in city so people want walk after job. If everyone exercise more, they will feel happy and healthy.",
+    "official_scores": {
+      "overall": 4.0,
+      "tr_ta": 4.0,
+      "cc": 4.5,
+      "lr": 4.5,
+      "gra": 4.0
+    },
+    "notes": "89 words only (<150 words mandatory <= 5.0 TR ceiling, actually <100 words), minimal development, frequent missing articles/plurals/prepositions."
+  }
+]

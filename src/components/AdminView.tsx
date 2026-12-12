@@ -1,7 +1,37 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, Check, Download, FileSpreadsheet, ImagePlus, Loader2, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Crown,
+  Download,
+  FileSpreadsheet,
+  Gift,
+  Globe2,
+  ImagePlus,
+  Loader2,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Shield,
+  Sparkles,
+  Ticket,
+  Trash2,
+  Upload,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import type { ToeflImportReport } from '../types/toefl';
 import type {
+  AdminPromoCodesResponse,
+  AdminUserRow,
+  AdminUsersAnalyticsResponse,
   AiUsageRecord,
   AssessmentEngineMode,
   CalibrationReport,
@@ -9,6 +39,7 @@ import type {
   EvaluationSettings,
   IeltsFormat,
   MockTest,
+  PromoCodeRow,
   SpeakingMockTest,
   SpeakingTopic,
   Submission,
@@ -16,6 +47,16 @@ import type {
   TaskTypeLabel,
   WritingTask,
 } from '../types/ielts';
+import { authorizedFetch } from '../utils/apiFetch';
+import {
+  getCountryConfig,
+  getPeriodDisplayLabel,
+  getTierDisplayLabel,
+  type BillingPeriod,
+  type PaidSubscriptionTier,
+} from '../utils/pricing';
+
+type StaffRoleChoice = 'user' | 'manager' | 'admin';
 
 interface AdminViewProps {
   tasks: WritingTask[];
@@ -55,8 +96,54 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onSettingsUpdated,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'tasks' | 'mocks' | 'speaking' | 'complaints' | 'calibration' | 'toefl-vocab' | 'settings'
-  >('tasks');
+    | 'users'
+    | 'staff'
+    | 'promos'
+    | 'tasks'
+    | 'mocks'
+    | 'speaking'
+    | 'complaints'
+    | 'calibration'
+    | 'toefl-vocab'
+    | 'settings'
+  >('users');
+  const [usersAnalytics, setUsersAnalytics] = useState<AdminUsersAnalyticsResponse | null>(null);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [userSearch, setUserSearch] = useState('');
+  const [giftTarget, setGiftTarget] = useState<AdminUserRow | null>(null);
+  const [giftTier, setGiftTier] = useState<PaidSubscriptionTier>('pro');
+  const [giftPeriod, setGiftPeriod] = useState<BillingPeriod>('month');
+  const [giftDays, setGiftDays] = useState<number>(14);
+  const [giftNote, setGiftNote] = useState('');
+  const [giftBusy, setGiftBusy] = useState(false);
+  const [giftBanner, setGiftBanner] = useState<string | null>(null);
+  const [revokingUserId, setRevokingUserId] = useState<number | null>(null);
+
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffRole, setStaffRole] = useState<StaffRoleChoice>('manager');
+  const [staffNote, setStaffNote] = useState('');
+  const [staffBusy, setStaffBusy] = useState(false);
+  const [staffFeedback, setStaffFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [promoData, setPromoData] = useState<AdminPromoCodesResponse | null>(null);
+  const [loadingPromos, setLoadingPromos] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [promoBanner, setPromoBanner] = useState<string | null>(null);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [promoTier, setPromoTier] = useState<PaidSubscriptionTier>('pro');
+  const [promoPeriod, setPromoPeriod] = useState<BillingPeriod>('month');
+  const [promoDays, setPromoDays] = useState<number>(7);
+  const [promoUnlimited, setPromoUnlimited] = useState(false);
+  const [promoMaxUses, setPromoMaxUses] = useState<number>(25);
+  const [promoExpiresAt, setPromoExpiresAt] = useState('');
+  const [promoNote, setPromoNote] = useState('');
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [togglingPromoId, setTogglingPromoId] = useState<number | null>(null);
+  const [deletingPromoId, setDeletingPromoId] = useState<number | null>(null);
+  const [copiedPromoId, setCopiedPromoId] = useState<number | null>(null);
+  const [promoSearch, setPromoSearch] = useState('');
+  const [promoStatusFilter, setPromoStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [toeflFormat, setToeflFormat] = useState<'csv' | 'xlsx' | 'json'>('csv');
   const [toeflReplaceCatalog, setToeflReplaceCatalog] = useState(true);
   const [toeflImporting, setToeflImporting] = useState(false);
@@ -103,8 +190,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [preferredEngine, setPreferredEngine] = useState<AssessmentEngineMode>(
     settings.preferredEngine ?? 'internal'
   );
-  const [externalModel, setExternalModel] = useState<'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'>(
-    settings.externalModel ?? 'gemini-4-hydrogen'
+  const [externalModel, setExternalModel] = useState<'primary' | 'fast'>(
+    settings.externalModel === 'fast' ? 'fast' : 'primary'
   );
   const [settingsSaved, setSettingsSaved] = useState(false);
 
@@ -124,7 +211,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const loadToeflSummary = async () => {
     try {
-      const res = await fetch('/api/toefl/bootstrap');
+      const res = await authorizedFetch('/api/toefl/bootstrap');
       if (res.ok) {
         const data = (await res.json()) as { totalWords: number; regions: unknown[] };
         setToeflStats({ totalWords: data.totalWords, regionCount: data.regions.length });
@@ -167,7 +254,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         content = await file.text();
       }
 
-      const res = await fetch('/api/toefl/admin/import', {
+      const res = await authorizedFetch('/api/toefl/admin/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -192,8 +279,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setLoadingCal(true);
     try {
       const [calRes, usageRes] = await Promise.all([
-        fetch('/api/calibration/run'),
-        fetch('/api/ai/usage'),
+        authorizedFetch('/api/calibration/run'),
+        authorizedFetch('/api/ai/usage'),
       ]);
       if (calRes.ok) {
         const calData = await calRes.json();
@@ -213,6 +300,303 @@ export const AdminView: React.FC<AdminViewProps> = ({
       void loadCalibrationAndUsage();
     }
   }, [activeTab]);
+
+  const loadUsersAnalytics = async () => {
+    setLoadingUsers(true);
+    setUsersError(null);
+    try {
+      const res = await authorizedFetch('/api/admin/users');
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось загрузить аналитику пользователей.');
+      }
+      setUsersAnalytics(data as AdminUsersAnalyticsResponse);
+    } catch (err) {
+      setUsersError(
+        err instanceof Error ? err.message : 'Ошибка загрузки списка пользователей.'
+      );
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  useEffect(() => {
+    if ((activeTab === 'users' || activeTab === 'staff') && !usersAnalytics && !loadingUsers) {
+      void loadUsersAnalytics();
+    }
+  }, [activeTab, usersAnalytics, loadingUsers]);
+
+  const loadPromoCodes = async () => {
+    setLoadingPromos(true);
+    setPromoError(null);
+    try {
+      const res = await authorizedFetch('/api/admin/promo-codes');
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось загрузить промокоды.');
+      }
+      setPromoData(data as AdminPromoCodesResponse);
+    } catch (err) {
+      setPromoError(err instanceof Error ? err.message : 'Ошибка загрузки промокодов.');
+    } finally {
+      setLoadingPromos(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'promos' && !promoData && !loadingPromos && !promoError) {
+      void loadPromoCodes();
+    }
+  }, [activeTab, promoData, loadingPromos, promoError]);
+
+  const handleGenerateRandomPromo = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const prefix = promoTier === 'pro' ? 'PRO' : promoTier === 'sprint' ? 'SPRINT' : 'VIP';
+    let part1 = '';
+    let part2 = '';
+    for (let i = 0; i < 4; i += 1) {
+      part1 += alphabet[Math.floor(Math.random() * alphabet.length)];
+      part2 += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    setPromoCodeInput(`${prefix}-${part1}-${part2}`);
+  };
+
+  const handleCreatePromo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (promoBusy) return;
+    setPromoBusy(true);
+    setPromoError(null);
+    setPromoBanner(null);
+
+    const effectivePeriod: BillingPeriod = promoTier === 'sprint' ? 'days' : promoPeriod === 'days' ? 'month' : promoPeriod;
+
+    try {
+      const res = await authorizedFetch('/api/admin/promo-codes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: promoCodeInput.trim() || undefined,
+          tier: promoTier,
+          period: effectivePeriod,
+          durationDays: effectivePeriod === 'days' ? promoDays : undefined,
+          maxUses: promoUnlimited ? null : promoMaxUses,
+          expiresAt: promoExpiresAt || null,
+          note: promoNote.trim() || null,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        promo?: PromoCodeRow;
+        data?: AdminPromoCodesResponse;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось создать промокод.');
+      }
+      if (data.data) setPromoData(data.data);
+      else await loadPromoCodes();
+
+      setPromoBanner(
+        `Промокод ${data.promo?.code ?? ''} создан (${getTierDisplayLabel(promoTier)} · ${getPeriodDisplayLabel(
+          effectivePeriod,
+          promoDays
+        )}).`
+      );
+      setPromoCodeInput('');
+      setPromoNote('');
+    } catch (err) {
+      setPromoError(err instanceof Error ? err.message : 'Ошибка создания промокода.');
+    } finally {
+      setPromoBusy(false);
+    }
+  };
+
+  const handleTogglePromo = async (promo: PromoCodeRow) => {
+    setTogglingPromoId(promo.id);
+    setPromoError(null);
+    try {
+      const res = await authorizedFetch(`/api/admin/promo-codes/${promo.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: !promo.isActive }),
+      });
+      const data = (await res.json()) as { data?: AdminPromoCodesResponse; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось обновить статус промокода.');
+      }
+      if (data.data) setPromoData(data.data);
+      else await loadPromoCodes();
+    } catch (err) {
+      setPromoError(err instanceof Error ? err.message : 'Ошибка изменения статуса промокода.');
+    } finally {
+      setTogglingPromoId(null);
+    }
+  };
+
+  const handleDeletePromo = async (promo: PromoCodeRow) => {
+    setDeletingPromoId(promo.id);
+    setPromoError(null);
+    try {
+      const res = await authorizedFetch(`/api/admin/promo-codes/${promo.id}`, {
+        method: 'DELETE',
+      });
+      const data = (await res.json()) as { data?: AdminPromoCodesResponse; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось удалить промокод.');
+      }
+      if (data.data) setPromoData(data.data);
+      else await loadPromoCodes();
+    } catch (err) {
+      setPromoError(err instanceof Error ? err.message : 'Ошибка удаления промокода.');
+    } finally {
+      setDeletingPromoId(null);
+    }
+  };
+
+  const handleCopyPromoCode = async (promo: PromoCodeRow) => {
+    try {
+      await navigator.clipboard.writeText(promo.code);
+      setCopiedPromoId(promo.id);
+      setTimeout(() => {
+        setCopiedPromoId((prev) => (prev === promo.id ? null : prev));
+      }, 1800);
+    } catch {
+      setPromoBanner(`Скопируйте промокод вручную: ${promo.code}`);
+    }
+  };
+
+  const filteredPromoCodes = useMemo(() => {
+    if (!promoData) return [];
+    const nowMs = Date.now();
+    const q = promoSearch.trim().toLowerCase();
+    return promoData.promoCodes.filter((p) => {
+      const isExpired = Boolean(p.expiresAt && new Date(p.expiresAt).getTime() <= nowMs);
+      const isExhausted = p.maxUses !== null && p.usedCount >= p.maxUses;
+      const effectivelyActive = p.isActive && !isExpired && !isExhausted;
+
+      if (promoStatusFilter === 'active' && !effectivelyActive) return false;
+      if (promoStatusFilter === 'inactive' && effectivelyActive) return false;
+
+      if (!q) return true;
+      const hay = `${p.code} ${p.note ?? ''} ${p.createdByEmail} ${getTierDisplayLabel(p.tier)}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [promoData, promoSearch, promoStatusFilter]);
+
+  const filteredUsers = useMemo(() => {
+    if (!usersAnalytics) return [];
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return usersAnalytics.users;
+    return usersAnalytics.users.filter((u) => {
+      const countryName = getCountryConfig(u.countryCode).countryNameRu;
+      const hay = `${u.displayName ?? ''} ${u.email} ${u.countryCode} ${countryName} ${u.currencyCode} ${u.role} ${u.subscription.tier}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [usersAnalytics, userSearch]);
+
+  const handleOpenGiftModal = (targetUser: AdminUserRow) => {
+    setGiftTarget(targetUser);
+    setGiftTier('pro');
+    setGiftPeriod('month');
+    setGiftDays(14);
+    setGiftNote('');
+  };
+
+  const handleConfirmGift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!giftTarget || giftBusy) return;
+    setGiftBusy(true);
+    setUsersError(null);
+    try {
+      const res = await authorizedFetch(`/api/admin/users/${giftTarget.id}/gift`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tier: giftTier,
+          period: giftPeriod,
+          durationDays: giftPeriod === 'days' ? giftDays : undefined,
+          giftNote: giftNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось подарить подписку.');
+      }
+      setGiftBanner(
+        `Подарок VIP (${getTierDisplayLabel(giftTier)} · ${getPeriodDisplayLabel(
+          giftPeriod,
+          giftDays
+        )}) успешно отправлен пользователю ${giftTarget.email}.`
+      );
+      setGiftTarget(null);
+      await loadUsersAnalytics();
+    } catch (err) {
+      setUsersError(err instanceof Error ? err.message : 'Ошибка отправки подарка VIP.');
+    } finally {
+      setGiftBusy(false);
+    }
+  };
+
+  const handleRevokeVip = async (userId: number) => {
+    setRevokingUserId(userId);
+    setUsersError(null);
+    try {
+      const res = await authorizedFetch(`/api/admin/users/${userId}/subscription`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось отменить подписку.');
+      }
+      await loadUsersAnalytics();
+    } catch (err) {
+      setUsersError(err instanceof Error ? err.message : 'Ошибка отмены подписки.');
+    } finally {
+      setRevokingUserId(null);
+    }
+  };
+
+  const handleAssignStaff = async (
+    emailInput: string,
+    roleInput: StaffRoleChoice,
+    noteInput?: string
+  ) => {
+    if (!emailInput.trim() || staffBusy) return;
+    setStaffBusy(true);
+    setStaffFeedback(null);
+    try {
+      const res = await authorizedFetch('/api/admin/staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailInput.trim(),
+          role: roleInput,
+          note: noteInput?.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Не удалось обновить права доступа.');
+      }
+      setStaffFeedback({
+        ok: true,
+        text:
+          roleInput === 'user'
+            ? `Права персонала для ${emailInput.trim()} сняты.`
+            : `Роль «${roleInput === 'admin' ? 'Администратор' : 'Менеджер'}» назначена для ${emailInput.trim()}.`,
+      });
+      setStaffEmail('');
+      setStaffNote('');
+      await loadUsersAnalytics();
+    } catch (err) {
+      setStaffFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Ошибка назначения роли.',
+      });
+    } finally {
+      setStaffBusy(false);
+    }
+  };
 
   const handleImageFile = (file: File | undefined) => {
     if (!file) return;
@@ -234,7 +618,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setTaskError('Заполните название и текст задания.');
       return;
     }
-    const res = await fetch('/api/tasks', {
+    const res = await authorizedFetch('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -263,7 +647,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const handleCreateMock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mockTitle.trim() || !task1Id || !task2Id) return;
-    const res = await fetch('/api/mock-tests', {
+    const res = await authorizedFetch('/api/mock-tests', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -286,7 +670,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     id: string,
     status: ComplaintRecord['status']
   ) => {
-    const res = await fetch(`/api/complaints/${id}`, {
+    const res = await authorizedFetch(`/api/complaints/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
@@ -298,7 +682,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/settings', {
+    const res = await authorizedFetch('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -373,6 +757,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <div className="inline-flex flex-wrap gap-1 p-1 bg-slate-100 rounded-lg">
         {(
           [
+            {
+              id: 'users',
+              label: usersAnalytics
+                ? `Юзеры, страны и подарки (${usersAnalytics.totalUsers})`
+                : 'Юзеры, страны и подарки',
+            },
+            {
+              id: 'staff',
+              label: usersAnalytics
+                ? `Админы и менеджеры (${usersAnalytics.adminUsersCount + usersAnalytics.managerUsersCount})`
+                : 'Админы и менеджеры',
+            },
+            {
+              id: 'promos',
+              label: promoData
+                ? `Промокоды VIP (${promoData.activeCodesCount})`
+                : 'Промокоды VIP',
+            },
             { id: 'tasks', label: 'Writing задания' },
             { id: 'mocks', label: 'Writing Mock Tests' },
             { id: 'speaking', label: `Speaking (${speakingTopics.length})` },
@@ -394,6 +796,972 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </button>
         ))}
       </div>
+
+      {activeTab === 'users' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Пользователи, география, тарифы и подарки VIP
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Статистика регистраций по странам и валютам, активные тарифы и мгновенная выдача бесплатной VIP-подписки любому студенту.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadUsersAnalytics()}
+              disabled={loadingUsers}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingUsers ? 'animate-spin' : ''}`} />
+              Обновить данные
+            </button>
+          </div>
+
+          {giftBanner && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <Gift className="w-4 h-4 text-emerald-700 shrink-0" />
+                {giftBanner}
+              </span>
+              <button
+                type="button"
+                onClick={() => setGiftBanner(null)}
+                className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {usersError && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+              {usersError}
+            </div>
+          )}
+
+          {loadingUsers && !usersAnalytics ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
+              Загружаем статистику пользователей…
+            </div>
+          ) : usersAnalytics ? (
+            <>
+              {/* Users KPI Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>Всего пользователей</span>
+                    <Users className="w-4 h-4 text-slate-400" />
+                  </div>
+                  <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                    {usersAnalytics.totalUsers}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>С активным VIP</span>
+                    <Crown className="w-4 h-4 text-[#FF4B3A]" />
+                  </div>
+                  <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                    {usersAnalytics.vipUsersCount}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>Подаренных VIP</span>
+                    <Gift className="w-4 h-4 text-emerald-700" />
+                  </div>
+                  <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                    {usersAnalytics.giftedUsersCount}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>Админы и менеджеры</span>
+                    <Shield className="w-4 h-4 text-blue-700" />
+                  </div>
+                  <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                    {usersAnalytics.adminUsersCount + usersAnalytics.managerUsersCount}
+                  </p>
+                </div>
+              </div>
+
+              {/* Country & Tariff Breakdown */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      <Globe2 className="w-4 h-4 text-blue-700" />
+                      Страны и валюты пользователей
+                    </h3>
+                    <span className="text-xs font-mono tabular-nums text-slate-500">
+                      Стран: {usersAnalytics.byCountry.length}
+                    </span>
+                  </div>
+
+                  {usersAnalytics.byCountry.length === 0 ? (
+                    <p className="text-xs text-slate-500">Данных по странам пока нет.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {usersAnalytics.byCountry.map((row) => {
+                        const pct =
+                          usersAnalytics.totalUsers > 0
+                            ? Math.round((row.count / usersAnalytics.totalUsers) * 100)
+                            : 0;
+                        return (
+                          <div key={`${row.countryCode}-${row.currencyCode}`} className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-medium text-slate-900">
+                                {row.countryCode} · {row.countryNameRu}{' '}
+                                <span className="text-slate-500 font-mono">({row.currencyCode})</span>
+                              </span>
+                              <span className="font-mono tabular-nums text-slate-700">
+                                {row.count} чел. · VIP: {row.vipCount} ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-blue-700 rounded-full transition-all"
+                                style={{ width: `${Math.max(4, pct)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      <Crown className="w-4 h-4 text-[#FF4B3A]" />
+                      Распределение по тарифам
+                    </h3>
+                    <span className="text-xs font-mono tabular-nums text-slate-500">
+                      Тарифов: {usersAnalytics.byTariff.length}
+                    </span>
+                  </div>
+
+                  {usersAnalytics.byTariff.length === 0 ? (
+                    <p className="text-xs text-slate-500">Пользователей пока нет.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {usersAnalytics.byTariff.map((row) => {
+                        const pct =
+                          usersAnalytics.totalUsers > 0
+                            ? Math.round((row.count / usersAnalytics.totalUsers) * 100)
+                            : 0;
+                        return (
+                          <div key={row.tierKey} className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-medium text-slate-900">{row.labelRu}</span>
+                              <span className="font-mono tabular-nums text-slate-700">
+                                {row.count} чел. ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  row.tierKey === 'free' ? 'bg-slate-400' : 'bg-[#FF4B3A]'
+                                }`}
+                                style={{ width: `${Math.max(4, pct)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Users Directory Table */}
+              <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h3 className="text-base font-semibold text-slate-900">
+                    Все аккаунты ({filteredUsers.length})
+                  </h3>
+                  <div className="relative w-full sm:w-80">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Поиск по имени, email, стране или тарифу…"
+                      className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-slate-400"
+                    />
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="text-left py-2.5 px-4 font-semibold">Пользователь</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">Страна · Валюта</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">Роль</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">Текущий тариф</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">Подарок / Управление</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredUsers.map((u) => {
+                        const sub = u.subscription;
+                        const hasPaidOrGift =
+                          sub.tier !== 'free' && (sub.status === 'active' || sub.status === 'gifted');
+                        const countryNameRu = getCountryConfig(u.countryCode).countryNameRu;
+                        const displayName = u.displayName || u.email.split('@')[0];
+                        return (
+                          <tr key={u.id} className="border-b border-slate-100 last:border-0">
+                            <td className="py-3 px-4">
+                              <p className="font-semibold text-slate-900">{displayName}</p>
+                              <p className="text-[11px] text-slate-500">{u.email}</p>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <span className="font-medium text-slate-800">
+                                {u.countryCode} · {countryNameRu}
+                              </span>
+                              <span className="block text-[11px] font-mono text-slate-500">
+                                Валюта: {u.currencyCode}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {u.role === 'admin' ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-[#FF4B3A]">
+                                  <Shield className="w-3.5 h-3.5" />
+                                  {u.isPrimaryAdmin ? 'Единственный админ' : 'Админ'}
+                                </span>
+                              ) : u.role === 'manager' ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
+                                  <Shield className="w-3.5 h-3.5" />
+                                  Менеджер
+                                </span>
+                              ) : (
+                                <span className="text-slate-600">Пользователь</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              {u.role === 'admin' || u.role === 'manager' ? (
+                                <div>
+                                  <p className="font-semibold text-emerald-700">
+                                    Полный VIP бесплатно
+                                  </p>
+                                  <p className="text-[11px] text-slate-500">
+                                    Без оплаты · Доступ персонала
+                                  </p>
+                                </div>
+                              ) : hasPaidOrGift ? (
+                                <div>
+                                  <p className="font-semibold text-slate-900">
+                                    {getTierDisplayLabel(sub.tier)} ·{' '}
+                                    {getPeriodDisplayLabel(sub.period, sub.durationDays)}
+                                  </p>
+                                  <p className="text-[11px] text-emerald-700 font-mono tabular-nums">
+                                    {sub.status === 'gifted'
+                                      ? `Подарок от ${sub.giftedByEmail || 'админа'} · `
+                                      : ''}
+                                    осталось {sub.daysLeft ?? 0} дн.
+                                  </p>
+                                  {sub.giftNote && (
+                                    <p className="text-[11px] text-slate-500 italic">
+                                      «{sub.giftNote}»
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-500">Free (базовый доступ)</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenGiftModal(u)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                                >
+                                  <Gift className="w-3.5 h-3.5 text-[#FF4B3A]" />
+                                  Подарить VIP
+                                </button>
+                                {hasPaidOrGift && (
+                                  <button
+                                    type="button"
+                                    disabled={revokingUserId === u.id}
+                                    onClick={() => void handleRevokeVip(u.id)}
+                                    title="Отозвать подписку"
+                                    className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer disabled:opacity-50"
+                                  >
+                                    {revokingUserId === u.id ? '…' : 'Снять'}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredUsers.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-slate-500">
+                            Пользователи по вашему запросу не найдены.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {activeTab === 'staff' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleAssignStaff(staffEmail, staffRole, staffNote);
+            }}
+            className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+          >
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-blue-700" />
+                Назначить админа или менеджера
+              </h2>
+              <p className="text-xs text-slate-500">
+                Укажите Google email сотрудника — если он ещё не входил, роль применится автоматически при первом входе.
+              </p>
+            </div>
+
+            {staffFeedback && (
+              <div
+                className={`p-3 rounded-lg text-xs border ${
+                  staffFeedback.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-red-50 border-red-200 text-red-800'
+                }`}
+              >
+                {staffFeedback.text}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Google Email
+              </label>
+              <input
+                type="email"
+                required
+                value={staffEmail}
+                onChange={(e) => setStaffEmail(e.target.value)}
+                placeholder="colleague@gmail.com"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Роль доступа
+              </label>
+              <select
+                value={staffRole}
+                onChange={(e) => setStaffRole(e.target.value as StaffRoleChoice)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="manager">Менеджер (бесплатный VIP + жалобы, без Админ-панели)</option>
+                <option value="admin">Администратор (полная Админ-панель + подарки + VIP)</option>
+                <option value="user">Обычный пользователь (снять права персонала)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Комментарий (необязательно)
+              </label>
+              <input
+                type="text"
+                value={staffNote}
+                onChange={(e) => setStaffNote(e.target.value)}
+                placeholder="Например: Куратор Writing / Партнёр"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+              />
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+              <p>
+                <span className="font-semibold text-slate-800">Админ:</span> видит кнопку «Админ-панель», управляет юзерами, дарит VIP, добавляет команду и пользуется всеми VIP-функциями бесплатно.
+              </p>
+              <p>
+                <span className="font-semibold text-slate-800">Менеджер:</span> получает бесплатный доступ ко всем VIP-функциям, но кнопка «Админ-панель» для него скрыта.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={staffBusy || !staffEmail.trim()}
+              className="w-full py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+            >
+              {staffBusy ? 'Сохраняем…' : 'Сохранить роль сотрудника'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Команда админов и менеджеров
+              </h2>
+              <button
+                type="button"
+                onClick={() => void loadUsersAnalytics()}
+                className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+              >
+                Обновить
+              </button>
+            </div>
+
+            {usersAnalytics ? (
+              <div className="space-y-3">
+                {usersAnalytics.users
+                  .filter((u) => u.role === 'admin' || u.role === 'manager')
+                  .map((u) => (
+                    <div
+                      key={u.id}
+                      className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                          <Shield
+                            className={`w-4 h-4 ${
+                              u.role === 'admin' ? 'text-[#FF4B3A]' : 'text-blue-700'
+                            }`}
+                          />
+                          <span>{u.displayName || u.email.split('@')[0]}</span>
+                          <span className="text-xs font-medium text-slate-500">
+                            · {u.role === 'admin' ? 'Админ' : 'Менеджер'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 mt-0.5">{u.email}</p>
+                        <p className="text-[11px] text-emerald-700 mt-1">
+                          Все VIP-функции открыты бесплатно
+                        </p>
+                      </div>
+
+                      {u.isPrimaryAdmin ? (
+                        <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                          Последний админ (сначала назначьте другого)
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={staffBusy}
+                            onClick={() =>
+                              void handleAssignStaff(
+                                u.email,
+                                u.role === 'admin' ? 'manager' : 'admin'
+                              )
+                            }
+                            className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                          >
+                            {u.role === 'admin' ? 'Сделать менеджером' : 'Сделать админом'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={staffBusy}
+                            onClick={() => void handleAssignStaff(u.email, 'user')}
+                            className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
+                          >
+                            Убрать права
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                {usersAnalytics.staffAssignments.length > 0 && (
+                  <div className="pt-4 border-t border-slate-100 space-y-2">
+                    <p className="text-xs font-semibold text-slate-700">
+                      Список назначений по Email (включая ещё не вошедших)
+                    </p>
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      {usersAnalytics.staffAssignments.map((sa) => (
+                          <div
+                            key={sa.id}
+                            className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div>
+                              <span className="font-semibold text-slate-900">{sa.email}</span>
+                              <span className="text-slate-500">
+                                {' '}
+                                · {sa.role === 'admin' ? 'Админ' : 'Менеджер'}
+                              </span>
+                              {sa.note && <span className="text-slate-500"> · {sa.note}</span>}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={staffBusy}
+                              onClick={() => void handleAssignStaff(sa.email, 'user')}
+                              className="text-red-700 hover:underline font-medium cursor-pointer"
+                            >
+                              Удалить
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">Загрузка команды…</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'promos' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Промокоды для быстрой активации VIP
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Создавайте одноразовые или многоразовые промокоды с выбором тарифа и срока — студенты активируют VIP в 1 клик на странице тарифов.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadPromoCodes()}
+              disabled={loadingPromos}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingPromos ? 'animate-spin' : ''}`} />
+              Обновить промокоды
+            </button>
+          </div>
+
+          {promoBanner && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <Ticket className="w-4 h-4 text-emerald-700 shrink-0" />
+                {promoBanner}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPromoBanner(null)}
+                className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {promoError && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+              {promoError}
+            </div>
+          )}
+
+          {/* Promo KPI Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Всего промокодов</span>
+                <Ticket className="w-4 h-4 text-slate-400" />
+              </div>
+              <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                {promoData ? promoData.totalCodes : '—'}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Активных сейчас</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+              </div>
+              <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                {promoData ? promoData.activeCodesCount : '—'}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Всего активаций по кодам</span>
+                <Crown className="w-4 h-4 text-[#FF4B3A]" />
+              </div>
+              <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
+                {promoData ? promoData.totalRedemptionsCount : '—'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left: Create Promo Form */}
+            <form
+              onSubmit={(e) => void handleCreatePromo(e)}
+              className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                  <Plus className="w-4 h-4 text-[#FF4B3A]" />
+                  Создать промокод
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleGenerateRandomPromo}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Сгенерировать
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Код (оставьте пустым для автогенерации)
+                </label>
+                <input
+                  type="text"
+                  value={promoCodeInput}
+                  onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                  placeholder="VIP-2026-IELTS"
+                  maxLength={32}
+                  className="w-full px-3 py-2 text-sm font-mono font-semibold uppercase border border-slate-200 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Тариф VIP
+                  </label>
+                  <select
+                    value={promoTier}
+                    onChange={(e) => {
+                      const next = e.target.value as PaidSubscriptionTier;
+                      setPromoTier(next);
+                      if (next === 'sprint') setPromoPeriod('days');
+                      else if (promoPeriod === 'days') setPromoPeriod('month');
+                    }}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="pro">VIP Pro</option>
+                    <option value="standard">VIP Стандарт</option>
+                    <option value="sprint">Экспресс до экзамена</option>
+                  </select>
+                </div>
+
+                {promoTier === 'sprint' ? (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Дней до экзамена (1–30)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={promoDays}
+                      onChange={(e) =>
+                        setPromoDays(Math.max(1, Math.min(30, Number(e.target.value) || 1)))
+                      }
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Длительность
+                    </label>
+                    <select
+                      value={promoPeriod === 'days' ? 'month' : promoPeriod}
+                      onChange={(e) => setPromoPeriod(e.target.value as BillingPeriod)}
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                    >
+                      <option value="week">На 1 неделю (7 дн.)</option>
+                      <option value="month">На 1 месяц (30 дн.)</option>
+                      <option value="year">На 1 год (365 дн.)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {promoTier === 'sprint' && (
+                <div className="flex flex-wrap gap-1.5">
+                  {[3, 5, 7, 14, 30].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setPromoDays(d)}
+                      className={`px-2.5 py-1 text-xs font-mono tabular-nums rounded-lg border cursor-pointer ${
+                        promoDays === d
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {d} дн.
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-medium text-slate-700">
+                      Лимит активаций
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={promoUnlimited}
+                        onChange={(e) => setPromoUnlimited(e.target.checked)}
+                        className="accent-[#FF4B3A]"
+                      />
+                      Безлимит
+                    </label>
+                  </div>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    disabled={promoUnlimited}
+                    value={promoUnlimited ? '' : promoMaxUses}
+                    onChange={(e) =>
+                      setPromoMaxUses(Math.max(1, Math.min(100000, Number(e.target.value) || 1)))
+                    }
+                    placeholder={promoUnlimited ? 'Не ограничено' : '25'}
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg disabled:bg-slate-50 disabled:text-slate-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Действует до (необязательно)
+                  </label>
+                  <input
+                    type="date"
+                    value={promoExpiresAt}
+                    onChange={(e) => setPromoExpiresAt(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Комментарий (необязательно)
+                </label>
+                <input
+                  type="text"
+                  value={promoNote}
+                  onChange={(e) => setPromoNote(e.target.value)}
+                  maxLength={220}
+                  placeholder="Например: Для группы IELTS 7.5+ или розыгрыш"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={promoBusy}
+                className="w-full py-2.5 px-4 text-xs font-bold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
+              >
+                {promoBusy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Создаём промокод…
+                  </>
+                ) : (
+                  <>
+                    <Ticket className="w-4 h-4" />
+                    Создать промокод VIP
+                  </>
+                )}
+              </button>
+            </form>
+
+            {/* Right: Promo Codes List */}
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={promoSearch}
+                    onChange={(e) => setPromoSearch(e.target.value)}
+                    placeholder="Поиск по коду, тарифу или заметке…"
+                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg"
+                  />
+                </div>
+
+                <div className="inline-flex p-0.5 bg-slate-100 rounded-lg text-xs">
+                  {(
+                    [
+                      { id: 'all', label: 'Все' },
+                      { id: 'active', label: 'Активные' },
+                      { id: 'inactive', label: 'Неактивные' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setPromoStatusFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
+                        promoStatusFilter === f.id
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {loadingPromos && !promoData ? (
+                <div className="py-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
+                  Загружаем промокоды…
+                </div>
+              ) : filteredPromoCodes.length === 0 ? (
+                <div className="py-10 text-center space-y-2">
+                  <Ticket className="w-7 h-7 text-slate-300 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-800">
+                    {promoData && promoData.promoCodes.length > 0
+                      ? 'По фильтру ничего не найдено'
+                      : 'Промокодов пока нет'}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Создайте первый промокод слева и отправьте его студентам для мгновенной активации VIP.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {filteredPromoCodes.map((promo) => {
+                    const isExpired = Boolean(
+                      promo.expiresAt && new Date(promo.expiresAt).getTime() <= Date.now()
+                    );
+                    const isExhausted = promo.maxUses !== null && promo.usedCount >= promo.maxUses;
+                    const isUsable = promo.isActive && !isExpired && !isExhausted;
+
+                    return (
+                      <div
+                        key={promo.id}
+                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="text-sm font-mono font-bold tracking-wider text-slate-900">
+                              {promo.code}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyPromoCode(promo)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                              title="Скопировать код"
+                            >
+                              {copiedPromoId === promo.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                  <span className="text-emerald-700">Скопировано</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Копировать</span>
+                                </>
+                              )}
+                            </button>
+
+                            <span className="text-slate-300">·</span>
+
+                            {isUsable ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Активен
+                              </span>
+                            ) : !promo.isActive ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
+                                <PauseCircle className="w-3.5 h-3.5" />
+                                Отключён
+                              </span>
+                            ) : isExpired ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                                <Clock className="w-3.5 h-3.5" />
+                                Истёк
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Лимит исчерпан
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-xs text-slate-700 font-mono tabular-nums">
+                            {getTierDisplayLabel(promo.tier)} ·{' '}
+                            {getPeriodDisplayLabel(promo.period, promo.durationDays)} · Использовано:{' '}
+                            <span className="font-semibold text-slate-900">
+                              {promo.usedCount} / {promo.maxUses ?? '∞'}
+                            </span>
+                            {promo.expiresAt
+                              ? ` · До ${new Date(promo.expiresAt).toLocaleDateString('ru-RU')}`
+                              : ' · Бессрочный'}
+                          </p>
+
+                          {promo.note && (
+                            <p className="text-xs text-slate-500 truncate">{promo.note}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={togglingPromoId === promo.id}
+                            onClick={() => void handleTogglePromo(promo)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer ${
+                              promo.isActive
+                                ? 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {promo.isActive ? (
+                              <>
+                                <PauseCircle className="w-3.5 h-3.5" />
+                                Отключить
+                              </>
+                            ) : (
+                              <>
+                                <PlayCircle className="w-3.5 h-3.5" />
+                                Включить
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={deletingPromoId === promo.id}
+                            onClick={() => void handleDeletePromo(promo)}
+                            aria-label={`Удалить промокод ${promo.code}`}
+                            className="p-2 text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
+                          >
+                            {deletingPromoId === promo.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeTab === 'tasks' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -499,7 +1867,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await fetch(`/api/tasks/${t.id}`, { method: 'DELETE' });
+                    const res = await authorizedFetch(`/api/tasks/${t.id}`, { method: 'DELETE' });
                     if (res.ok) onTaskDeleted(t.id);
                   }}
                   className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer shrink-0"
@@ -603,7 +1971,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await fetch(`/api/mock-tests/${m.id}`, { method: 'DELETE' });
+                    const res = await authorizedFetch(`/api/mock-tests/${m.id}`, { method: 'DELETE' });
                     if (res.ok) onMockDeleted(m.id);
                   }}
                   className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer shrink-0"
@@ -623,7 +1991,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onSubmit={async (e) => {
               e.preventDefault();
               if (!spkMockTitle.trim() || !spkP1Id || !spkP2Id || !spkP3Id) return;
-              const res = await fetch('/api/speaking/mock-tests', {
+              const res = await authorizedFetch('/api/speaking/mock-tests', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -701,7 +2069,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      const res = await fetch(`/api/speaking/mock-tests/${m.id}`, { method: 'DELETE' });
+                      const res = await authorizedFetch(`/api/speaking/mock-tests/${m.id}`, { method: 'DELETE' });
                       if (res.ok) onSpeakingMockDeleted?.(m.id);
                     }}
                     className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer"
@@ -728,7 +2096,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      const res = await fetch(`/api/speaking/topics/${t.id}`, { method: 'DELETE' });
+                      const res = await authorizedFetch(`/api/speaking/topics/${t.id}`, { method: 'DELETE' });
                       if (res.ok) onSpeakingTopicDeleted?.(t.id);
                     }}
                     className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer"
@@ -958,8 +2326,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
                           <th className="text-left py-2 px-3 font-semibold">Эндпоинт</th>
-                          <th className="text-left py-2 px-3 font-semibold">Модель</th>
-                          <th className="text-right py-2 px-3 font-semibold">Токены</th>
+                          <th className="text-left py-2 px-3 font-semibold">Модель / Промпт</th>
+                          <th className="text-right py-2 px-3 font-semibold">Токены / Аудио</th>
+                          <th className="text-right py-2 px-3 font-semibold">Стоимость</th>
                           <th className="text-right py-2 px-3 font-semibold">Задержка</th>
                           <th className="text-right py-2 px-3 font-semibold">Статус</th>
                         </tr>
@@ -968,9 +2337,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         {aiUsage.records.slice(0, 12).map((r) => (
                           <tr key={r.id} className="border-b border-slate-100 last:border-0">
                             <td className="py-2 px-3 font-mono text-slate-800">{r.endpoint}</td>
-                            <td className="py-2 px-3 text-slate-600">{r.model}</td>
+                            <td className="py-2 px-3 text-slate-600">
+                              <span>{r.model}</span>
+                              {r.promptVersion && (
+                                <span className="ml-1.5 text-[11px] font-mono text-slate-400">
+                                  ({r.promptVersion})
+                                </span>
+                              )}
+                            </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums">
                               {r.totalTokens}
+                              {typeof r.audioSeconds === 'number' && r.audioSeconds > 0 && (
+                                <span className="text-slate-400 ml-1">({r.audioSeconds}с)</span>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono tabular-nums">
+                              ${r.estimatedCostUsd.toFixed(5)}
                             </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums">
                               {r.latencyMs} мс
@@ -1028,13 +2410,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
               value={externalModel}
               onChange={(e) =>
                 setExternalModel(
-                  e.target.value as 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'
+                  e.target.value as 'primary' | 'fast'
                 )
               }
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (основная)</option>
-              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (быстрая)</option>
+              <option value="primary">Основная модель (высокая точность)</option>
+              <option value="fast">Быстрая модель (сниженная задержка)</option>
             </select>
           </div>
 
@@ -1233,30 +2615,202 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 Скачайте текущий словарь в качестве шаблона для редактирования и повторного импорта.
               </p>
               <div className="flex flex-col gap-2">
-                <a
-                  href="/api/toefl/admin/export?format=xlsx"
-                  download="toefl-1800-vocabulary.xlsx"
-                  className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 text-center"
-                >
-                  Скачать XLSX (Excel)
-                </a>
-                <a
-                  href="/api/toefl/admin/export?format=csv"
-                  download="toefl-1800-vocabulary.csv"
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-center"
-                >
-                  Скачать CSV (UTF-8)
-                </a>
-                <a
-                  href="/api/toefl/admin/export?format=json"
-                  download="toefl-1800-vocabulary.json"
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-center"
-                >
-                  Скачать JSON
-                </a>
+                {(['xlsx', 'csv', 'json'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={async () => {
+                      const res = await authorizedFetch(`/api/toefl/admin/export?format=${fmt}`);
+                      if (!res.ok) return;
+                      const blob = await res.blob();
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `toefl-1800-vocabulary.${fmt}`;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className={
+                      fmt === 'xlsx'
+                        ? 'px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 text-center cursor-pointer'
+                        : 'px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-center cursor-pointer'
+                    }
+                  >
+                    {fmt === 'xlsx'
+                      ? 'Скачать XLSX (Excel)'
+                      : fmt === 'csv'
+                      ? 'Скачать CSV (UTF-8)'
+                      : 'Скачать JSON'}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {/* Gift VIP Modal */}
+      {giftTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !giftBusy && setGiftTarget(null)}
+        >
+          <form
+            onSubmit={handleConfirmGift}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FF4B3A]">
+                  <Gift className="w-4 h-4" />
+                  <span>Подарить VIP-подписку бесплатно</span>
+                </div>
+                <h3 className="text-lg font-semibold text-slate-900 mt-1">
+                  {giftTarget.displayName || giftTarget.email.split('@')[0]}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {giftTarget.email} · {giftTarget.countryCode} ({giftTarget.currencyCode})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !giftBusy && setGiftTarget(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">Тариф VIP</label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'sprint', label: 'Спринт' },
+                    { id: 'standard', label: 'Standard VIP' },
+                    { id: 'pro', label: 'Pro Max VIP' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setGiftTier(item.id);
+                      if (item.id === 'sprint') setGiftPeriod('days');
+                    }}
+                    className={`px-3 py-2 text-xs font-semibold rounded-xl border cursor-pointer transition-colors ${
+                      giftTier === item.id
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">Срок действия</label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'days', label: 'Дни (до 30)' },
+                    { id: 'week', label: '1 неделя' },
+                    { id: 'month', label: '1 месяц' },
+                    { id: 'year', label: '1 год' },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setGiftPeriod(p.id)}
+                    className={`px-3 py-2 text-xs font-semibold rounded-xl border cursor-pointer transition-colors ${
+                      giftPeriod === p.id
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              {giftPeriod === 'days' && (
+                <div className="pt-2 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>Количество дней</span>
+                    <span className="font-mono font-semibold tabular-nums text-slate-900">
+                      {giftDays} дн.
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={30}
+                    value={giftDays}
+                    onChange={(e) => setGiftDays(Number(e.target.value))}
+                    className="w-full accent-blue-700"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    {[3, 7, 14, 30].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setGiftDays(preset)}
+                        className={`px-2.5 py-1 text-xs font-mono rounded-lg border cursor-pointer ${
+                          giftDays === preset
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {preset} дн.
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Пожелание или причина подарка (необязательно)
+              </label>
+              <input
+                type="text"
+                value={giftNote}
+                onChange={(e) => setGiftNote(e.target.value)}
+                placeholder="Например: Подарок от админа к экзамену IELTS!"
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+              />
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-2">
+              <span>Стоимость для пользователя: 0 {giftTarget.currencyCode}</span>
+              <span className="font-semibold">Активация сразу</span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={giftBusy}
+                onClick={() => setGiftTarget(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                disabled={giftBusy}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl cursor-pointer disabled:opacity-60"
+              >
+                {giftBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Gift className="w-3.5 h-3.5" />}
+                {giftBusy ? 'Активируем…' : 'Отправить подарок VIP'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

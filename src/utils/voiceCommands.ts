@@ -94,6 +94,16 @@ export const VOICE_COMMAND_RULES: VoiceCommandRule[] = [
     ],
   },
   {
+    route: 'roadmap',
+    label: 'Карта тем',
+    examples: ['карта тем', 'дорожная карта'],
+    patterns: [
+      /карт[ауе]\s*тем/i,
+      /дорожн\w*\s*карт/i,
+      /\broadmap\b/i,
+    ],
+  },
+  {
     route: 'topics',
     label: 'Мои темы Writing',
     examples: ['мои темы'],
@@ -155,6 +165,7 @@ export function matchVoiceCommand(rawTranscript: string): VoiceCommandMatch | nu
     'mock',
     'speaking',
     'coach',
+    'roadmap',
     'study-plan',
     'topics',
     'progress',

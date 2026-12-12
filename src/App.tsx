@@ -32,19 +32,22 @@ import {
 import { SpeakingReportView } from './components/SpeakingReportView';
 import { AICoachView } from './components/AICoachView';
 import { StudyPlanView } from './components/StudyPlanView';
+import { LearningRoadmapView } from './components/LearningRoadmapView';
 import { SettingsView } from './components/SettingsView';
+import { SubscriptionPricingView } from './components/SubscriptionPricingView';
 import { ToeflGameHub } from './components/toefl/ToeflGameHub';
 import { PreExamCheckModal } from './components/PreExamCheckModal';
 import { AIStatusProvider } from './contexts/AIStatusContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { authorizedFetch } from './utils/apiFetch';
+import { PublicLandingView } from './components/PublicLandingView';
+import { AuthModal } from './components/AuthModal';
+import { DiagnosticOnboardingWizard } from './components/DiagnosticOnboardingWizard';
 import {
   LevelUpNotification,
   type LevelUpEvent,
 } from './components/LevelUpNotification';
 import { getLevelProgress, writeLastSeenLevel } from './utils/levelSystem';
-import {
-  computeLocalStreakAndXp,
-  loadOrCreateLocalDevicePlan,
-} from './utils/localStudyPlan';
 import { useVoiceNavigation } from './hooks/useVoiceNavigation';
 import { VoiceCommandOverlay } from './components/VoiceCommandControl';
 import {
@@ -74,9 +77,33 @@ type PendingExamLaunch =
     };
 
 function AppShell() {
+  const {
+    user,
+    authLoading,
+    signingIn,
+    authError,
+    authNotice,
+    clearAuthError,
+    clearAuthNotice,
+    signInWithGoogle,
+    signInWithApple,
+    signInWithGithub,
+    resendVerificationEmail,
+    signOutUser,
+    deleteCurrentAuthUser,
+  } = useAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [db, setDb] = useState<AppDatabase | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [gateNotice, setGateNotice] = useState(false);
+  const [diagnosticRecalibrateOpen, setDiagnosticRecalibrateOpen] = useState(false);
+
+  const openAuthModal = () => {
+    clearAuthError();
+    clearAuthNotice();
+    setAuthModalOpen(true);
+  };
 
   const [route, setRoute] = useState<AppRoute>('home');
   const [activeSession, setActiveSession] = useState<ActiveSessionConfig | null>(null);
@@ -102,6 +129,20 @@ function AppShell() {
   );
 
   const navigateWithScroll = (next: AppRoute) => {
+    if (!user && next !== 'home') {
+      setGateNotice(true);
+      setRoute('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (next === 'admin' && !db?.access?.isAdmin) {
+      setRoute('home');
+      window.scrollTo({
+        top: 0,
+        behavior: db?.userProfile.reducedMotion ? 'auto' : 'smooth',
+      });
+      return;
+    }
     setRoute(next);
     window.scrollTo({
       top: 0,
@@ -111,7 +152,10 @@ function AppShell() {
 
   const voiceNav = useVoiceNavigation({
     disabled:
+      !user ||
       !db ||
+      !db.userProfile.onboardingCompleted ||
+      diagnosticRecalibrateOpen ||
       route === 'workspace' ||
       route === 'speaking-workspace' ||
       route === 'coach' ||
@@ -119,44 +163,18 @@ function AppShell() {
     onNavigate: navigateWithScroll,
   });
 
-  const mergeLocalDeviceIntoDb = (data: AppDatabase): AppDatabase => {
-    const local = loadOrCreateLocalDevicePlan({
-      format: data.userProfile.format,
-      currentBand: data.userProfile.currentBand,
-      targetBand: data.userProfile.targetBand,
-      examDate: data.userProfile.examDate,
-      dailyGoalMinutes: data.userProfile.dailyGoalMinutes,
-      taperDaysBeforeExam: data.userProfile.taperDaysBeforeExam,
-      restDays: data.userProfile.restDays,
-      learnerName: data.userProfile.name,
-    });
-    const localStats = computeLocalStreakAndXp(local);
-    return {
-      ...data,
-      userProfile: {
-        ...data.userProfile,
-        name: local.learnerName || data.userProfile.name,
-        format: local.format,
-        currentBand: local.currentBand,
-        targetBand: local.targetBand,
-        examDate: local.examDate,
-        dailyGoalMinutes: local.dailyGoalMinutes,
-        taperDaysBeforeExam: local.taperDaysBeforeExam,
-        restDays: local.restDays,
-        streakDays: Math.max(data.userProfile.streakDays, localStats.streakDays),
-        xp: Math.max(data.userProfile.xp, localStats.xp),
-      },
-    };
-  };
-
   const loadBootstrap = async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch('/api/bootstrap');
-      if (!res.ok) throw new Error('Не удалось загрузить данные платформы.');
+      await user?.reload().catch(() => undefined);
+      const res = await authorizedFetch('/api/bootstrap');
+      if (!res.ok) {
+        const errPayload = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(errPayload?.error || 'Не удалось загрузить данные платформы.');
+      }
       const data = (await res.json()) as AppDatabase;
-      setDb(mergeLocalDeviceIntoDb(data));
+      setDb(data);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Ошибка подключения к серверу.');
     } finally {
@@ -165,12 +183,31 @@ function AppShell() {
   };
 
   useEffect(() => {
-    loadBootstrap();
-  }, []);
+    if (authLoading) return;
+    if (!user) {
+      setDb(null);
+      setLoading(false);
+      setLoadError(null);
+      setRoute('home');
+      setActiveSession(null);
+      setActiveSubmission(null);
+      setActiveSpeaking(null);
+      setActiveSpeakingSession(null);
+      setPendingExam(null);
+      setDiagnosticRecalibrateOpen(false);
+      onboardingCheckedRef.current = false;
+      prevLevelRef.current = null;
+      prevXpRef.current = null;
+      return;
+    }
+    setAuthModalOpen(false);
+    setGateNotice(false);
+    void loadBootstrap();
+  }, [authLoading, user?.uid]);
 
-  // Auto-open interactive onboarding tour on first visit once data is ready
+  // Auto-open interactive onboarding tour once diagnostic intake is completed
   useEffect(() => {
-    if (!db || onboardingCheckedRef.current) return;
+    if (!user || !db || !db.userProfile.onboardingCompleted || onboardingCheckedRef.current) return;
     onboardingCheckedRef.current = true;
     if (
       !hasCompletedOnboarding() &&
@@ -179,7 +216,7 @@ function AppShell() {
     ) {
       setOnboardingOpen(true);
     }
-  }, [db, route]);
+  }, [user, db, route]);
 
   // Detect XP level-up transitions during the session and fire LevelUpNotification
   useEffect(() => {
@@ -218,11 +255,12 @@ function AppShell() {
   }, [levelUpEvent]);
 
   const refreshBootstrapSilently = async () => {
+    if (!user) return;
     try {
-      const res = await fetch('/api/bootstrap');
+      const res = await authorizedFetch('/api/bootstrap');
       if (res.ok) {
         const data = (await res.json()) as AppDatabase;
-        setDb(mergeLocalDeviceIntoDb(data));
+        setDb(data);
       }
     } catch {
       // ignore
@@ -235,7 +273,7 @@ function AppShell() {
       prev ? { ...prev, userProfile: { ...prev.userProfile, ...patch } } : prev
     );
     try {
-      const res = await fetch('/api/profile', {
+      const res = await authorizedFetch('/api/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
@@ -254,7 +292,7 @@ function AppShell() {
     const merged: EvaluationSettings = { ...db.settings, ...patch };
     setDb((prev) => (prev ? { ...prev, settings: merged } : prev));
     try {
-      const res = await fetch('/api/settings', {
+      const res = await authorizedFetch('/api/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(merged),
@@ -326,11 +364,16 @@ function AppShell() {
         ? null
         : mock.totalMinutes;
 
+    const fallbackEngine =
+      !db.access?.hasVipAccess && db.settings.preferredEngine === 'compare'
+        ? 'internal'
+        : db.settings.preferredEngine ?? 'internal';
+
     const session: ActiveSessionConfig = {
       sessionType: 'mock',
       mode: 'mock',
       format: mock.format,
-      engineMode: engineMode ?? db.settings.preferredEngine ?? 'internal',
+      engineMode: engineMode ?? fallbackEngine,
       mockTest: mock,
       task1: t1,
       task2: t2,
@@ -351,11 +394,16 @@ function AppShell() {
     timerMinutes: number | null = null,
     engineMode?: AssessmentEngineMode
   ) => {
+    const fallbackEngine =
+      !db?.access?.hasVipAccess && db?.settings.preferredEngine === 'compare'
+        ? 'internal'
+        : db?.settings.preferredEngine ?? 'internal';
+
     const session: ActiveSessionConfig = {
       sessionType: 'single',
       mode,
       format: task.format,
-      engineMode: engineMode ?? db?.settings.preferredEngine ?? 'internal',
+      engineMode: engineMode ?? fallbackEngine,
       task1: task.taskNumber === 1 ? task : undefined,
       task2: task.taskNumber === 2 ? task : undefined,
       timerMinutes,
@@ -500,7 +548,7 @@ function AppShell() {
         : prev
     );
     try {
-      const res = await fetch(`/api/submissions/${submissionId}/bookmark`, {
+      const res = await authorizedFetch(`/api/submissions/${submissionId}/bookmark`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookmarked }),
@@ -562,7 +610,7 @@ function AppShell() {
     );
 
     try {
-      const res = await fetch(`/api/drafts/${encodeURIComponent(draftKey)}/bookmark`, {
+      const res = await authorizedFetch(`/api/drafts/${encodeURIComponent(draftKey)}/bookmark`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookmarked, bookmarkTitle: titleHint }),
@@ -590,7 +638,7 @@ function AppShell() {
       return { ...prev, drafts: nextDrafts };
     });
     try {
-      await fetch(`/api/drafts/${encodeURIComponent(draftKey)}`, { method: 'DELETE' });
+      await authorizedFetch(`/api/drafts/${encodeURIComponent(draftKey)}`, { method: 'DELETE' });
     } catch {
       await refreshBootstrapSilently();
     }
@@ -651,12 +699,71 @@ function AppShell() {
     await refreshBootstrapSilently();
   };
 
-  if (loading) {
+  if (authLoading) {
     return (
       <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center">
         <div className="flex items-center gap-3 text-sm text-slate-600">
           <Loader2 className="w-5 h-5 animate-spin text-[#FF4B3A]" />
-          <span>Загрузка IELTS Writing &amp; Speaking Lab…</span>
+          <span>Проверка сессии IELTS Writing &amp; Speaking Lab…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="relative min-h-screen text-slate-900 flex flex-col lg:flex-row app-liquid-canvas">
+        <LiquidGlassBackdrop />
+
+        <SidebarNav
+          currentRoute="home"
+          isAuthenticated={false}
+          signingIn={signingIn}
+          onSignIn={openAuthModal}
+          onNavigate={navigateWithScroll}
+        />
+
+        <div className="relative z-10 flex-1 flex flex-col min-w-0">
+          <TopContextBar
+            currentRoute="home"
+            isAuthenticated={false}
+            xp={0}
+            signingIn={signingIn}
+            onSignIn={openAuthModal}
+            onNavigate={navigateWithScroll}
+          />
+
+          <main className="flex-1">
+            <PublicLandingView
+              signingIn={signingIn}
+              authError={authError}
+              onSignIn={openAuthModal}
+              onSignInGoogle={() => void signInWithGoogle()}
+              onSignInApple={() => void signInWithApple()}
+              onSignInGithub={() => void signInWithGithub()}
+              highlightGateNotice={gateNotice}
+            />
+          </main>
+
+          <footer className="liquid-glass-chrome border-t border-white/75 mt-12">
+            <div className="max-w-[1160px] mx-auto px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+              <span>IELTS Writing &amp; Speaking Lab · Диагностика и тренировка</span>
+              <span>Доступ ко всем тренажёрам открывается сразу после регистрации</span>
+            </div>
+          </footer>
+        </div>
+
+        <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      </div>
+    );
+  }
+
+  if (loading && !db) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center">
+        <div className="flex items-center gap-3 text-sm text-slate-600">
+          <Loader2 className="w-5 h-5 animate-spin text-[#FF4B3A]" />
+          <span>Загрузка вашего персонального кабинета…</span>
         </div>
       </div>
     );
@@ -667,14 +774,63 @@ function AppShell() {
       <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center p-6">
         <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md w-full space-y-4 text-center">
           <AlertCircle className="w-7 h-7 text-red-600 mx-auto" />
-          <p className="text-sm text-slate-800">{loadError || 'Ошибка загрузки'}</p>
-          <button
-            type="button"
-            onClick={loadBootstrap}
-            className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 cursor-pointer"
-          >
-            Повторить
-          </button>
+          <p className="text-sm text-slate-800">{loadError || 'Ошибка загрузки профиля'}</p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void loadBootstrap()}
+              className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 cursor-pointer"
+            >
+              Повторить
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
+            >
+              Выйти
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!db.userProfile.onboardingCompleted) {
+    return (
+      <div className="relative min-h-screen text-slate-900 app-liquid-canvas">
+        <LiquidGlassBackdrop
+          reducedMotion={db.userProfile.reducedMotion}
+          highContrast={db.userProfile.highContrast}
+        />
+        <div className="relative z-10 min-h-screen flex flex-col">
+          <header className="h-14 px-6 border-b border-white/75 liquid-glass-chrome flex items-center justify-between">
+            <span className="text-sm font-bold text-slate-900">
+              IELTS Writing &amp; Speaking Lab · Шаг 1: Персональная диагностика
+            </span>
+            <div className="flex items-center gap-3">
+              {user.email && (
+                <span className="text-xs text-slate-600 hidden sm:inline">{user.email}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white/70 border border-white/90 rounded-lg hover:bg-white cursor-pointer"
+              >
+                Выйти
+              </button>
+            </div>
+          </header>
+          <main className="flex-1 py-6 px-4">
+            <DiagnosticOnboardingWizard
+              userProfile={db.userProfile}
+              existingIntake={db.diagnosticIntake}
+              onCompleted={({ db: nextDb }) => {
+                setDb(nextDb);
+                setRoute('study-plan');
+              }}
+            />
+          </main>
         </div>
       </div>
     );
@@ -704,6 +860,11 @@ function AppShell() {
         <SidebarNav
           currentRoute={route}
           userProfile={db.userProfile}
+          userAccess={db.access}
+          isAuthenticated={true}
+          userEmail={user.email}
+          userPhotoUrl={user.photoURL}
+          onSignOut={() => void signOutUser()}
           onNavigate={navigateWithScroll}
           onReplayOnboarding={() => setOnboardingOpen(true)}
           voiceControl={
@@ -723,7 +884,10 @@ function AppShell() {
         {!isStudioFullscreenRoute && (
           <TopContextBar
             currentRoute={route}
+            isAuthenticated={true}
             xp={db.userProfile.xp}
+            userProfile={db.userProfile}
+            userAccess={db.access}
             onNavigate={navigateWithScroll}
             voiceControl={
               route === 'coach'
@@ -738,6 +902,40 @@ function AppShell() {
           />
         )}
 
+        {!isStudioFullscreenRoute &&
+          user.email &&
+          !user.emailVerified &&
+          !user.email.endsWith('@privaterelay.appleid.com') &&
+          !user.email.endsWith('@privaterelay.icloud.com') && (
+            <div className="mx-4 mt-3 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  {authNotice ||
+                    `Email ${user.email} ещё не подтверждён. Подтвердите почту по ссылке из письма (для доступа к ролям персонала и защиты аккаунта).`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void resendVerificationEmail()}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer disabled:opacity-50"
+                >
+                  Отправить письмо ещё раз
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void loadBootstrap()}
+                  className="px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:underline cursor-pointer"
+                >
+                  Я подтвердил
+                </button>
+              </div>
+            </div>
+          )}
+
         <main className="flex-1">
           {route === 'home' && (
             <HomeView
@@ -748,6 +946,7 @@ function AppShell() {
               mockTests={db.mockTests}
               drafts={db.drafts}
               userProfile={db.userProfile}
+              studyPlan={db.studyPlan}
               leaderboard={db.leaderboard}
               dailyTip={db.dailyTip ?? null}
               feedbackLanguage={db.settings.feedbackLanguage}
@@ -782,17 +981,50 @@ function AppShell() {
                 }, 80);
               }}
               onUpdateProfile={handleUpdateProfile}
+              onStudyPlanUpdated={(plan, userProfile) =>
+                setDb((prev) => (prev ? { ...prev, studyPlan: plan, userProfile } : prev))
+              }
+              onOpenDiagnosticWizard={() => setDiagnosticRecalibrateOpen(true)}
             />
           )}
 
           {route === 'study-plan' && (
             <StudyPlanView
               userProfile={db.userProfile}
+              studyPlan={db.studyPlan}
               submissions={db.submissions}
               speakingSessions={db.speakingSessions}
               errorJournal={db.errorJournal}
               onNavigate={setRoute}
               onUpdateProfile={handleUpdateProfile}
+              onStudyPlanUpdated={(plan, userProfile) =>
+                setDb((prev) => (prev ? { ...prev, studyPlan: plan, userProfile } : prev))
+              }
+              onOpenDiagnosticWizard={() => setDiagnosticRecalibrateOpen(true)}
+            />
+          )}
+
+          {route === 'roadmap' && (
+            <LearningRoadmapView
+              userProfile={db.userProfile}
+              studyPlan={db.studyPlan}
+              submissions={db.submissions}
+              speakingSessions={db.speakingSessions}
+              errorJournal={db.errorJournal}
+              tasks={db.tasks}
+              mockTests={db.mockTests}
+              speakingTopics={db.speakingTopics}
+              onNavigate={navigateWithScroll}
+              onStartTask={(task) =>
+                handleStartTask(
+                  task,
+                  'practice',
+                  (db.settings.timerMode ?? 'timed') === 'untimed'
+                    ? null
+                    : task.recommendedMinutes
+                )
+              }
+              onStartMock={(mock) => handleStartMock(mock)}
             />
           )}
 
@@ -802,8 +1034,11 @@ function AppShell() {
               mockTests={db.mockTests}
               submissions={db.submissions}
               drafts={db.drafts}
+              flashcards={db.flashcards}
               errorJournal={db.errorJournal}
               settings={db.settings}
+              hasVipAccess={Boolean(db.access?.hasVipAccess)}
+              onOpenPricing={() => navigateWithScroll('vip')}
               onNavigate={navigateWithScroll}
               onStartTask={handleStartTask}
               onStartMock={handleStartMock}
@@ -812,6 +1047,9 @@ function AppShell() {
               onToggleDraftBookmark={handleToggleDraftBookmark}
               onResumeDraft={handleResumeDraft}
               onDeleteDraft={handleDeleteDraft}
+              onFlashcardsUpdated={(flashcards) =>
+                setDb((prev) => (prev ? { ...prev, flashcards } : prev))
+              }
               onUpdateSettings={handleUpdateSettings}
             />
           )}
@@ -822,6 +1060,8 @@ function AppShell() {
               tasks={db.tasks}
               defaultEngineMode={db.settings.preferredEngine ?? 'internal'}
               defaultTimerMode={db.settings.timerMode ?? 'timed'}
+              hasVipAccess={Boolean(db.access?.hasVipAccess)}
+              onOpenPricing={() => navigateWithScroll('vip')}
               onStartMock={handleStartMock}
             />
           )}
@@ -832,6 +1072,8 @@ function AppShell() {
               tasks={db.tasks}
               defaultEngineMode={db.settings.preferredEngine ?? 'internal'}
               defaultTimerMode={db.settings.timerMode ?? 'timed'}
+              hasVipAccess={Boolean(db.access?.hasVipAccess)}
+              onOpenPricing={() => navigateWithScroll('vip')}
               onStartTask={handleStartTask}
             />
           )}
@@ -842,6 +1084,8 @@ function AppShell() {
               tasks={db.tasks}
               defaultEngineMode={db.settings.preferredEngine ?? 'internal'}
               defaultTimerMode={db.settings.timerMode ?? 'timed'}
+              hasVipAccess={Boolean(db.access?.hasVipAccess)}
+              onOpenPricing={() => navigateWithScroll('vip')}
               onStartTask={handleStartTask}
             />
           )}
@@ -897,6 +1141,17 @@ function AppShell() {
             <AICoachView
               userProfile={db.userProfile}
               onUpdateProfile={handleUpdateProfile}
+              hasVipAccess={Boolean(db.access?.hasVipAccess)}
+              onOpenPricing={() => navigateWithScroll('vip')}
+            />
+          )}
+
+          {route === 'vip' && (
+            <SubscriptionPricingView
+              access={db.access}
+              onAccessUpdated={(nextAccess) =>
+                setDb((prev) => (prev ? { ...prev, access: nextAccess } : prev))
+              }
             />
           )}
 
@@ -914,9 +1169,10 @@ function AppShell() {
               onExercisesUpdated={(exercises) =>
                 setDb((prev) => (prev ? { ...prev, exercises } : prev))
               }
-              onJournalUpdated={(errorJournal) =>
-                setDb((prev) => (prev ? { ...prev, errorJournal } : prev))
-              }
+              onJournalUpdated={(errorJournal) => {
+                setDb((prev) => (prev ? { ...prev, errorJournal } : prev));
+                void refreshBootstrapSilently();
+              }}
               onFlashcardsUpdated={(flashcards) =>
                 setDb((prev) => (prev ? { ...prev, flashcards } : prev))
               }
@@ -937,18 +1193,71 @@ function AppShell() {
               userProfile={db.userProfile}
               achievements={achievementsEval.achievements}
               onUpdateProfile={handleUpdateProfile}
+              onOpenDiagnosticWizard={() => setDiagnosticRecalibrateOpen(true)}
               onAudioDeleted={async () => {
-                const res = await fetch('/api/speaking/audio', { method: 'DELETE' });
+                const res = await authorizedFetch('/api/speaking/audio', { method: 'DELETE' });
                 if (res.ok) await refreshBootstrapSilently();
               }}
               onAllUserDataCleared={async () => {
-                const res = await fetch('/api/user-data', { method: 'DELETE' });
+                const res = await authorizedFetch('/api/user-data', { method: 'DELETE' });
                 if (res.ok) await refreshBootstrapSilently();
+              }}
+              onDeleteAccount={async (confirmText) => {
+                try {
+                  const res = await authorizedFetch('/api/account', {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirmText }),
+                  });
+                  const data = (await res.json().catch(() => null)) as
+                    | {
+                        ok?: boolean;
+                        error?: string;
+                        requiresClientAuthDelete?: boolean;
+                      }
+                    | null;
+                  if (!res.ok || !data?.ok) {
+                    return {
+                      ok: false,
+                      error: data?.error || 'Не удалось удалить данные аккаунта на сервере.',
+                    };
+                  }
+
+                  localStorage.clear();
+                  if (data.requiresClientAuthDelete) {
+                    try {
+                      await deleteCurrentAuthUser();
+                    } catch (authErr) {
+                      const code =
+                        authErr && typeof authErr === 'object' && 'code' in authErr
+                          ? String((authErr as { code: unknown }).code)
+                          : '';
+                      if (code === 'auth/requires-recent-login') {
+                        await signOutUser();
+                        return { ok: true };
+                      }
+                      await signOutUser();
+                      return { ok: true };
+                    }
+                  } else {
+                    await signOutUser();
+                  }
+                  setDb(null);
+                  return { ok: true };
+                } catch (err) {
+                  return {
+                    ok: false,
+                    error:
+                      err instanceof Error
+                        ? err.message
+                        : 'Сетевая ошибка при удалении аккаунта.',
+                  };
+                }
               }}
             />
           )}
 
-          {route === 'admin' && (
+          {route === 'admin' && db.access?.isAdmin && (
             <AdminView
               tasks={db.tasks}
               mockTests={db.mockTests}
@@ -1024,10 +1333,39 @@ function AppShell() {
             />
           )}
 
+          {route === 'admin' && !db.access?.isAdmin && (
+            <div className="max-w-lg mx-auto px-6 py-16 text-center space-y-4">
+              <AlertCircle className="w-8 h-8 text-red-600 mx-auto" />
+              <h2 className="text-lg font-semibold text-slate-900">
+                Доступ только для администратора
+              </h2>
+              <p className="text-sm text-slate-600">
+                Панель управления платформой недоступна для вашей учётной записи.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateWithScroll('home')}
+                className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 cursor-pointer"
+              >
+                На главную
+              </button>
+            </div>
+          )}
+
           {route === 'workspace' && activeSession && (
             <WritingWorkspace
               session={activeSession}
               initialDraft={db.drafts[activeSession.draftKey]}
+              allDrafts={db.drafts}
+              flashcards={db.flashcards}
+              hasVipAccess={Boolean(db.access?.hasVipAccess)}
+              onOpenPricing={() => {
+                setActiveSession(null);
+                navigateWithScroll('vip');
+              }}
+              onFlashcardsUpdated={(flashcards) =>
+                setDb((prev) => (prev ? { ...prev, flashcards } : prev))
+              }
               onExit={() => {
                 setActiveSession(null);
                 setRoute('writing-dashboard');
@@ -1048,6 +1386,8 @@ function AppShell() {
             <SpeakingWorkspace
               config={activeSpeaking}
               userProfile={db.userProfile}
+              speakingSessions={db.speakingSessions}
+              onUpdateProfile={handleUpdateProfile}
               onExit={() => {
                 setActiveSpeaking(null);
                 setRoute('speaking');
@@ -1061,6 +1401,8 @@ function AppShell() {
               submission={activeSubmission}
               tasks={db.tasks}
               preferredEngine={db.settings.preferredEngine ?? 'internal'}
+              hasVipAccess={Boolean(db.access?.hasVipAccess)}
+              onOpenPricing={() => navigateWithScroll('vip')}
               onBack={() => setRoute('progress')}
               onSubmissionUpdated={handleSubmissionUpdated}
               onRepeatTask={(task) => handleStartTask(task, 'practice', null)}
@@ -1144,6 +1486,24 @@ function AppShell() {
         />
       )}
 
+      {diagnosticRecalibrateOpen && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs p-4 sm:p-6">
+          <div className="max-w-[1160px] mx-auto my-2">
+            <DiagnosticOnboardingWizard
+              isRecalibration
+              userProfile={db.userProfile}
+              existingIntake={db.diagnosticIntake}
+              onCancel={() => setDiagnosticRecalibrateOpen(false)}
+              onCompleted={({ db: nextDb }) => {
+                setDb(nextDb);
+                setDiagnosticRecalibrateOpen(false);
+                setRoute('study-plan');
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {!isStudioFullscreenRoute && route !== 'coach' && (
         <VoiceCommandOverlay
           isSupported={voiceNav.isSupported}
@@ -1164,8 +1524,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <AIStatusProvider>
-      <AppShell />
-    </AIStatusProvider>
+    <AuthProvider>
+      <AIStatusProvider>
+        <AppShell />
+      </AIStatusProvider>
+    </AuthProvider>
   );
 }

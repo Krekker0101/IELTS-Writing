@@ -1,5 +1,8 @@
+import { createRequire } from 'module';
 import nlp from 'compromise';
-import englishWordsList from 'an-array-of-english-words';
+
+const require = createRequire(import.meta.url);
+const englishWordsList = require('an-array-of-english-words') as string[];
 
 export type PosTag =
   | 'DET'

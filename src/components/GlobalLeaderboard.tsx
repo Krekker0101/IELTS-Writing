@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { IeltsFormat, LeaderboardEntry, UserProfile } from '../types/ielts';
 import { getLevelProgress } from '../utils/levelSystem';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface RankedEntry extends LeaderboardEntry {
   rank: number;
@@ -56,7 +57,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
       xp: String(userProfile.xp || 0),
     });
 
-    fetch(`/api/leaderboard?${params.toString()}`)
+    authorizedFetch(`/api/leaderboard?${params.toString()}`)
       .then(async (res) => {
         if (!res.ok) throw new Error('Не удалось загрузить рейтинг.');
         return (await res.json()) as {

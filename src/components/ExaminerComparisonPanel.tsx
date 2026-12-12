@@ -6,6 +6,8 @@ import type {
   TaskEvaluation,
   TaskNumber,
 } from '../types/ielts';
+import { authorizedFetch } from '../utils/apiFetch';
+import { VipUpgradePrompt } from './SubscriptionPricingView';
 
 interface ExaminerComparisonPanelProps {
   submissionId: string;
@@ -14,6 +16,8 @@ interface ExaminerComparisonPanelProps {
   secondaryEval?: TaskEvaluation;
   comparisonReport?: ExaminerComparisonReport;
   onSubmissionUpdated: (updated: Submission) => void;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
 }
 
 export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = ({
@@ -23,6 +27,8 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
   secondaryEval,
   comparisonReport,
   onSubmissionUpdated,
+  hasVipAccess = true,
+  onOpenPricing,
 }) => {
   const [isRunning, setIsRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -32,10 +38,14 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
     currentEngine === 'internal' ? 'external' : 'internal';
 
   const handleRunMissingEngine = async () => {
+    if (!hasVipAccess) {
+      onOpenPricing?.();
+      return;
+    }
     setErrorMsg(null);
     setIsRunning(true);
     try {
-      const res = await fetch(`/api/submissions/${submissionId}/run-secondary-engine`, {
+      const res = await authorizedFetch(`/api/submissions/${submissionId}/run-secondary-engine`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -45,6 +55,10 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 403 && data?.code === 'VIP_REQUIRED') {
+          onOpenPricing?.();
+          return;
+        }
         throw new Error(data.error || 'Не удалось запустить второй движок оценивания.');
       }
       onSubmissionUpdated(data.submission as Submission);
@@ -58,6 +72,21 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
   };
 
   if (!comparisonReport || !secondaryEval) {
+    if (!hasVipAccess) {
+      return (
+        <VipUpgradePrompt
+          featureTitle="Двойная проверка Compare Both Engines (VIP)"
+          featureDescription="Сопоставление баллов Internal IELTS Examiner и External AI Examiner по каждому критерию, поиск расхождений и рекомендации по спорным моментам доступны по VIP-подписке."
+          highlights={[
+            'Таблица баллов 2 независимых движков по TR, CC, LR, GRA',
+            'Уникальные ошибки, найденные каждым экзаменатором',
+            'Сигналы уверенности оценки и зоны ручной проверки',
+          ]}
+          onOpenPricing={() => onOpenPricing?.()}
+        />
+      );
+    }
+
     return (
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

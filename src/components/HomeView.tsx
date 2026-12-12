@@ -9,6 +9,7 @@ import {
   Flame,
   Layers,
   Mic,
+  RefreshCw,
   Sparkles,
   Target,
   X,
@@ -23,8 +24,10 @@ import type {
   SpeakingSessionRecord,
   Submission,
   UserProfile,
+  UserStudyPlanState,
   WritingTask,
 } from '../types/ielts';
+import { authorizedFetch } from '../utils/apiFetch';
 import type { AppRoute } from './SidebarNav';
 import { AchievementsSection } from './AchievementsSection';
 import { CoachMascot, CoachPersonaFan } from './CoachMascot';
@@ -36,12 +39,12 @@ import type { EvaluatedAchievement } from '../utils/achievements';
 import { getLevelProgress } from '../utils/levelSystem';
 import {
   buildFourSkillSchedule,
+  buildStudyPlanStateFromProfile,
   computeLocalStreakAndXp,
-  loadOrCreateLocalDevicePlan,
-  saveLocalDevicePlan,
-  type LocalDeviceStudyProfile,
+  daysBetweenToday,
   type SkillKey,
 } from '../utils/localStudyPlan';
+import { generateAdaptiveStudyPlan } from '../utils/studyPlanGenerator';
 
 interface HomeViewProps {
   submissions: Submission[];
@@ -51,6 +54,7 @@ interface HomeViewProps {
   mockTests?: MockTest[];
   drafts?: Record<string, DraftEntry>;
   userProfile: UserProfile;
+  studyPlan?: UserStudyPlanState | null;
   leaderboard?: LeaderboardEntry[];
   dailyTip?: DailyTip | null;
   feedbackLanguage?: 'ru' | 'en';
@@ -65,6 +69,8 @@ interface HomeViewProps {
   onResumeDraft?: (draftKey: string) => void;
   onViewWeakPoints?: () => void;
   onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
+  onStudyPlanUpdated?: (plan: UserStudyPlanState, userProfile: UserProfile) => void;
+  onOpenDiagnosticWizard?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -75,6 +81,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   mockTests = [],
   drafts = {},
   userProfile,
+  studyPlan = null,
   leaderboard,
   dailyTip = null,
   feedbackLanguage = 'ru',
@@ -89,6 +96,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onResumeDraft,
   onViewWeakPoints,
   onUpdateProfile,
+  onStudyPlanUpdated,
+  onOpenDiagnosticWizard,
 }) => {
   const latestSubmission = submissions[0];
   const latestWritingBand = latestSubmission
@@ -225,47 +234,51 @@ export const HomeView: React.FC<HomeViewProps> = ({
     onUpdateProfile({ coachPersona: persona });
   };
 
-  const [localPlan, setLocalPlan] = useState<LocalDeviceStudyProfile>(() =>
-    loadOrCreateLocalDevicePlan({
-      format: userProfile.format,
-      currentBand: userProfile.currentBand,
-      targetBand: userProfile.targetBand,
-      examDate: userProfile.examDate,
-      dailyGoalMinutes: userProfile.dailyGoalMinutes,
-      taperDaysBeforeExam: userProfile.taperDaysBeforeExam,
-      restDays: userProfile.restDays,
-      learnerName: userProfile.name,
-    })
+  const [planState, setPlanState] = useState<UserStudyPlanState>(() =>
+    buildStudyPlanStateFromProfile(userProfile, studyPlan)
   );
-  const localPlanRef = useRef<LocalDeviceStudyProfile>(localPlan);
-  localPlanRef.current = localPlan;
+  const planRef = useRef<UserStudyPlanState>(planState);
+  planRef.current = planState;
+
+  React.useEffect(() => {
+    setPlanState(buildStudyPlanStateFromProfile(userProfile, studyPlan));
+  }, [studyPlan, userProfile]);
 
   const todayPlan = useMemo(() => {
-    const days = buildFourSkillSchedule(localPlan, 1);
+    const days = buildFourSkillSchedule(planState, 1);
     return days[0] ?? null;
-  }, [localPlan]);
+  }, [planState]);
 
-  const applyPlanUpdate = (
-    updater: (prev: LocalDeviceStudyProfile) => LocalDeviceStudyProfile
-  ) => {
-    const prevSnapshot = localPlanRef.current;
+  const applyPlanUpdate = (updater: (prev: UserStudyPlanState) => UserStudyPlanState) => {
+    const prevSnapshot = planRef.current;
     const prevStats = computeLocalStreakAndXp(prevSnapshot);
-    const next = updater(prevSnapshot);
-    localPlanRef.current = next;
-    saveLocalDevicePlan(next);
-    setLocalPlan(next);
+    const next = { ...updater(prevSnapshot), updatedAt: new Date().toISOString() };
+    planRef.current = next;
+    setPlanState(next);
 
     const nextStats = computeLocalStreakAndXp(next);
-    const deltaXp = nextStats.xp - prevStats.xp;
-    const mergedXp = Math.max(nextStats.xp, (userProfile.xp || 0) + deltaXp);
-    void onUpdateProfile({
-      streakDays: Math.max(userProfile.streakDays || 0, nextStats.streakDays),
-      xp: mergedXp,
-    });
+    const deltaXp = Math.max(0, nextStats.xp - prevStats.xp);
+
+    void authorizedFetch('/api/study-plan', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        completedTasks: next.completedTasks,
+        ...(deltaXp > 0 ? { earnedXpDelta: deltaXp } : {}),
+        ...(nextStats.streakDays > 0 ? { streakDaysHint: nextStats.streakDays } : {}),
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { plan?: UserStudyPlanState; userProfile?: UserProfile } | null) => {
+        if (data?.plan && data?.userProfile) {
+          onStudyPlanUpdated?.(data.plan, data.userProfile);
+        }
+      })
+      .catch(() => {});
   };
 
   const handleToggleTodaySkill = (taskKey: string) => {
-    const willComplete = !localPlanRef.current.completedTasks[taskKey];
+    const willComplete = !planRef.current.completedTasks[taskKey];
     applyPlanUpdate((prev) => ({
       ...prev,
       completedTasks: {
@@ -291,7 +304,48 @@ export const HomeView: React.FC<HomeViewProps> = ({
     onRecordLocalActivity?.(new Date().toISOString());
   };
 
+  const [recalculatingFocus, setRecalculatingFocus] = useState(false);
+
+  const handleRecalculateFocus = async () => {
+    if (recalculatingFocus) return;
+    setRecalculatingFocus(true);
+    try {
+      const res = await authorizedFetch('/api/study-plan/recalculate', { method: 'POST' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          plan?: UserStudyPlanState;
+          userProfile?: UserProfile;
+        };
+        if (data.plan) {
+          planRef.current = data.plan;
+          setPlanState(data.plan);
+        }
+        if (data.plan && data.userProfile) {
+          onStudyPlanUpdated?.(data.plan, data.userProfile);
+        }
+      }
+    } catch {
+      // ignore transient network failure; keep local preview
+    } finally {
+      setRecalculatingFocus(false);
+    }
+  };
+
   const levelInfo = getLevelProgress(userProfile.xp);
+  const aiAnalysis = planState.aiAnalysis;
+  const daysToExam = daysBetweenToday(planState.examDate);
+
+  const activeAdaptiveFocus = useMemo(() => {
+    if (planState.adaptiveFocus) return planState.adaptiveFocus;
+    return generateAdaptiveStudyPlan({
+      currentPlan: planState,
+      userProfile,
+      submissions,
+      speakingSessions,
+      errorJournal,
+      triggerSource: 'manual_recalculate',
+    }).summary;
+  }, [planState, userProfile, submissions, speakingSessions, errorJournal]);
 
   return (
     <div className="max-w-[1160px] mx-auto px-6 py-8 space-y-8">
@@ -464,6 +518,64 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#FF4B3A] group-hover:translate-x-0.5 transition-all shrink-0" />
           </button>
+        </div>
+      </section>
+
+      {/* Personalized AI Diagnostic & Roadmap Strip */}
+      <section
+        aria-label="Личный AI-диагноз и маршрут"
+        className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+      >
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-400 font-semibold font-mono tabular-nums">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-sans">
+              Ваш персональный маршрут IELTS ({planState.format === 'academic' ? 'Academic' : 'General'})
+            </span>
+            <span className="text-slate-400">· {daysToExam} дн. до экзамена</span>
+            <span className="text-slate-400">
+              · {activeAdaptiveFocus.submissionsAnalyzed} эссе · {activeAdaptiveFocus.speakingSessionsAnalyzed} Speaking · {activeAdaptiveFocus.activeErrorsCount} ошибок
+            </span>
+          </div>
+          <h2 className="text-lg sm:text-xl font-bold leading-snug">
+            {activeAdaptiveFocus.headline}
+          </h2>
+          <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+            {activeAdaptiveFocus.rationale}
+            {activeAdaptiveFocus.topErrorTrends[0]
+              ? ` Приоритетный тренд: «${activeAdaptiveFocus.topErrorTrends[0].subRule}».`
+              : aiAnalysis
+              ? ` Главный фокус старта: ${aiAnalysis.topPriorities[0]?.title ?? 'баланс L/R/W/S'}.`
+              : ''}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleRecalculateFocus}
+            disabled={recalculatingFocus}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 disabled:opacity-60 border border-white/15 rounded-xl whitespace-nowrap cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${recalculatingFocus ? 'animate-spin' : ''}`} />
+            {recalculatingFocus ? 'Пересчёт…' : 'Пересчитать фокус'}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('study-plan')}
+            className="px-4 py-2 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-xl whitespace-nowrap cursor-pointer"
+          >
+            Открыть план и расписание
+          </button>
+          {onOpenDiagnosticWizard && (
+            <button
+              type="button"
+              onClick={onOpenDiagnosticWizard}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl whitespace-nowrap cursor-pointer"
+            >
+              Переоценить уровень
+            </button>
+          )}
         </div>
       </section>
 

@@ -247,6 +247,8 @@ export interface SentenceEvaluationResult {
   correctedVersion: string;
   alternativeNaturalSentence: string;
   learningRecommendation: string;
+  model_used?: string;
+  prompt_version?: string;
 }
 
 export interface ToeflAnalyticsSummary {

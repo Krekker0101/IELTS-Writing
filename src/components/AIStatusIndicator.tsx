@@ -165,7 +165,7 @@ export const AIStatusIndicator: React.FC<AIStatusIndicatorProps> = ({ compact = 
             <div>
               <span className="text-slate-500 block">Модель</span>
               <span className="font-mono text-slate-800 font-medium">
-                {health?.model ?? 'gemini-4-hydrogen'}
+                {health?.model ?? 'Основная модель ИИ'}
               </span>
             </div>
             <div>

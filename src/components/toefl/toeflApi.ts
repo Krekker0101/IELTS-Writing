@@ -10,6 +10,7 @@ import type {
   ToeflWordRecord,
   WordProgressRecord,
 } from '../../types/toefl';
+import { authorizedFetch } from '../../utils/apiFetch';
 
 export interface ToeflBootstrapWithThemes extends ToeflBootstrapResponse {
   themesCatalog: Array<{
@@ -21,7 +22,7 @@ export interface ToeflBootstrapWithThemes extends ToeflBootstrapResponse {
 }
 
 export async function fetchToeflBootstrap(): Promise<ToeflBootstrapWithThemes> {
-  const res = await fetch('/api/toefl/bootstrap');
+  const res = await authorizedFetch('/api/toefl/bootstrap');
   if (!res.ok) throw new Error('Failed to load TOEFL Game World');
   return res.json();
 }
@@ -45,9 +46,14 @@ export async function fetchToeflWords(params: {
   if (params.limit) sp.set('limit', String(params.limit));
   if (params.offset) sp.set('offset', String(params.offset));
 
-  const res = await fetch(`/api/toefl/words?${sp.toString()}`);
+  const res = await authorizedFetch(`/api/toefl/words?${sp.toString()}`);
   if (!res.ok) throw new Error('Failed to query TOEFL vocabulary');
   return res.json();
+}
+
+async function readToeflError(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  return body.error || fallback;
 }
 
 export async function startToeflSession(params: {
@@ -56,12 +62,12 @@ export async function startToeflSession(params: {
   regionIndex?: number;
   levelIndex?: number;
 }) {
-  const res = await fetch('/api/toefl/sessions/start', {
+  const res = await authorizedFetch('/api/toefl/sessions/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  if (!res.ok) throw new Error('Failed to start game session');
+  if (!res.ok) throw new Error(await readToeflError(res, 'Failed to start game session'));
   return res.json();
 }
 
@@ -73,12 +79,12 @@ export async function submitToeflAnswer(payload: ToeflAnswerPayload): Promise<{
   analytics: ToeflAnalyticsSummary;
   newlyUnlockedAchievements: string[];
 }> {
-  const res = await fetch('/api/toefl/sessions/answer', {
+  const res = await authorizedFetch('/api/toefl/sessions/answer', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Failed to record answer');
+  if (!res.ok) throw new Error(await readToeflError(res, 'Failed to record answer'));
   return res.json();
 }
 
@@ -91,12 +97,12 @@ export async function completeToeflSession(payload: ToeflCompleteSessionPayload)
   analytics: ToeflAnalyticsSummary;
   newlyUnlockedAchievements: string[];
 }> {
-  const res = await fetch('/api/toefl/sessions/complete', {
+  const res = await authorizedFetch('/api/toefl/sessions/complete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Failed to complete session');
+  if (!res.ok) throw new Error(await readToeflError(res, 'Failed to complete session'));
   return res.json();
 }
 
@@ -112,12 +118,12 @@ export async function evaluateToeflSentence(params: {
   analytics: ToeflAnalyticsSummary;
   newlyUnlockedAchievements: string[];
 }> {
-  const res = await fetch('/api/toefl/sentence-evaluate', {
+  const res = await authorizedFetch('/api/toefl/sentence-evaluate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  if (!res.ok) throw new Error('Failed to evaluate sentence');
+  if (!res.ok) throw new Error(await readToeflError(res, 'Failed to evaluate sentence'));
   return res.json();
 }
 
@@ -126,7 +132,7 @@ export async function updateToeflPreferences(params: {
   activeTheme?: ToeflThemeId;
   purchaseTheme?: ToeflThemeId;
 }): Promise<{ player: ToeflPlayerProgress }> {
-  const res = await fetch('/api/toefl/preferences', {
+  const res = await authorizedFetch('/api/toefl/preferences', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),

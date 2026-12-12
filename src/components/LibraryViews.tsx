@@ -5,6 +5,7 @@ import {
   Clock,
   Compass,
   Cpu,
+  Crown,
   Scale,
   ShieldCheck,
   Sparkles,
@@ -40,7 +41,7 @@ const ENGINE_SELECTOR_OPTIONS: Array<{
   {
     id: 'compare',
     label: 'Compare Both',
-    shortDesc: 'Оба движка рядом',
+    shortDesc: 'Оба движка рядом (VIP)',
     icon: Scale,
   },
 ];
@@ -48,9 +49,16 @@ const ENGINE_SELECTOR_OPTIONS: Array<{
 interface EngineSelectorStripProps {
   value: AssessmentEngineMode;
   onChange: (mode: AssessmentEngineMode) => void;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
 }
 
-const EngineSelectorStrip: React.FC<EngineSelectorStripProps> = ({ value, onChange }) => (
+const EngineSelectorStrip: React.FC<EngineSelectorStripProps> = ({
+  value,
+  onChange,
+  hasVipAccess = true,
+  onOpenPricing,
+}) => (
   <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 liquid-glass-interactive">
     <div>
       <p className="text-xs font-semibold text-slate-900">Режим оценивания работы</p>
@@ -62,11 +70,18 @@ const EngineSelectorStrip: React.FC<EngineSelectorStripProps> = ({ value, onChan
       {ENGINE_SELECTOR_OPTIONS.map((opt) => {
         const Icon = opt.icon;
         const active = value === opt.id;
+        const locked = opt.id === 'compare' && !hasVipAccess;
         return (
           <button
             key={opt.id}
             type="button"
-            onClick={() => onChange(opt.id)}
+            onClick={() => {
+              if (locked) {
+                onOpenPricing?.();
+                return;
+              }
+              onChange(opt.id);
+            }}
             title={opt.shortDesc}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
@@ -76,6 +91,7 @@ const EngineSelectorStrip: React.FC<EngineSelectorStripProps> = ({ value, onChan
           >
             <Icon className={`w-3.5 h-3.5 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
             {opt.label}
+            {locked && <Crown className="w-3 h-3 text-[#FF4B3A]" />}
           </button>
         );
       })}
@@ -88,6 +104,8 @@ interface MockTestListViewProps {
   tasks: WritingTask[];
   defaultEngineMode?: AssessmentEngineMode;
   defaultTimerMode?: TimerMode;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
   onStartMock: (
     mock: MockTest,
     engineMode?: AssessmentEngineMode,
@@ -100,10 +118,14 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
   tasks,
   defaultEngineMode = 'internal',
   defaultTimerMode = 'timed',
+  hasVipAccess = true,
+  onOpenPricing,
   onStartMock,
 }) => {
   const [formatFilter, setFormatFilter] = useState<'all' | IeltsFormat>('all');
-  const [engineMode, setEngineMode] = useState<AssessmentEngineMode>(defaultEngineMode);
+  const [engineMode, setEngineMode] = useState<AssessmentEngineMode>(
+    !hasVipAccess && defaultEngineMode === 'compare' ? 'internal' : defaultEngineMode
+  );
   const [timerMode, setTimerMode] = useState<TimerMode>(defaultTimerMode);
 
   const filtered = useMemo(
@@ -159,7 +181,12 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
 
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex-1">
-          <EngineSelectorStrip value={engineMode} onChange={setEngineMode} />
+          <EngineSelectorStrip
+            value={engineMode}
+            onChange={setEngineMode}
+            hasVipAccess={hasVipAccess}
+            onOpenPricing={onOpenPricing}
+          />
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3 liquid-glass-interactive shrink-0">
           <span className="text-xs font-semibold text-slate-900 whitespace-nowrap">Timer Mode</span>
@@ -259,6 +286,8 @@ interface TaskPracticeListViewProps {
   tasks: WritingTask[];
   defaultEngineMode?: AssessmentEngineMode;
   defaultTimerMode?: TimerMode;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
   onStartTask: (
     task: WritingTask,
     mode: PracticeMode,
@@ -272,13 +301,17 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
   tasks,
   defaultEngineMode = 'internal',
   defaultTimerMode = 'timed',
+  hasVipAccess = true,
+  onOpenPricing,
   onStartTask,
 }) => {
   const [format, setFormat] = useState<IeltsFormat>('academic');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [mode, setMode] = useState<PracticeMode>('practice');
   const [timerEnabled, setTimerEnabled] = useState<boolean>(defaultTimerMode === 'timed');
-  const [engineMode, setEngineMode] = useState<AssessmentEngineMode>(defaultEngineMode);
+  const [engineMode, setEngineMode] = useState<AssessmentEngineMode>(
+    !hasVipAccess && defaultEngineMode === 'compare' ? 'internal' : defaultEngineMode
+  );
 
   const defaultMinutes = taskNumber === 1 ? 20 : 40;
   const minWords = taskNumber === 1 ? 150 : 250;
@@ -426,7 +459,12 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
         </div>
       </div>
 
-      <EngineSelectorStrip value={engineMode} onChange={setEngineMode} />
+      <EngineSelectorStrip
+        value={engineMode}
+        onChange={setEngineMode}
+        hasVipAccess={hasVipAccess}
+        onOpenPricing={onOpenPricing}
+      />
 
       {/* Task Type Filter Tabs */}
       <div className="flex flex-wrap items-center gap-2">

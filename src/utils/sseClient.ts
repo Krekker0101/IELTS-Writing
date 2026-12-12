@@ -1,11 +1,12 @@
 import type { AnalysisProgressEvent } from '../types/ielts';
+import { authorizedFetch } from './apiFetch';
 
 export async function postSseStream<TResult>(
   url: string,
   body: unknown,
   onProgress: (event: AnalysisProgressEvent) => void
 ): Promise<TResult> {
-  const res = await fetch(url, {
+  const res = await authorizedFetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

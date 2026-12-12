@@ -10,6 +10,7 @@ import {
 import type { CoachPersona, CoachVoiceName, UserProfile } from '../types/ielts';
 import type { EvaluatedAchievement } from '../utils/achievements';
 import { AchievementsSection } from './AchievementsSection';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface SettingsViewProps {
   userProfile: UserProfile;
@@ -17,6 +18,8 @@ interface SettingsViewProps {
   onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   onAudioDeleted: () => Promise<void>;
   onAllUserDataCleared: () => Promise<void>;
+  onDeleteAccount?: (confirmText: 'DELETE') => Promise<{ ok: boolean; error?: string }>;
+  onOpenDiagnosticWizard?: () => void;
 }
 
 const VOICES: Array<{ id: CoachVoiceName; label: string }> = [
@@ -33,6 +36,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateProfile,
   onAudioDeleted,
   onAllUserDataCleared,
+  onDeleteAccount,
+  onOpenDiagnosticWizard,
 }) => {
   const [name, setName] = useState(userProfile.name);
   const [targetBand, setTargetBand] = useState(userProfile.targetBand);
@@ -47,6 +52,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmAudioWipe, setConfirmAudioWipe] = useState(false);
   const [confirmFullWipe, setConfirmFullWipe] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null);
+
+  const handleExportUserData = async () => {
+    setIsExporting(true);
+    try {
+      const res = await authorizedFetch('/api/user-data/export');
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ielts-lab-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,15 +194,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2">
-          {savedNotice ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-              <CheckCircle2 className="w-4 h-4" />
-              Сохранено
-            </span>
-          ) : (
-            <span />
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div className="flex items-center gap-3">
+            {savedNotice ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 className="w-4 h-4" />
+                Сохранено
+              </span>
+            ) : (
+              <span />
+            )}
+            {onOpenDiagnosticWizard && (
+              <button
+                type="button"
+                onClick={onOpenDiagnosticWizard}
+                className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+              >
+                Перепройти полную диагностику и пересчитать план →
+              </button>
+            )}
+          </div>
           <button
             type="submit"
             className="px-5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 cursor-pointer"
@@ -311,13 +350,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </label>
 
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
-          <a
-            href="/api/user-data/export"
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 rounded-xl hover:bg-slate-200"
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={handleExportUserData}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
-            Экспортировать все данные (JSON)
-          </a>
+            {isExporting ? 'Подготовка JSON…' : 'Экспортировать все данные (JSON)'}
+          </button>
 
           {!confirmAudioWipe ? (
             <button
@@ -364,6 +405,62 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Account Deletion (GDPR / Full Purge) */}
+      {onDeleteAccount && (
+        <div className="bg-red-50/40 border border-red-200 rounded-2xl p-6 space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-red-900 inline-flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-red-700" />
+              Удаление аккаунта (полный сброс)
+            </h2>
+            <p className="text-xs text-red-800 leading-relaxed">
+              Безвозвратно удаляет все ваши эссе, результаты оценки, Speaking-сессии,
+              аудиозаписи из облачного хранилища, журнал ошибок, учебный план, подписки и
+              учётную запись Firebase Auth. Перед удалением рекомендуется скачать JSON-экспорт выше.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <input
+              type="text"
+              value={deleteConfirmInput}
+              onChange={(e) => {
+                setDeleteConfirmInput(e.target.value);
+                setDeleteAccountError(null);
+              }}
+              placeholder="Введите DELETE для подтверждения"
+              aria-label="Подтверждение удаления аккаунта"
+              className="px-3.5 py-2 text-xs font-mono border border-red-200 bg-white rounded-xl sm:w-64"
+            />
+            <button
+              type="button"
+              disabled={deleteConfirmInput.trim() !== 'DELETE' || isDeletingAccount}
+              onClick={async () => {
+                setIsDeletingAccount(true);
+                setDeleteAccountError(null);
+                try {
+                  const res = await onDeleteAccount('DELETE');
+                  if (!res.ok) {
+                    setDeleteAccountError(
+                      res.error || 'Не удалось полностью удалить аккаунт.'
+                    );
+                  }
+                } finally {
+                  setIsDeletingAccount(false);
+                }
+              }}
+              className="px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+            >
+              {isDeletingAccount ? 'Удаление аккаунта…' : 'Удалить аккаунт навсегда'}
+            </button>
+          </div>
+
+          {deleteAccountError && (
+            <p className="text-xs font-medium text-red-700">{deleteAccountError}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 };

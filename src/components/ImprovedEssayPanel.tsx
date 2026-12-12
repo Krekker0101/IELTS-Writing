@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, BookOpen, CheckCircle2, Cpu, Loader2, Sparkles } from 'lucide-react';
+import { AlertCircle, BookOpen, CheckCircle2, Cpu, Crown, Loader2, Sparkles } from 'lucide-react';
 import type {
   EssayVersionGenerationMode,
   GeneratedEssayVersion,
   Submission,
   TaskNumber,
 } from '../types/ielts';
+import { authorizedFetch } from '../utils/apiFetch';
+import { VipUpgradePrompt } from './SubscriptionPricingView';
 
 interface ImprovedEssayPanelProps {
   submissionId: string;
@@ -14,12 +16,21 @@ interface ImprovedEssayPanelProps {
   existingVersions?: GeneratedEssayVersion[];
   defaultEngine: 'internal' | 'external';
   onSubmissionUpdated: (updated: Submission) => void;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
 }
+
+const VIP_ESSAY_MODES = new Set<EssayVersionGenerationMode>([
+  'band7_plus',
+  'band8_demo',
+  'model_answer',
+]);
 
 const MODE_LABELS: Array<{
   id: EssayVersionGenerationMode;
   label: string;
   desc: string;
+  vip?: boolean;
 }> = [
   {
     id: 'corrected',
@@ -35,16 +46,19 @@ const MODE_LABELS: Array<{
     id: 'band7_plus',
     label: 'Уровень Band 7.0+',
     desc: 'Демонстрирует устойчивую структуру, точные сравнения/аргументы и академический регистр.',
+    vip: true,
   },
   {
     id: 'band8_demo',
     label: 'Уровень Band 8.0+ Demo',
     desc: 'Образец высокого уровня со сложным синтаксисом и точной лексикой по теме.',
+    vip: true,
   },
   {
     id: 'model_answer',
     label: 'Model Answer',
     desc: 'Эталонный вариант ответа для сравнения структуры, обзора и аргументации.',
+    vip: true,
   },
 ];
 
@@ -55,15 +69,22 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
   existingVersions = [],
   defaultEngine,
   onSubmissionUpdated,
+  hasVipAccess = true,
+  onOpenPricing,
 }) => {
   const [selectedMode, setSelectedMode] = useState<EssayVersionGenerationMode>('corrected');
-  const [engine, setEngine] = useState<'internal' | 'external'>(defaultEngine);
+  const [engine, setEngine] = useState<'internal' | 'external'>(
+    !hasVipAccess && defaultEngine === 'external' ? 'internal' : defaultEngine
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [compareSideBySide, setCompareSideBySide] = useState(true);
   const [activeVersionId, setActiveVersionId] = useState<string | null>(
     existingVersions[0]?.id ?? null
   );
+
+  const selectedRequiresVip =
+    !hasVipAccess && (VIP_ESSAY_MODES.has(selectedMode) || engine === 'external');
 
   const activeVersion = useMemo(() => {
     if (existingVersions.length === 0) return null;
@@ -75,10 +96,14 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
   }, [existingVersions, activeVersionId, selectedMode, engine]);
 
   const handleGenerate = async () => {
+    if (selectedRequiresVip) {
+      onOpenPricing?.();
+      return;
+    }
     setErrorMsg(null);
     setIsGenerating(true);
     try {
-      const res = await fetch(`/api/submissions/${submissionId}/generate-version`, {
+      const res = await authorizedFetch(`/api/submissions/${submissionId}/generate-version`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -89,6 +114,10 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 403 && data?.code === 'VIP_REQUIRED') {
+          onOpenPricing?.();
+          return;
+        }
         throw new Error(data.error || 'Не удалось сгенерировать версию ответа.');
       }
       if (data.version) {
@@ -140,7 +169,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              External AI
+              External AI {!hasVipAccess && '· VIP'}
             </button>
           </div>
 
@@ -154,6 +183,11 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Генерация…
+              </>
+            ) : selectedRequiresVip ? (
+              <>
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+                Открыть VIP-генерацию
               </>
             ) : (
               <>
@@ -180,14 +214,31 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
                   : 'border-slate-200 bg-white hover:border-slate-300'
               }`}
             >
-              <p className={`text-xs font-semibold ${active ? 'text-blue-900' : 'text-slate-900'}`}>
-                {m.label}
-              </p>
+              <div className="flex items-center justify-between gap-1.5">
+                <p className={`text-xs font-semibold ${active ? 'text-blue-900' : 'text-slate-900'}`}>
+                  {m.label}
+                </p>
+                {m.vip && !hasVipAccess && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#FF4B3A] shrink-0">
+                    <Crown className="w-3 h-3" />
+                    VIP
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-slate-600 mt-1 leading-snug">{m.desc}</p>
             </button>
           );
         })}
       </div>
+
+      {selectedRequiresVip && (
+        <VipUpgradePrompt
+          compact
+          featureTitle="Эталоны Band 7.0+ / Band 8.0+ / Model Answer и External AI (VIP)"
+          featureDescription="Бесплатно доступны режимы Corrected и Improved на внутреннем движке. Переработка вашего текста до уровня Band 7.0–8.0+ и генерация эталонных Model Answer открываются с VIP-подпиской."
+          onOpenPricing={() => onOpenPricing?.()}
+        />
+      )}
 
       {errorMsg && (
         <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-center gap-2">

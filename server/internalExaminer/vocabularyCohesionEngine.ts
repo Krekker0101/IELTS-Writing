@@ -330,7 +330,7 @@ export function analyzeVocabularyAndCohesion(
     validContentWords.length > 0 ? Number((basicHits.length / validContentWords.length).toFixed(2)) : 0;
 
   // Prompt-word lifting vs paraphrasing
-  const promptTokens = (options.promptText.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(
+  const promptTokens = ((options.promptText ?? '').toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(
     (w) => !STOP_WORDS.has(w)
   );
   const promptSet = new Set(promptTokens);

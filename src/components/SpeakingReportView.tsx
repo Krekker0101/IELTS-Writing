@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -10,6 +10,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { SpeakingSessionRecord, UserProfile } from '../types/ielts';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface SpeakingReportViewProps {
   session: SpeakingSessionRecord;
@@ -30,6 +31,66 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
 }) => {
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const [drillPlayingId, setDrillPlayingId] = useState<string | null>(null);
+  const [resolvedAudioUrls, setResolvedAudioUrls] = useState<Record<string, string>>({});
+  const [audioLoadingIds, setAudioLoadingIds] = useState<Record<string, boolean>>({});
+  const [audioErrorIds, setAudioErrorIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const createdBlobUrls: string[] = [];
+
+    const turnsWithPath = session.turns.filter(
+      (t) => !t.audioDataUrl && Boolean(t.audioPath)
+    );
+
+    if (turnsWithPath.length === 0) {
+      setResolvedAudioUrls({});
+      setAudioLoadingIds({});
+      setAudioErrorIds({});
+      return;
+    }
+
+    const loadingMap: Record<string, boolean> = {};
+    for (const t of turnsWithPath) {
+      loadingMap[t.id] = true;
+    }
+    setAudioLoadingIds(loadingMap);
+    setAudioErrorIds({});
+
+    void Promise.all(
+      turnsWithPath.map(async (turn) => {
+        try {
+          const res = await authorizedFetch(
+            `/api/speaking/audio/${encodeURIComponent(session.id)}/${encodeURIComponent(turn.id)}`
+          );
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const blob = await res.blob();
+          const objectUrl = URL.createObjectURL(blob);
+          createdBlobUrls.push(objectUrl);
+          if (!cancelled) {
+            setResolvedAudioUrls((prev) => ({ ...prev, [turn.id]: objectUrl }));
+          }
+        } catch {
+          if (!cancelled) {
+            setAudioErrorIds((prev) => ({ ...prev, [turn.id]: true }));
+          }
+        } finally {
+          if (!cancelled) {
+            setAudioLoadingIds((prev) => ({ ...prev, [turn.id]: false }));
+          }
+        }
+      })
+    );
+
+    return () => {
+      cancelled = true;
+      for (const u of createdBlobUrls) {
+        URL.revokeObjectURL(u);
+      }
+    };
+  }, [session.id, session.turns]);
 
   const handleJumpToTime = (turnId: string, sec: number, speed = 1.0) => {
     const el = audioRefs.current[turnId];
@@ -42,7 +103,7 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
   const handlePlayModelPronunciation = async (annId: string, phrase: string) => {
     setDrillPlayingId(annId);
     try {
-      const res = await fetch('/api/speaking/tts', {
+      const res = await authorizedFetch('/api/speaking/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -126,12 +187,115 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
 
         <div className="shrink-0 text-center md:text-right bg-slate-50 border border-slate-200 rounded-2xl px-6 py-4">
           <p className="text-xs text-slate-500 font-medium">Примерный балл платформы</p>
-          <p className="text-4xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-            {evaluation.speakingBand.toFixed(1)}
+          <div className="flex items-baseline justify-center md:justify-end gap-2 mt-1">
+            <p className="text-4xl font-bold font-mono tabular-nums text-slate-900">
+              {evaluation.speakingBand.toFixed(1)}
+            </p>
+            <span className="text-xs font-mono tabular-nums text-slate-500">
+              ({(evaluation.bandLow ?? Math.max(0, evaluation.speakingBand - 0.5)).toFixed(1)}–
+              {(evaluation.bandHigh ?? Math.min(9, evaluation.speakingBand + 0.5)).toFixed(1)})
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Оценка ИИ, приблизительная · Не официальный сертификат IELTS
           </p>
-          <p className="text-[11px] text-slate-400 mt-1">AI estimate (не официальный IELTS)</p>
+          {(evaluation.model_used || evaluation.modelVersion) && (
+            <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+              {evaluation.model_used ?? evaluation.modelVersion}
+            </p>
+          )}
         </div>
       </div>
+
+      {/* Objective Speech Metrics Telemetry */}
+      {(() => {
+        const computedTurns = session.turns;
+        const totalWords =
+          evaluation.objectiveMetrics?.totalWordsCount ??
+          computedTurns.reduce(
+            (sum, t) =>
+              sum +
+              (t.fluencySignals.totalWordsCount ??
+                (t.transcript.trim() ? t.transcript.trim().split(/\s+/).length : 0)),
+            0
+          );
+        const totalDuration =
+          session.durationSec ||
+          computedTurns.reduce((sum, t) => sum + Math.max(0, t.durationSec || 0), 0);
+        const avgWpm =
+          evaluation.objectiveMetrics?.avgWpm ??
+          (totalDuration > 0 ? Math.round((totalWords / totalDuration) * 60) : 0);
+        const totalPauses =
+          evaluation.objectiveMetrics?.totalLongPauses ??
+          computedTurns.reduce((sum, t) => sum + (t.fluencySignals.longPausesCount || 0), 0);
+        const totalPauseSec =
+          evaluation.objectiveMetrics?.totalPauseDurationSec ??
+          Number(
+            computedTurns
+              .reduce((sum, t) => sum + (t.fluencySignals.pauseDurationEstimateSec || 0), 0)
+              .toFixed(1)
+          );
+        const totalFillers =
+          evaluation.objectiveMetrics?.totalFillerWords ??
+          computedTurns.reduce((sum, t) => sum + (t.fluencySignals.fillerWordsCount || 0), 0);
+        const ttr = evaluation.objectiveMetrics?.lexicalDiversityTtr;
+        const uniqueWords = evaluation.objectiveMetrics?.uniqueWordsCount;
+        const topFillers = evaluation.objectiveMetrics?.topFillerWords ?? [];
+
+        return (
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900">
+                Объективные метрики речи (расчёт по транскрипту и времени)
+              </h2>
+              <span className="text-[11px] font-mono text-slate-500">
+                {totalWords} слов · {totalDuration} сек
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                <p className="text-[11px] text-slate-500">Средний темп (WPM)</p>
+                <p className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                  {avgWpm} <span className="text-xs font-normal text-slate-500">сл/мин</span>
+                </p>
+              </div>
+              <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                <p className="text-[11px] text-slate-500">Лексическое разнообразие (TTR)</p>
+                <p className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                  {typeof ttr === 'number' ? `${Math.round(ttr * 100)}%` : '—'}
+                  {typeof uniqueWords === 'number' && (
+                    <span className="text-xs font-normal text-slate-500 ml-1.5">
+                      ({uniqueWords} уник.)
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                <p className="text-[11px] text-slate-500">Длинные паузы</p>
+                <p className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                  {totalPauses}
+                  {totalPauseSec > 0 && (
+                    <span className="text-xs font-normal text-slate-500 ml-1.5">
+                      (~{totalPauseSec} сек)
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                <p className="text-[11px] text-slate-500">Слова-филлеры</p>
+                <p className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                  {totalFillers}
+                  {topFillers.length > 0 && (
+                    <span className="text-[11px] font-normal text-slate-500 ml-1.5">
+                      ({topFillers.slice(0, 3).join(', ')})
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 4 Official Criteria */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -144,10 +308,34 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">{c.explanation}</p>
+            {Array.isArray(c.evidenceQuotes) && c.evidenceQuotes.length > 0 && (
+              <div className="bg-blue-50/60 border border-blue-200/80 rounded-lg px-3 py-2 space-y-1">
+                <p className="text-[11px] font-semibold text-blue-900">Цитаты из речи:</p>
+                <ul className="space-y-1 text-xs text-slate-700">
+                  {c.evidenceQuotes.slice(0, 3).map((q, qi) => (
+                    <li key={qi} className="italic border-l-2 border-blue-300 pl-2">
+                      «{q}»
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {c.whyNotHigherBand && (
+              <p className="text-xs text-slate-700 bg-amber-50/60 border border-amber-200/80 rounded-lg px-3 py-2 leading-relaxed">
+                <span className="font-semibold text-amber-900">Что мешает +0.5 выше: </span>
+                {c.whyNotHigherBand}
+              </p>
+            )}
             {c.strengths.length > 0 && (
               <div className="text-xs">
                 <span className="font-semibold text-emerald-700">Сильные стороны: </span>
                 <span className="text-slate-700">{c.strengths.join('; ')}</span>
+              </div>
+            )}
+            {c.weaknesses.length > 0 && (
+              <div className="text-xs">
+                <span className="font-semibold text-amber-800">Недостатки: </span>
+                <span className="text-slate-600">{c.weaknesses.join('; ')}</span>
               </div>
             )}
             {c.nextBandSteps.length > 0 && (
@@ -187,7 +375,11 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
       {/* Turn-by-turn Audio, Fluency Signals & Timestamped Annotations */}
       <div className="space-y-5">
         <h2 className="text-xl font-bold text-slate-900">Разбор по ответам и таймкодам</h2>
-        {session.turns.map((turn, idx) => (
+        {session.turns.map((turn, idx) => {
+          const playableAudioSrc = turn.audioDataUrl || resolvedAudioUrls[turn.id];
+          const hasStoredAudio = Boolean(turn.audioDataUrl || turn.audioPath);
+
+          return (
           <div
             key={turn.id}
             className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
@@ -210,7 +402,15 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
                 <p className="text-[11px] text-slate-500">WPM (темп)</p>
               </div>
               <div>
-                <p className="font-mono font-bold text-slate-900">{turn.fluencySignals.longPausesCount}</p>
+                <p className="font-mono font-bold text-slate-900">
+                  {turn.fluencySignals.longPausesCount}
+                  {typeof turn.fluencySignals.pauseDurationEstimateSec === 'number' &&
+                    turn.fluencySignals.pauseDurationEstimateSec > 0 && (
+                      <span className="text-[10px] font-normal text-slate-500 ml-1">
+                        (~{turn.fluencySignals.pauseDurationEstimateSec}s)
+                      </span>
+                    )}
+                </p>
                 <p className="text-[11px] text-slate-500">Длин. паузы</p>
               </div>
               <div>
@@ -222,20 +422,27 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
                 <p className="text-[11px] text-slate-500">Самоиспр.</p>
               </div>
               <div>
-                <p className="font-mono font-bold text-slate-900">{turn.fluencySignals.repetitionsCount}</p>
-                <p className="text-[11px] text-slate-500">Повторы</p>
+                <p className="font-mono font-bold text-slate-900">
+                  {turn.fluencySignals.repetitionsCount}
+                  {typeof turn.fluencySignals.lexicalDiversityTtr === 'number' && (
+                    <span className="text-[10px] font-normal text-slate-500 ml-1">
+                      · TTR {Math.round(turn.fluencySignals.lexicalDiversityTtr * 100)}%
+                    </span>
+                  )}
+                </p>
+                <p className="text-[11px] text-slate-500">Повторы / TTR</p>
               </div>
             </div>
 
             {/* Audio Player with 0.75x drill toggle */}
-            {turn.audioDataUrl ? (
+            {playableAudioSrc ? (
               <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
                 <audio
                   ref={(el) => {
                     audioRefs.current[turn.id] = el;
                   }}
                   controls
-                  src={turn.audioDataUrl}
+                  src={playableAudioSrc}
                   className="h-9 flex-1 min-w-[220px]"
                 />
                 <button
@@ -246,9 +453,18 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
                   Слушать 0.75x
                 </button>
               </div>
+            ) : hasStoredAudio && audioLoadingIds[turn.id] ? (
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Загрузка аудиозаписи из хранилища…</span>
+              </div>
+            ) : hasStoredAudio && audioErrorIds[turn.id] ? (
+              <p className="text-xs text-slate-400">
+                Срок хранения аудиозаписи истёк или файл удалён (транскрипт и разбор сохранены).
+              </p>
             ) : (
               <p className="text-xs text-slate-400">
-                Аудиозапись не сохранена согласно настройкам приватности (транскрипт и разбор сохранены).
+                Аудиозапись не сохранена или срок её хранения истёк (транскрипт и разбор сохранены).
               </p>
             )}
 
@@ -282,7 +498,7 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        {turn.audioDataUrl && (
+                        {playableAudioSrc && (
                           <button
                             type="button"
                             onClick={() => handleJumpToTime(turn.id, ann.startSec, 1.0)}
@@ -328,7 +544,8 @@ export const SpeakingReportView: React.FC<SpeakingReportViewProps> = ({
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

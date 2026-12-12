@@ -161,6 +161,7 @@ export interface CriterionAssessment {
   name: string;
   band: number;
   explanation: string;
+  evidenceQuotes?: string[];
   matchedDescriptorPhrases?: string[];
   whyNotHigherBand?: string;
   strengths: string[];
@@ -292,6 +293,8 @@ export interface GeneratedEssayVersion {
   id: string;
   mode: EssayVersionGenerationMode;
   engineUsed: AssessmentEngineId;
+  model_used?: string;
+  prompt_version?: string;
   text: string;
   keyChanges: EssayVersionChange[];
   disclaimer: string;
@@ -390,6 +393,8 @@ export interface FlowAndCohesionCritique {
 
 export interface TaskEvaluation {
   taskBand: number;
+  bandLow?: number;
+  bandHigh?: number;
   criteria: CriterionAssessment[];
   summary: string;
   topPriorities: string[];
@@ -400,6 +405,8 @@ export interface TaskEvaluation {
   revisionDiff?: RevisionDiffSummary;
   engineUsed?: AssessmentEngineId;
   modelVersion?: string;
+  model_used?: string;
+  prompt_version?: string;
   engineMeta?: EngineSubScores;
   taskRecognition?: TaskRecognitionSummary;
   sentenceAnalysis?: SentenceAnalysisItem[];
@@ -511,6 +518,8 @@ export interface PersonalizedExercise {
   explanation: string;
   completed?: boolean;
   answeredCorrectly?: boolean;
+  model_used?: string;
+  prompt_version?: string;
 }
 
 export interface VocabularyFlashcard {
@@ -525,6 +534,8 @@ export interface VocabularyFlashcard {
   mastered: boolean;
   reviewCount: number;
   createdAt: string;
+  model_used?: string;
+  prompt_version?: string;
 }
 
 export interface DailyTip {
@@ -540,6 +551,8 @@ export interface DailyTip {
   basedOnCount: number;
   errorCountSnapshot: number;
   generatedAt: string;
+  model_used?: string;
+  prompt_version?: string;
 }
 
 export interface ComplaintRecord {
@@ -555,12 +568,14 @@ export interface ComplaintRecord {
   createdAt: string;
 }
 
+export type ExternalModelProfile = 'primary' | 'fast';
+
 export interface EvaluationSettings {
   feedbackLanguage: 'ru' | 'en';
   strictness: 'standard' | 'strict';
   customExaminerNote: string;
   preferredEngine?: AssessmentEngineMode;
-  externalModel?: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+  externalModel?: ExternalModelProfile;
   timerMode?: TimerMode;
 }
 
@@ -568,9 +583,11 @@ export interface AiUsageRecord {
   id: string;
   endpoint: string;
   model: string;
+  promptVersion?: string;
   promptTokens: number;
   outputTokens: number;
   totalTokens: number;
+  audioSeconds?: number;
   latencyMs: number;
   estimatedCostUsd: number;
   status: 'success' | 'error';
@@ -647,6 +664,8 @@ export interface SpeakingQuestionItem {
   id: string;
   text: string;
   source: 'user' | 'ai' | 'platform';
+  model_used?: string;
+  prompt_version?: string;
 }
 
 export interface SpeakingCueCard {
@@ -701,10 +720,31 @@ export interface SpeakingTurnAnnotation {
 
 export interface FluencySignals {
   estimatedWpm: number;
+  wordsPerMinute?: number;
   longPausesCount: number;
+  pauseDurationEstimateSec?: number;
+  avgPauseDurationSec?: number;
   fillerWordsCount: number;
+  fillerWordsDetected?: string[];
   selfCorrectionsCount: number;
   repetitionsCount: number;
+  totalWordsCount?: number;
+  uniqueWordsCount?: number;
+  lexicalDiversityTtr?: number;
+  confidenceScore?: number;
+  confidenceNote?: string;
+}
+
+export interface SpeakingObjectiveMetricsSummary {
+  avgWpm: number;
+  totalWordsCount: number;
+  uniqueWordsCount: number;
+  lexicalDiversityTtr: number;
+  totalFillerWords: number;
+  topFillerWords: string[];
+  totalLongPauses: number;
+  totalPauseDurationSec: number;
+  avgPauseDurationSec: number;
 }
 
 export interface SpeakingTurnRecord {
@@ -712,6 +752,7 @@ export interface SpeakingTurnRecord {
   part: SpeakingPartNumber;
   questionText: string;
   audioDataUrl?: string;
+  audioPath?: string;
   durationSec: number;
   transcript: string;
   uncertainWords: string[];
@@ -722,6 +763,8 @@ export interface SpeakingTurnRecord {
 
 export interface SpeakingEvaluation {
   speakingBand: number;
+  bandLow?: number;
+  bandHigh?: number;
   isPartialPractice: boolean;
   criteria: CriterionAssessment[];
   summary: string;
@@ -730,6 +773,9 @@ export interface SpeakingEvaluation {
   nextRecommendedExercise: string;
   coachObservation?: string;
   uncertaintyNote?: string;
+  objectiveMetrics?: SpeakingObjectiveMetricsSummary;
+  model_used?: string;
+  prompt_version?: string;
 }
 
 export interface FocusEventRecord {
@@ -778,10 +824,181 @@ export interface UnlockedAchievement {
   unlockedAt: string;
 }
 
+export type DiagnosticSkillKey = 'listening' | 'reading' | 'writing' | 'speaking';
+
+export interface SkillBandsMap {
+  listening: number;
+  reading: number;
+  writing: number;
+  speaking: number;
+}
+
+export type DiagnosticPurpose = 'university' | 'immigration' | 'career' | 'personal';
+export type PreferredTimeOfDay = 'morning' | 'afternoon' | 'evening' | 'flexible';
+export type DiagnosticLevelSource =
+  | 'official_ielts'
+  | 'mock_test'
+  | 'mini_diagnostic'
+  | 'self_estimate';
+
+export interface MiniDiagnosticSubmission {
+  grammarChoiceIndex?: number;
+  vocabChoiceIndex?: number;
+  strategyChoiceIndex?: number;
+  writingSampleText?: string;
+  speakingConfidenceLevel?: 'low' | 'moderate' | 'high';
+  readingSpeedComfort?: 'struggle_time' | 'moderate' | 'comfortable';
+}
+
+export interface DiagnosticIntakePayload {
+  learnerName: string;
+  format: IeltsFormat;
+  purpose: DiagnosticPurpose;
+  examDate: string;
+  dailyGoalMinutes: number;
+  preferredTimeOfDay: PreferredTimeOfDay;
+  taperDaysBeforeExam: 2 | 3;
+  restDays: string[];
+  currentOverallBand: number;
+  skillBands: SkillBandsMap;
+  targetBand: number;
+  targetSkillMinimums: SkillBandsMap;
+  levelSource: DiagnosticLevelSource;
+  weaknesses: string[];
+  miniDiagnostic?: MiniDiagnosticSubmission;
+}
+
+export interface PersonalizedRoadmapPhase {
+  phaseNumber: number;
+  title: string;
+  dateRangeLabel: string;
+  durationDays: number;
+  primaryFocusSkills: DiagnosticSkillKey[];
+  targetOutcome: string;
+  weeklyRoutineSummary: string;
+  keyDrills: Array<{
+    skill: DiagnosticSkillKey;
+    title: string;
+    platformRoute?: string;
+    frequencyPerWeek: number;
+  }>;
+}
+
+export interface AiDiagnosticPriority {
+  skill: DiagnosticSkillKey;
+  title: string;
+  reason: string;
+  roiImpact: 'high' | 'medium';
+  recommendedAction: string;
+  targetRoute?: string;
+}
+
+export interface AiDiagnosticAnalysis {
+  analyzedAt: string;
+  engine: 'external_ai' | 'analytical_engine';
+  model_used?: string;
+  prompt_version?: string;
+  calibratedCurrentBand: number;
+  calibratedSkillBands: SkillBandsMap;
+  miniTestScorePercent?: number;
+  miniTestWritingEstimate?: number;
+  miniTestNote?: string;
+  totalDaysRemaining: number;
+  totalStudyHoursAvailable: number;
+  requiredHoursEstimate: number;
+  weeklyBandGainNeeded: number;
+  feasibilityVerdict: 'optimal' | 'intensive' | 'stretch';
+  feasibilityHeadline: string;
+  feasibilityExplanation: string;
+  recommendedDailyMinutes: number;
+  dailyMinuteSplit: SkillBandsMap;
+  topPriorities: AiDiagnosticPriority[];
+  bottlenecksSummary: string;
+  personalizedPhases: PersonalizedRoadmapPhase[];
+  coachAdvice: string;
+}
+
+export interface AdaptiveSkillFocusItem {
+  skill: DiagnosticSkillKey;
+  measuredBand: number | null;
+  effectiveBand: number;
+  targetBand: number;
+  gapToTarget: number;
+  weightPercent: number;
+  allocatedMinutes: number;
+  focusReason: string;
+}
+
+export interface AdaptiveErrorTrendSummary {
+  subRule: string;
+  category: AnnotationCategory;
+  occurrences: number;
+  normalizedPer1000Words: number;
+  trend: 'worsening' | 'persistent' | 'improving';
+  recommendedRoute: string;
+  drillTitle: string;
+}
+
+export interface AdaptiveTrainingPlanSummary {
+  generatedAt: string;
+  triggerSource:
+    | 'auto_submission'
+    | 'auto_speaking'
+    | 'auto_error_journal'
+    | 'manual_recalculate';
+  submissionsAnalyzed: number;
+  speakingSessionsAnalyzed: number;
+  activeErrorsCount: number;
+  writingTrendDelta: number | null;
+  speakingTrendDelta: number | null;
+  calibratedOverallBand: number;
+  targetOverallBand: number;
+  primaryFocusSkill: DiagnosticSkillKey;
+  secondaryFocusSkill: DiagnosticSkillKey;
+  headline: string;
+  rationale: string;
+  weakestWritingCriteria: Array<{ name: string; averageBand: number }>;
+  weakestSpeakingCriteria: Array<{ name: string; averageBand: number }>;
+  topErrorTrends: AdaptiveErrorTrendSummary[];
+  dailySkillFocus: AdaptiveSkillFocusItem[];
+  priorityTodayDrills: Array<{
+    skill: DiagnosticSkillKey;
+    title: string;
+    details: string;
+    minutes: number;
+    targetRoute: string;
+    badge: string;
+  }>;
+}
+
+export interface UserStudyPlanState {
+  learnerName: string;
+  format: IeltsFormat;
+  currentBand: number;
+  targetBand: number;
+  skillBands: SkillBandsMap;
+  targetSkillMinimums: SkillBandsMap;
+  examDate: string;
+  dailyGoalMinutes: number;
+  preferredTimeOfDay: PreferredTimeOfDay;
+  taperDaysBeforeExam: 2 | 3;
+  restDays: string[];
+  completedTasks: Record<string, boolean>;
+  dayNotes: Record<string, string>;
+  aiAnalysis?: AiDiagnosticAnalysis | null;
+  adaptiveFocus?: AdaptiveTrainingPlanSummary | null;
+  updatedAt: string;
+}
+
 export interface UserProfile {
   name: string;
+  email?: string;
+  photoUrl?: string;
+  onboardingCompleted?: boolean;
   format: IeltsFormat;
   currentBand?: number;
+  skillBands?: SkillBandsMap;
+  targetSkillMinimums?: SkillBandsMap;
   targetBand: number;
   examDate: string;
   taperDaysBeforeExam?: 2 | 3;
@@ -796,6 +1013,7 @@ export interface UserProfile {
   streakDays: number;
   xp: number;
   lastActiveDate: string;
+  activityDates?: string[];
   completedDailyTaskIds: string[];
   fontSize: 'normal' | 'large';
   highContrast: boolean;
@@ -818,6 +1036,143 @@ export interface LeaderboardEntry {
   isCurrentUser?: boolean;
 }
 
+export type SubscriptionPlanId = 'free' | 'sprint' | 'standard' | 'pro' | 'staff';
+export type SubscriptionSource = 'payment' | 'gift' | 'promo' | 'staff';
+
+export interface PlanLimits {
+  compareEngines: boolean;
+  externalEssayVersions: boolean;
+  contextualGrammar: boolean;
+  liveVoiceCoach: boolean;
+  flashcardsFromDrafts: boolean;
+  priorityExternalModel: boolean;
+  dailyExternalAiRequests: number;
+  dailyEssayChecks: number;
+  dailyLiveCoachMinutes: number;
+  maxEssayWordsTask1: number;
+  maxEssayWordsTask2: number;
+}
+
+export interface UserEntitlements {
+  isVip: boolean;
+  plan: SubscriptionPlanId;
+  expiresAt: string | null;
+  source: SubscriptionSource | null;
+  limits: PlanLimits;
+}
+
+export interface UserSubscriptionSummary {
+  tier: 'free' | 'sprint' | 'standard' | 'pro';
+  status: 'inactive' | 'active' | 'gifted' | 'expired';
+  period?: 'days' | 'week' | 'month' | 'year' | null;
+  durationDays?: number | null;
+  startedAt?: string | null;
+  expiresAt?: string | null;
+  daysLeft: number | null;
+  source?: SubscriptionSource | null;
+  giftedByEmail?: string | null;
+  giftNote?: string | null;
+}
+
+export interface UserAccessState {
+  userId: number;
+  email: string;
+  role: 'user' | 'manager' | 'admin';
+  isPrimaryAdmin: boolean;
+  isAdmin: boolean;
+  isManager: boolean;
+  hasVipAccess: boolean;
+  isFreeAdminAccess: boolean;
+  countryCode: string;
+  currencyCode: string;
+  subscription: UserSubscriptionSummary;
+  entitlements?: UserEntitlements;
+}
+
+export interface AdminUserRow {
+  id: number;
+  email: string;
+  displayName: string | null;
+  photoUrl: string | null;
+  role: 'user' | 'manager' | 'admin';
+  isPrimaryAdmin: boolean;
+  countryCode: string;
+  currencyCode: string;
+  onboardingCompleted: boolean;
+  subscription: UserSubscriptionSummary;
+  hasVipAccess: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffAssignmentRow {
+  id: number;
+  email: string;
+  role: 'admin' | 'manager';
+  assignedByEmail: string;
+  note: string | null;
+  isActiveUser: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUsersAnalyticsResponse {
+  totalUsers: number;
+  vipUsersCount: number;
+  giftedUsersCount: number;
+  adminUsersCount: number;
+  managerUsersCount: number;
+  byCountry: Array<{
+    countryCode: string;
+    countryNameRu: string;
+    currencyCode: string;
+    count: number;
+    vipCount: number;
+  }>;
+  byTariff: Array<{
+    tierKey: string;
+    labelRu: string;
+    count: number;
+  }>;
+  users: AdminUserRow[];
+  staffAssignments: StaffAssignmentRow[];
+}
+
+export interface PromoCodeRow {
+  id: number;
+  code: string;
+  tier: 'sprint' | 'standard' | 'pro';
+  period: 'days' | 'week' | 'month' | 'year';
+  durationDays: number;
+  maxUses: number | null;
+  usedCount: number;
+  isActive: boolean;
+  note: string | null;
+  createdByEmail: string;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminPromoCodesResponse {
+  totalCodes: number;
+  activeCodesCount: number;
+  totalRedemptionsCount: number;
+  promoCodes: PromoCodeRow[];
+}
+
+export interface PromoRedemptionResult {
+  ok: boolean;
+  access: UserAccessState;
+  promo: {
+    code: string;
+    tier: 'sprint' | 'standard' | 'pro';
+    period: 'days' | 'week' | 'month' | 'year';
+    durationDays: number;
+  };
+  message: string;
+}
+
 export interface AppDatabase {
   tasks: WritingTask[];
   mockTests: MockTest[];
@@ -836,6 +1191,9 @@ export interface AppDatabase {
   dailyTip?: DailyTip | null;
   aiUsageLog?: AiUsageRecord[];
   lastCalibration?: CalibrationReport | null;
+  diagnosticIntake?: DiagnosticIntakePayload | null;
+  studyPlan?: UserStudyPlanState | null;
+  access?: UserAccessState;
 }
 
 export interface AnalysisProgressEvent {
@@ -899,6 +1257,8 @@ export interface MasteryQuizQuestion {
   explanation: string;
   occurrences: number;
   taskTitle?: string;
+  model_used?: string;
+  prompt_version?: string;
 }
 
 export interface MasteryQuizPayload {
@@ -906,5 +1266,7 @@ export interface MasteryQuizPayload {
   questions: MasteryQuizQuestion[];
   engine: 'internal' | 'external';
   sourceWords: string[];
+  model_used?: string;
+  prompt_version?: string;
   createdAt: string;
 }

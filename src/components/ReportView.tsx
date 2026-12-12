@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Cpu,
+  Crown,
   Edit3,
   Flag,
   Layers,
@@ -38,6 +39,7 @@ import { TimeDistributionPanel } from './TimeDistributionPanel';
 import { useAIStatus } from '../contexts/AIStatusContext';
 import { buildCriterionTooltipModel } from '../utils/ieltsBandDescriptors';
 import { postSseStream } from '../utils/sseClient';
+import { authorizedFetch } from '../utils/apiFetch';
 
 interface ReportViewProps {
   submission: Submission;
@@ -47,6 +49,8 @@ interface ReportViewProps {
   onSubmissionUpdated: (updated: Submission) => void;
   onRepeatTask: (task: WritingTask) => void;
   onPracticeSimilar: (task: WritingTask) => void;
+  hasVipAccess?: boolean;
+  onOpenPricing?: () => void;
 }
 
 type FilterBucket = 'all' | 'grammar' | 'vocabulary' | 'logic_data' | 'structure' | 'suggestions';
@@ -92,6 +96,8 @@ export const ReportView: React.FC<ReportViewProps> = ({
   onSubmissionUpdated,
   onRepeatTask,
   onPracticeSimilar,
+  hasVipAccess = true,
+  onOpenPricing,
 }) => {
   const hasT1 = Boolean(submission.task1);
   const hasT2 = Boolean(submission.task2);
@@ -125,8 +131,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
   // Improve My Writing / Revision Editor state
   const [isRevising, setIsRevising] = useState(false);
   const [revisedDraft, setRevisedDraft] = useState('');
+  const initialRevEngine = submission.engineMode ?? preferredEngine ?? 'internal';
   const [revisionEngineMode, setRevisionEngineMode] = useState<AssessmentEngineMode>(
-    submission.engineMode ?? preferredEngine ?? 'internal'
+    !hasVipAccess && initialRevEngine === 'compare' ? 'internal' : initialRevEngine
   );
   const { beginProcessing, updateProcessing, endProcessing } = useAIStatus();
   const [isSubmittingRevision, setIsSubmittingRevision] = useState(false);
@@ -146,7 +153,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
   const handleToggleBookmark = async () => {
     setIsTogglingBookmark(true);
     try {
-      const res = await fetch(`/api/submissions/${submission.id}/bookmark`, {
+      const res = await authorizedFetch(`/api/submissions/${submission.id}/bookmark`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookmarked: !submission.bookmarked }),
@@ -229,7 +236,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
     if (!activePart) return;
     setResolvingAnnId(annId);
     try {
-      const res = await fetch(`/api/submissions/${submission.id}/annotations/${annId}`, {
+      const res = await authorizedFetch(`/api/submissions/${submission.id}/annotations/${annId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -300,7 +307,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
   const handleSendComplaint = async () => {
     if (!complaintTarget || !complaintReason.trim() || !activePart) return;
     try {
-      const res = await fetch('/api/complaints', {
+      const res = await authorizedFetch('/api/complaints', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -324,12 +331,16 @@ export const ReportView: React.FC<ReportViewProps> = ({
   };
 
   const handleEnrichContextualGrammar = async () => {
+    if (!hasVipAccess) {
+      onOpenPricing?.();
+      return;
+    }
     if (!activePart || !activeRevision || isEnrichingContext) return;
     setIsEnrichingContext(true);
     setContextEnrichError(null);
     beginProcessing('Контекстный грамматический разбор IELTS', 1);
     try {
-      const res = await fetch(`/api/submissions/${submission.id}/contextual-grammar`, {
+      const res = await authorizedFetch(`/api/submissions/${submission.id}/contextual-grammar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -339,6 +350,10 @@ export const ReportView: React.FC<ReportViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 403 && data?.code === 'VIP_REQUIRED') {
+          onOpenPricing?.();
+          return;
+        }
         throw new Error(data.error || 'Не удалось выполнить контекстный ИИ-анализ.');
       }
       onSubmissionUpdated(data.submission as Submission);
@@ -535,11 +550,21 @@ export const ReportView: React.FC<ReportViewProps> = ({
               <p className="text-[11px] text-slate-500">
                 Task {activePart.taskNumber} Band (v{activeRevision.version})
               </p>
-              <p className="text-3xl font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
-                {evalData.taskBand.toFixed(1)}
-              </p>
+              <div className="flex items-baseline gap-2.5 mt-0.5">
+                <p className="text-3xl font-semibold font-mono tabular-nums text-slate-900">
+                  {evalData.taskBand.toFixed(1)}
+                </p>
+                <span className="text-xs font-mono tabular-nums text-slate-500">
+                  ({(evalData.bandLow ?? Math.max(0, evalData.taskBand - 0.5)).toFixed(1)}–
+                  {(evalData.bandHigh ?? Math.min(9, evalData.taskBand + 0.5)).toFixed(1)})
+                </span>
+              </div>
               <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
                 {activeRevision.wordCount} слов
+                {(evalData.model_used || evalData.modelVersion) ? ` · ${evalData.model_used ?? evalData.modelVersion}` : ''}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1">
+                Оценка ИИ, приблизительная · Не официальный сертификат IELTS
               </p>
             </div>
           </div>
@@ -812,18 +837,26 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 ).map((opt) => {
                   const Icon = opt.icon;
                   const active = revisionEngineMode === opt.id;
+                  const locked = opt.id === 'compare' && !hasVipAccess;
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       disabled={isSubmittingRevision}
-                      onClick={() => setRevisionEngineMode(opt.id)}
+                      onClick={() => {
+                        if (locked) {
+                          onOpenPricing?.();
+                          return;
+                        }
+                        setRevisionEngineMode(opt.id);
+                      }}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
                         active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                       }`}
                     >
                       <Icon className="w-3 h-3" />
                       {opt.label}
+                      {locked && <Crown className="w-3 h-3 text-[#FF4B3A]" />}
                     </button>
                   );
                 })}
@@ -938,6 +971,11 @@ export const ReportView: React.FC<ReportViewProps> = ({
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           {isRuEval ? 'Анализируем контекст…' : 'Analyzing context…'}
+                        </>
+                      ) : !hasVipAccess ? (
+                        <>
+                          <Crown className="w-3.5 h-3.5 text-amber-300" />
+                          {isRuEval ? 'Контекстный ИИ-разбор (VIP)' : 'AI Context Analysis (VIP)'}
                         </>
                       ) : (
                         <>
@@ -1372,10 +1410,24 @@ export const ReportView: React.FC<ReportViewProps> = ({
                           </div>
                         </div>
                         <p className="text-sm text-slate-700 leading-relaxed">{c.explanation}</p>
+                        {Array.isArray(c.evidenceQuotes) && c.evidenceQuotes.length > 0 && (
+                          <div className="bg-blue-50/60 border border-blue-200/80 rounded-lg px-3 py-2.5 space-y-1">
+                            <p className="text-[11px] font-semibold text-blue-900">
+                              {isRuEval ? 'Цитаты из эссе (доказательства):' : 'Verbatim evidence from essay:'}
+                            </p>
+                            <ul className="space-y-1 text-xs text-slate-700">
+                              {c.evidenceQuotes.slice(0, 3).map((q, qi) => (
+                                <li key={qi} className="italic border-l-2 border-blue-300 pl-2">
+                                  «{q}»
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                         {c.whyNotHigherBand && (
-                          <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 leading-relaxed">
-                            <span className="font-semibold text-slate-800">
-                              {isRuEval ? 'Почему не выше: ' : 'Why not higher: '}
+                          <p className="text-xs text-slate-700 bg-amber-50/60 border border-amber-200/80 rounded-lg px-3 py-2 leading-relaxed">
+                            <span className="font-semibold text-amber-900">
+                              {isRuEval ? 'Что мешает +0.5 выше: ' : 'Barrier to +0.5 higher: '}
                             </span>
                             {c.whyNotHigherBand}
                           </p>
@@ -1732,6 +1784,8 @@ export const ReportView: React.FC<ReportViewProps> = ({
               secondaryEval={activeRevision.secondaryEvaluation}
               comparisonReport={activeRevision.comparisonReport}
               onSubmissionUpdated={onSubmissionUpdated}
+              hasVipAccess={hasVipAccess}
+              onOpenPricing={onOpenPricing}
             />
           )}
 
@@ -1743,6 +1797,8 @@ export const ReportView: React.FC<ReportViewProps> = ({
               existingVersions={evalData.generatedVersions}
               defaultEngine={evalData.engineUsed === 'external_ai' ? 'external' : 'internal'}
               onSubmissionUpdated={onSubmissionUpdated}
+              hasVipAccess={hasVipAccess}
+              onOpenPricing={onOpenPricing}
             />
           )}
         </>
