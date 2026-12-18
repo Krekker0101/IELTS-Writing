@@ -850,8 +850,8 @@ const EVALUATION_RESPONSE_SCHEMA = {
           correction: { type: Type.STRING },
           category: { type: Type.STRING },
           subRule: { type: Type.STRING },
-          severity: { type: Type.STRING },
-          confidence: { type: Type.STRING },
+          severity: { type: Type.STRING, enum: ['error', 'suggestion'] },
+          confidence: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
           explanation: { type: Type.STRING },
           whyIncorrect: { type: Type.STRING },
           grammarContext: { type: Type.STRING },
@@ -902,7 +902,10 @@ const EVALUATION_RESPONSE_SCHEMA = {
               fromRole: { type: Type.STRING },
               toRole: { type: Type.STRING },
               linkType: { type: Type.STRING },
-              continuityScore: { type: Type.NUMBER },
+              continuityScore: {
+                type: Type.NUMBER,
+                description: 'Normalized decimal continuity score from 0.0 to 1.0 (e.g. 0.85, NOT 0-100).',
+              },
               discourseMarkersUsed: { type: Type.ARRAY, items: { type: Type.STRING } },
               bridgingConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
               critique: { type: Type.STRING },
@@ -944,7 +947,11 @@ const EVALUATION_RESPONSE_SCHEMA = {
         properties: {
           name: { type: Type.STRING },
           band: { type: Type.NUMBER },
-          evidenceQuotes: { type: Type.ARRAY, items: { type: Type.STRING } },
+          evidenceQuotes: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: 'Strictly 1 to 3 short verbatim quotes from the student essay.',
+          },
           matchedDescriptorPhrases: { type: Type.ARRAY, items: { type: Type.STRING } },
           whyNotHigherBand: { type: Type.STRING },
           explanation: { type: Type.STRING },
@@ -1360,7 +1367,8 @@ export async function evaluateEssayStreamWithAI(
   essayText: string,
   settings: EvaluationSettings,
   onProgress?: GeminiProgressCallback,
-  userId?: number
+  userId?: number,
+  featureOverride?: AiFeatureKey
 ): Promise<TaskEvaluation> {
   const ai = getAiClient();
   const chartData = buildChartContextString(task);
@@ -1426,6 +1434,8 @@ export async function evaluateEssayStreamWithAI(
     annotationsDetected: 0,
   });
 
+  const resolvedFeature: AiFeatureKey = featureOverride ?? 'writing_eval';
+  const resolvedPromptVersion = PROMPT_VERSIONS[resolvedFeature] ?? PROMPT_VERSIONS.writing_eval;
   const systemInstruction = buildRubricExaminerSystemPrompt(task, settings);
   const { evaluation: parsed, modelUsed, promptVersion, processingMs } = await trackAiCall(() =>
     collectEvaluationStreamWithRetry(
@@ -1464,9 +1474,9 @@ export async function evaluateEssayStreamWithAI(
       false,
       onProgress,
       settings.externalModel,
-      'writing_eval',
+      resolvedFeature,
       userId,
-      PROMPT_VERSIONS.writing_eval
+      resolvedPromptVersion
     )
   );
 
@@ -1535,9 +1545,10 @@ export async function evaluateEssayWithAI(
   task: WritingTask,
   essayText: string,
   settings: EvaluationSettings,
-  userId?: number
+  userId?: number,
+  featureOverride?: AiFeatureKey
 ): Promise<TaskEvaluation> {
-  return evaluateEssayStreamWithAI(task, essayText, settings, undefined, userId);
+  return evaluateEssayStreamWithAI(task, essayText, settings, undefined, userId, featureOverride);
 }
 
 export async function checkRevisionStreamWithAI(

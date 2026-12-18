@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { ErrorJournalEntry, VocabularyFlashcard } from '../types/ielts';
 import { useAIStatus } from '../contexts/AIStatusContext';
 import { authorizedFetch } from '../utils/apiFetch';
@@ -40,6 +41,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
   onEngineChange,
   externalBanner = null,
 }) => {
+  const { t } = useTranslation();
   const { beginProcessing, endProcessing } = useAIStatus();
   const [filter, setFilter] = useState<DeckFilter>('all');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -127,7 +129,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
     setErrorMsg(null);
     setStatusBanner(null);
     setIsGenerating(true);
-    beginProcessing('Извлечение словарных карточек из журнала ошибок');
+    beginProcessing(t('flashcards.processingMsg'));
     try {
       const res = await authorizedFetch('/api/flashcards/generate', {
         method: 'POST',
@@ -136,7 +138,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось сгенерировать карточки.');
+        throw new Error(data.error || t('flashcards.genFailErr'));
       }
       onFlashcardsUpdated(data.flashcards as VocabularyFlashcard[]);
       const addedCount = Number(data.addedCount ?? 0);
@@ -144,20 +146,21 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
         addedCount > 0
           ? {
               ok: true,
-              text: `Добавлено карточек: ${addedCount} (${
-                data.engine === 'external' ? 'External AI' : 'из журнала ошибок'
-              }).`,
+              text:
+                data.engine === 'external'
+                  ? t('flashcards.addedExternal', { count: addedCount })
+                  : t('flashcards.addedJournal', { count: addedCount }),
             }
           : {
               ok: true,
-              text: 'Все найденные сложные выражения и лексические ошибки из журнала уже добавлены в колоду.',
+              text: t('flashcards.allAlreadyAdded'),
             }
       );
       setFilter('all');
       setActiveIndex(0);
       setIsFlipped(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ошибка генерации карточек.');
+      setErrorMsg(err instanceof Error ? err.message : t('flashcards.genGenericErr'));
     } finally {
       setIsGenerating(false);
       endProcessing();
@@ -213,12 +216,12 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold text-slate-900">
-            Карточки лексики из журнала ошибок (Flashcards)
+            {t('flashcards.title')}
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Автоматически извлекает сложную и ошибочно использованную лексику в интерактивные 3D-карточки повторения
+            {t('flashcards.subtitleBase')}
             {journalVocabCandidates.length > 0
-              ? ` · в журнале найдено ${journalVocabCandidates.length} лексических правил`
+              ? t('flashcards.subtitleWithRules', { count: journalVocabCandidates.length })
               : '.'}
           </p>
         </div>
@@ -226,7 +229,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {flashcards.length > 0 && (
             <span className="text-xs font-mono tabular-nums text-slate-600 mr-1">
-              Изучено {masteredCount}/{flashcards.length}
+              {t('flashcards.masteredStat', { mastered: masteredCount, total: flashcards.length })}
             </span>
           )}
 
@@ -241,7 +244,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
               }`}
             >
               <Cpu className="w-3.5 h-3.5" />
-              Internal Extractor
+              {t('flashcards.internalExtractor')}
             </button>
             <button
               type="button"
@@ -253,7 +256,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              External AI
+              {t('flashcards.externalAi')}
             </button>
           </div>
 
@@ -261,14 +264,14 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
             type="button"
             onClick={handleGenerateFlashcards}
             disabled={isGenerating || !hasSourceErrors}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] rounded-xl hover:bg-[#e84232] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-action)] rounded-xl hover:bg-[var(--color-action-hover)] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             {isGenerating ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Sparkles className="w-3.5 h-3.5" />
             )}
-            Auto-generate Flashcards
+            {t('flashcards.autoGenerateBtn')}
           </button>
         </div>
       </div>
@@ -297,9 +300,12 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
           <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
             {(
               [
-                { id: 'all', label: `Все (${flashcards.length})` },
-                { id: 'to-review', label: `Повторить (${flashcards.length - masteredCount})` },
-                { id: 'mastered', label: `Изучено (${masteredCount})` },
+                { id: 'all', label: t('flashcards.tabAll', { count: flashcards.length }) },
+                {
+                  id: 'to-review',
+                  label: t('flashcards.tabToReview', { count: flashcards.length - masteredCount }),
+                },
+                { id: 'mastered', label: t('flashcards.tabMastered', { count: masteredCount }) },
                 { id: 'writing', label: 'Writing' },
                 { id: 'speaking', label: 'Speaking' },
               ] as const
@@ -321,7 +327,10 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
 
           {filteredDeck.length > 0 && (
             <span className="text-xs font-mono tabular-nums text-slate-500">
-              Карточка {safeIndex + 1} из {filteredDeck.length}
+              {t('flashcards.cardCounter', {
+                current: safeIndex + 1,
+                total: filteredDeck.length,
+              })}
             </span>
           )}
         </div>
@@ -332,16 +341,16 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 liquid-glass-interactive">
           <Layers className="w-7 h-7 text-slate-400 mx-auto" />
           <p className="text-sm font-medium text-slate-800">
-            Словарных карточек пока нет
+            {t('flashcards.emptyTitle')}
           </p>
           <p className="text-xs text-slate-500 max-w-lg mx-auto">
             {hasSourceErrors
-              ? 'Нажмите «Auto-generate Flashcards», чтобы извлечь сложную и ошибочно использованную лексику из журнала ошибок в интерактивные 3D-карточки.'
-              : 'Отправьте хотя бы одно эссе Writing или пройдите Speaking-сессию, чтобы здесь появились персональные карточки.'}
+              ? t('flashcards.emptyWithErrors')
+              : t('flashcards.emptyNoErrors')}
           </p>
           {journalVocabCandidates.length > 0 && (
             <p className="text-xs text-slate-600 max-w-xl mx-auto pt-1">
-              Кандидаты из журнала:{' '}
+              {t('flashcards.journalCandidates')}{' '}
               {journalVocabCandidates
                 .slice(0, 3)
                 .map((entry) => entry.examples[0]?.correction || entry.subRule)
@@ -351,7 +360,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
         </div>
       ) : filteredDeck.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
-          В выбранном фильтре пока нет карточек.
+          {t('flashcards.filterEmpty')}
         </div>
       ) : (
         currentCard && (
@@ -374,8 +383,8 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                     goNext();
                   }
                 }}
-                aria-label={`Карточка ${currentCard.term}. Нажмите, чтобы перевернуть`}
-                className={`flip-card-inner min-h-[300px] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4B3A] rounded-3xl ${
+                aria-label={t('flashcards.cardAria', { term: currentCard.term })}
+                className={`flip-card-inner min-h-[300px] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-action)] rounded-3xl ${
                   isFlipped ? 'is-flipped' : ''
                 }`}
               >
@@ -395,7 +404,9 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                         currentCard.mastered ? 'text-emerald-700' : 'text-slate-500'
                       }`}
                     >
-                      {currentCard.mastered ? 'Изучено' : 'На повторении'}
+                      {currentCard.mastered
+                        ? t('flashcards.statusMastered')
+                        : t('flashcards.statusReview')}
                     </span>
                   </div>
 
@@ -405,7 +416,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                     </p>
                     {currentCard.originalMistake && (
                       <p className="text-xs text-slate-600">
-                        Вместо ошибки:{' '}
+                        {t('flashcards.insteadMistake')}{' '}
                         <span className="line-through text-red-700 font-medium">
                           {currentCard.originalMistake}
                         </span>
@@ -415,7 +426,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
 
                   <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500">
                     <RotateCw className="w-3.5 h-3.5" />
-                    <span>Нажмите на карточку, чтобы увидеть значение и пример</span>
+                    <span>{t('flashcards.flipFrontHint')}</span>
                   </div>
                 </div>
 
@@ -428,14 +439,14 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
                     <span className="font-semibold text-white">{currentCard.term}</span>
                     <span className="font-mono tabular-nums">
-                      Повторений: {currentCard.reviewCount}
+                      {t('flashcards.reviewsCount', { count: currentCard.reviewCount })}
                     </span>
                   </div>
 
                   <div className="space-y-3 my-auto py-2">
                     <div>
                       <p className="text-[11px] font-semibold text-slate-400">
-                        Значение и перевод
+                        {t('flashcards.meaningHeading')}
                       </p>
                       <p className="text-base font-bold text-white mt-0.5">
                         {currentCard.translationOrMeaning}
@@ -444,7 +455,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
 
                     <div className="pt-2 border-t border-white/10">
                       <p className="text-[11px] font-semibold text-slate-400">
-                        Пример уровня Band 8
+                        {t('flashcards.exampleHeading')}
                       </p>
                       <p className="text-sm text-emerald-200 mt-0.5 leading-relaxed">
                         «{currentCard.exampleSentence}»
@@ -460,7 +471,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
 
                   <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 pt-1">
                     <RotateCw className="w-3.5 h-3.5" />
-                    <span>Нажмите, чтобы вернуть лицевую сторону</span>
+                    <span>{t('flashcards.flipBackHint')}</span>
                   </div>
                 </div>
               </div>
@@ -476,7 +487,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                   className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  Назад
+                  {t('flashcards.btnPrev')}
                 </button>
                 <button
                   type="button"
@@ -484,7 +495,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
-                  Перевернуть
+                  {t('flashcards.btnFlip')}
                 </button>
                 <button
                   type="button"
@@ -492,7 +503,7 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                   disabled={filteredDeck.length <= 1}
                   className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                 >
-                  Вперёд
+                  {t('flashcards.btnNext')}
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -509,7 +520,9 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                   }`}
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {currentCard.mastered ? 'Вернуть в повторение' : 'Знаю это слово'}
+                  {currentCard.mastered
+                    ? t('flashcards.btnReturnReview')
+                    : t('flashcards.btnKnowWord')}
                 </button>
 
                 <button
@@ -517,8 +530,8 @@ export const VocabularyFlashcards: React.FC<VocabularyFlashcardsProps> = ({
                   disabled={busyCardId === currentCard.id}
                   onClick={() => handleDeleteCard(currentCard.id)}
                   className="p-2 text-slate-400 hover:text-red-600 bg-white border border-slate-200 rounded-xl hover:border-red-200 cursor-pointer"
-                  aria-label="Удалить карточку"
-                  title="Удалить карточку"
+                  aria-label={t('flashcards.deleteCardAria')}
+                  title={t('flashcards.deleteCardAria')}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

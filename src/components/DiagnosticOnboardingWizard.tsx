@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -51,131 +52,53 @@ type StepNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
 const TOTAL_STEPS = 12;
 
-interface ChapterMeta {
-  id: number;
-  label: string;
-  steps: StepNumber[];
-}
-
-const CHAPTERS: ChapterMeta[] = [
-  { id: 1, label: 'Цель и сроки', steps: [1, 2, 3] },
-  { id: 2, label: 'Ритм и время', steps: [4, 5] },
-  { id: 3, label: 'Текущий и целевой балл', steps: [6, 7, 8] },
-  { id: 4, label: 'Экспресс-диагностика', steps: [9, 10, 11, 12] },
+const CHAPTER_DEFS: Array<{ id: 1 | 2 | 3 | 4; steps: StepNumber[] }> = [
+  { id: 1, steps: [1, 2, 3] },
+  { id: 2, steps: [4, 5] },
+  { id: 3, steps: [6, 7, 8] },
+  { id: 4, steps: [9, 10, 11, 12] },
 ];
 
-const PURPOSES: Array<{
+const PURPOSE_DEFS: Array<{
   id: DiagnosticPurpose;
-  label: string;
-  sub: string;
-  typicalTarget: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  {
-    id: 'university',
-    label: 'Поступление в университет',
-    sub: 'Бакалавриат, магистратура, PhD или стипендии',
-    typicalTarget: 'Обычно требуется Band 6.5–7.5',
-    icon: GraduationCap,
-  },
-  {
-    id: 'immigration',
-    label: 'Иммиграция и переезд',
-    sub: 'Express Entry, рабочие и долгосрочные визы',
-    typicalTarget: 'Часто критичен порог по каждому модулю',
-    icon: Globe,
-  },
-  {
-    id: 'career',
-    label: 'Карьера и международная работа',
-    sub: 'Подтверждение C1/C2 квалификации и релокация',
-    typicalTarget: 'Акцент на Writing и беглый Speaking',
-    icon: Briefcase,
-  },
-  {
-    id: 'personal',
-    label: 'Личная цель и системный рост',
-    sub: 'Структурированный выход на свободный английский',
-    typicalTarget: 'Комфортный темп без выгорания',
-    icon: Compass,
-  },
+  { id: 'university', icon: GraduationCap },
+  { id: 'immigration', icon: Globe },
+  { id: 'career', icon: Briefcase },
+  { id: 'personal', icon: Compass },
 ];
 
-const TIME_OF_DAY_OPTIONS: Array<{
+const TIME_OF_DAY_DEFS: Array<{
   id: PreferredTimeOfDay;
-  label: string;
-  sub: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'morning', label: 'Утро', sub: 'До работы или учёбы', icon: Sun },
-  { id: 'afternoon', label: 'День', sub: 'Дневное окно концентрации', icon: Clock },
-  { id: 'evening', label: 'Вечер', sub: 'После основного рабочего дня', icon: Moon },
-  { id: 'flexible', label: 'Гибкий график', sub: 'Плавающее время по дням', icon: Sunset },
+  { id: 'morning', icon: Sun },
+  { id: 'afternoon', icon: Clock },
+  { id: 'evening', icon: Moon },
+  { id: 'flexible', icon: Sunset },
 ];
 
-const LEVEL_SOURCES: Array<{
-  id: DiagnosticLevelSource;
-  label: string;
-  desc: string;
-  precisionLabel: string;
-}> = [
-  {
-    id: 'mini_diagnostic',
-    label: 'Определить по экспресс-тесту',
-    desc: 'Укажу примерный уровень, а алгоритм откалибрует его по мини-срезу',
-    precisionLabel: 'Автокалибровка',
-  },
-  {
-    id: 'mock_test',
-    label: 'Пробный тест (Mock / Cambridge)',
-    desc: 'Недавно решал полный тест с подсчётом баллов',
-    precisionLabel: 'Высокая точность',
-  },
-  {
-    id: 'official_ielts',
-    label: 'Официальный сертификат IELTS',
-    desc: 'Есть реальные баллы прошлой официальной сдачи',
-    precisionLabel: 'Максимальная точность',
-  },
-  {
-    id: 'self_estimate',
-    label: 'Субъективная оценка',
-    desc: 'Ориентируюсь по общему опыту чтения, письма и речи',
-    precisionLabel: 'Базовый ориентир',
-  },
+const LEVEL_SOURCE_IDS: DiagnosticLevelSource[] = [
+  'mini_diagnostic',
+  'mock_test',
+  'official_ielts',
+  'self_estimate',
 ];
 
-const WEAKNESS_OPTIONS = [
-  'Не хватает времени в Reading (T/F/NG, Matching Headings)',
-  'Слабый Overview или описание графиков/карт в Writing Task 1',
-  'Сложно структурировать аргументы и примеры в Writing Task 2',
-  'Повторяющиеся ошибки в грамматике (артикли, времена, предлоги)',
-  'Не хватает академической лексики и точных коллокаций C1',
-  'Длинные паузы, слова-паразиты и неуверенность в Speaking',
-  'Сложно отвечать на абстрактные вопросы Speaking Part 3',
-  'Теряю ответы на дистракторах и орфографии в Listening Part 3–4',
-];
-
-const WEEK_DAYS = [
-  { id: 'Monday', label: 'Пн' },
-  { id: 'Tuesday', label: 'Вт' },
-  { id: 'Wednesday', label: 'Ср' },
-  { id: 'Thursday', label: 'Чт' },
-  { id: 'Friday', label: 'Пт' },
-  { id: 'Saturday', label: 'Сб' },
-  { id: 'Sunday', label: 'Вс' },
-];
+const WEEK_DAY_IDS = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+] as const;
 
 const BAND_CURRENT_OPTIONS = [4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5];
 const BAND_TARGET_OPTIONS = [5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0];
-const DAILY_MINUTE_OPTIONS = [
-  { mins: 30, tag: 'Лёгкий ритм' },
-  { mins: 45, tag: 'Стабильный' },
-  { mins: 60, tag: 'Рекомендуемый' },
-  { mins: 90, tag: 'Ускоренный' },
-  { mins: 120, tag: 'Интенсив' },
-  { mins: 150, tag: 'Максимум' },
-];
+const DAILY_MINUTE_VALUES = [30, 45, 60, 90, 120, 150] as const;
 
 const SKILL_META: Array<{
   key: DiagnosticSkillKey;
@@ -252,6 +175,72 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
   onCancel,
   onCompleted,
 }) => {
+  const { t } = useTranslation();
+
+  const chapters = useMemo(
+    () =>
+      CHAPTER_DEFS.map((c) => ({
+        ...c,
+        label: t(`diagnostic.chapters.${c.id}`),
+      })),
+    [t]
+  );
+
+  const purposes = useMemo(
+    () =>
+      PURPOSE_DEFS.map((p) => ({
+        ...p,
+        label: t(`diagnostic.purposesFull.${p.id}.label`),
+        sub: t(`diagnostic.purposesFull.${p.id}.sub`),
+        typicalTarget: t(`diagnostic.purposesFull.${p.id}.typicalTarget`),
+      })),
+    [t]
+  );
+
+  const timeOfDayOptions = useMemo(
+    () =>
+      TIME_OF_DAY_DEFS.map((o) => ({
+        ...o,
+        label: t(`diagnostic.timeOfDay.${o.id}.label`),
+        sub: t(`diagnostic.timeOfDay.${o.id}.sub`),
+      })),
+    [t]
+  );
+
+  const levelSources = useMemo(
+    () =>
+      LEVEL_SOURCE_IDS.map((id) => ({
+        id,
+        label: t(`diagnostic.levelSourcesFull.${id}.label`),
+        desc: t(`diagnostic.levelSourcesFull.${id}.desc`),
+        precisionLabel: t(`diagnostic.levelSourcesFull.${id}.precisionLabel`),
+      })),
+    [t]
+  );
+
+  const weekDays = useMemo(
+    () =>
+      WEEK_DAY_IDS.map((id) => ({
+        id,
+        label: t(`studyPlan.weekdaysShort.${id}`),
+      })),
+    [t]
+  );
+
+  const dailyMinuteOptions = useMemo(
+    () =>
+      DAILY_MINUTE_VALUES.map((mins) => ({
+        mins,
+        tag: t(`diagnostic.dailyTags.${mins}`),
+      })),
+    [t]
+  );
+
+  const weaknessOptions = useMemo(() => {
+    const raw = t('diagnostic.weaknessList', { returnObjects: true });
+    return Array.isArray(raw) ? (raw as string[]) : [];
+  }, [t]);
+
   const [step, setStep] = useState<StepNumber>(1);
   const [direction, setDirection] = useState<number>(1);
   const [highestVisited, setHighestVisited] = useState<StepNumber>(1);
@@ -377,8 +366,8 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
   }, [dailyGoalMinutes, skillBands, targetBand, targetSkillMinimums, customMinimumsOpen]);
 
   const currentChapter = useMemo(
-    () => CHAPTERS.find((c) => c.steps.includes(step)) ?? CHAPTERS[0],
-    [step]
+    () => chapters.find((c) => c.steps.includes(step)) ?? chapters[0],
+    [chapters, step]
   );
 
   const goToStep = (next: StepNumber) => {
@@ -473,7 +462,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
 
     try {
       const payload: DiagnosticIntakePayload = {
-        learnerName: learnerName.trim() || userProfile.name || 'Кандидат IELTS',
+        learnerName: learnerName.trim() || userProfile.name || t('diagnostic.sidebar.candidateDefault'),
         format,
         purpose,
         examDate,
@@ -516,13 +505,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
         error?: string;
       };
       if (!res.ok || !data.db || !data.analysis) {
-        throw new Error(data.error || 'Не удалось выполнить диагностику и составить расписание.');
+        throw new Error(data.error || t('diagnostic.analyzeErrDefault'));
       }
 
       onCompleted({ db: data.db, analysis: data.analysis });
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Ошибка при построении персонального плана.'
+        err instanceof Error ? err.message : t('diagnostic.analyzeErrFallback')
       );
       setAnalyzing(false);
     } finally {
@@ -535,21 +524,19 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
   const progressPercent = Math.round((step / TOTAL_STEPS) * 100);
   const horizonCategory =
     daysRemaining <= 21
-      ? { label: 'Спринт-подготовка', tone: 'text-[#FF4B3A]' }
+      ? { label: t('diagnostic.steps.s3horizonSprint'), tone: 'text-[var(--color-action-text)]' }
       : daysRemaining <= 50
-      ? { label: 'Сбалансированный интенсив', tone: 'text-blue-700' }
+      ? { label: t('diagnostic.steps.s3horizonBalanced'), tone: 'text-blue-700' }
       : daysRemaining <= 100
-      ? { label: 'Оптимальный цикл', tone: 'text-emerald-700' }
-      : { label: 'Системный марафон', tone: 'text-slate-800' };
+      ? { label: t('diagnostic.steps.s3horizonOptimal'), tone: 'text-emerald-700' }
+      : { label: t('diagnostic.steps.s3horizonMarathon'), tone: 'text-slate-800' };
 
-  const selectedPurposeObj = PURPOSES.find((p) => p.id === purpose) ?? PURPOSES[0];
+  const selectedPurposeObj = purposes.find((p) => p.id === purpose) ?? purposes[0];
 
-  const analyzeStages = [
-    'Калибруем исходные баллы Listening, Reading, Writing и Speaking',
-    'Рассчитываем учебный фонд часов и еженедельный темп роста',
-    'Оцениваем узкие места и приоритеты с максимальным ROI для Band Score',
-    'Собираем 4 фазы подготовки и ежедневное расписание на платформе',
-  ];
+  const analyzeStages = useMemo(() => {
+    const raw = t('diagnostic.analyzeStages', { returnObjects: true });
+    return Array.isArray(raw) ? (raw as string[]) : [];
+  }, [t]);
 
   const writingWordsCount = useMemo(
     () => writingSampleText.trim().split(/\s+/).filter(Boolean).length,
@@ -567,8 +554,8 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                 <GraduationCap className="w-4 h-4 text-[#FF4B3A]" />
                 <span>
                   {isRecalibration
-                    ? 'Перекалибровка профиля и расписания IELTS'
-                    : 'Персональная диагностика профиля IELTS'}
+                    ? t('diagnostic.recalibHeader')
+                    : t('diagnostic.initHeader')}
                 </span>
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <span className="font-mono tabular-nums text-slate-900">
@@ -578,7 +565,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
 
               <div className="flex items-center gap-3">
                 <span className="hidden sm:inline text-xs text-slate-600">
-                  Раздел {currentChapter.id} из 4: {currentChapter.label}
+                  {t('diagnostic.sectionOf4', { current: currentChapter.id, label: currentChapter.label })}
                 </span>
                 {isRecalibration && onCancel && !analyzing && (
                   <button
@@ -587,7 +574,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white/80 hover:bg-white border border-white rounded-xl cursor-pointer transition-colors whitespace-nowrap"
                   >
                     <X className="w-3.5 h-3.5" />
-                    Закрыть
+                    {t('common.close')}
                   </button>
                 )}
               </div>
@@ -605,7 +592,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
               </div>
 
               <div className="grid grid-cols-4 gap-2 pt-1">
-                {CHAPTERS.map((chap) => {
+                {chapters.map((chap) => {
                   const firstStep = chap.steps[0];
                   const isActive = currentChapter.id === chap.id;
                   const isDone = chap.steps[chap.steps.length - 1] < step;
@@ -683,10 +670,15 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
 
                 <div className="space-y-2">
                   <h2 className="text-2xl font-bold text-slate-900 text-balance">
-                    Анализируем профиль и формируем ваше расписание
+                    {t('diagnostic.analyzingTitle')}
                   </h2>
                   <p className="text-sm text-slate-600 font-mono tabular-nums">
-                    Band {currentOverallBand.toFixed(1)} → {targetBand.toFixed(1)} · {daysRemaining} дн. · {totalBudgetHours} ч
+                    {t('diagnostic.analyzingMeta', {
+                      current: currentOverallBand.toFixed(1),
+                      target: targetBand.toFixed(1),
+                      days: daysRemaining,
+                      hours: totalBudgetHours,
+                    })}
                   </p>
                 </div>
 
@@ -754,33 +746,33 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            01 · Знакомство и модуль экзамена
+                            {t('diagnostic.steps.s1kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Как к вам обращаться и какой формат IELTS вы сдаёте?
+                            {t('diagnostic.steps.s1title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            От формата зависит структура Writing Task 1, лексические требования и подбор пробных тестов.
+                            {t('diagnostic.steps.s1sub')}
                           </p>
                         </div>
 
                         <div className="space-y-2">
                           <label htmlFor="diag-name" className="text-xs font-bold text-slate-700 block">
-                            Ваше имя
+                            {t('diagnostic.steps.s1nameLabel')}
                           </label>
                           <input
                             id="diag-name"
                             type="text"
                             value={learnerName}
                             onChange={(e) => setLearnerName(e.target.value)}
-                            placeholder="Например, Алина или Abdullah"
+                            placeholder={t('diagnostic.steps.s1namePlaceholder')}
                             className="w-full px-4 py-3.5 text-base font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:border-slate-900 transition-colors"
                           />
                         </div>
 
                         <div className="space-y-2.5">
                           <span className="text-xs font-bold text-slate-700 block">
-                            Формат экзамена IELTS
+                            {t('diagnostic.steps.s1formatLabel')}
                           </span>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             {(
@@ -788,13 +780,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                 {
                                   id: 'academic',
                                   title: 'IELTS Academic',
-                                  desc: 'Для вузов и академической карьеры. В Task 1 — графики, таблицы, карты и процессы.',
+                                  desc: t('diagnostic.steps.s1acadDesc'),
                                   icon: GraduationCap,
                                 },
                                 {
                                   id: 'general',
                                   title: 'IELTS General Training',
-                                  desc: 'Для иммиграции и работы. В Task 1 — официальные, полуофициальные и личные письма.',
+                                  desc: t('diagnostic.steps.s1genDesc'),
                                   icon: Globe,
                                 },
                               ] as const
@@ -859,13 +851,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            02 · Главная мотивация
+                            {t('diagnostic.steps.s2kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Зачем вы сдаёте IELTS?
+                            {t('diagnostic.steps.s2title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Цель определяет, где критичен каждый балл (например, строгие минимумы по секциям для виз или высокий Academic Writing для магистратуры).
+                            {t('diagnostic.steps.s2sub')}
                           </p>
                         </div>
 
@@ -875,7 +867,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           animate="show"
                           className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
                         >
-                          {PURPOSES.map((p) => {
+                          {purposes.map((p) => {
                             const Icon = p.icon;
                             const selected = purpose === p.id;
                             return (
@@ -932,13 +924,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            03 · Дедлайн и горизонт подготовки
+                            {t('diagnostic.steps.s3kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Когда планируете сдавать экзамен?
+                            {t('diagnostic.steps.s3title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Мы точно рассчитаем количество активных учебных дней, интенсивность темпа и буфер отдыха перед днём сдачи.
+                            {t('diagnostic.steps.s3sub')}
                           </p>
                         </div>
 
@@ -946,7 +938,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div>
                               <span className="text-xs font-semibold text-slate-500 block">
-                                Осталось до экзамена
+                                {t('diagnostic.steps.s3leftLabel')}
                               </span>
                               <motion.div
                                 key={daysRemaining}
@@ -959,12 +951,16 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                   {daysRemaining}
                                 </span>
                                 <span className="text-sm font-semibold text-slate-600">
-                                  дней ({Math.max(1, Math.round(daysRemaining / 7))} нед.)
+                                  {t('diagnostic.steps.s3weeksCount', {
+                                    weeks: Math.max(1, Math.round(daysRemaining / 7)),
+                                  })}
                                 </span>
                               </motion.div>
                             </div>
                             <div className="text-left sm:text-right">
-                              <span className="text-xs text-slate-500 block">Режим темпа</span>
+                              <span className="text-xs text-slate-500 block">
+                                {t('diagnostic.steps.s3paceModeLabel')}
+                              </span>
                               <span className={`text-sm font-bold ${horizonCategory.tone}`}>
                                 {horizonCategory.label}
                               </span>
@@ -984,17 +980,17 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                               />
                             </div>
                             <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500">
-                              <span>Сегодня</span>
-                              <span>30 дн.</span>
-                              <span>90 дн.</span>
-                              <span>180+ дн.</span>
+                              <span>{t('diagnostic.steps.s3today')}</span>
+                              <span>{t('diagnostic.steps.s3d30')}</span>
+                              <span>{t('diagnostic.steps.s3d90')}</span>
+                              <span>{t('diagnostic.steps.s3d180')}</span>
                             </div>
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end pt-2">
                             <div className="sm:col-span-5 space-y-1.5">
                               <label htmlFor="diag-exam-date" className="text-xs font-bold text-slate-700 block">
-                                Выберите точную дату
+                                {t('diagnostic.steps.s3pickDate')}
                               </label>
                               <input
                                 id="diag-exam-date"
@@ -1010,7 +1006,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
 
                             <div className="sm:col-span-7 space-y-1.5">
                               <span className="text-xs font-bold text-slate-700 block">
-                                Быстрый выбор горизонта
+                                {t('diagnostic.steps.s3quickHorizon')}
                               </span>
                               <div className="grid grid-cols-5 gap-1.5">
                                 {[14, 30, 60, 90, 180].map((d) => {
@@ -1027,7 +1023,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                           : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
                                       }`}
                                     >
-                                      +{d}д
+                                      {t('diagnostic.steps.s3dayChip', { days: d })}
                                     </button>
                                   );
                                 })}
@@ -1043,18 +1039,18 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            04 · Ежедневный бюджет времени
+                            {t('diagnostic.steps.s4kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Сколько минут в день вы готовы заниматься?
+                            {t('diagnostic.steps.s4title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Выберите реалистичное время, которое сможете стабильно удерживать без пропусков.
+                            {t('diagnostic.steps.s4sub')}
                           </p>
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                          {DAILY_MINUTE_OPTIONS.map((opt) => {
+                          {dailyMinuteOptions.map((opt) => {
                             const selected = dailyGoalMinutes === opt.mins;
                             return (
                               <motion.button
@@ -1077,9 +1073,9 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                   />
                                 )}
                                 <div className="text-2xl font-bold font-mono tabular-nums text-slate-900">
-                                  {opt.mins} <span className="text-xs font-sans font-semibold text-slate-500">мин/день</span>
+                                  {opt.mins} <span className="text-xs font-sans font-semibold text-slate-500">{t('diagnostic.steps.s4minsPerDay')}</span>
                                 </div>
-                                <div className={`text-xs font-semibold mt-1.5 ${selected ? 'text-[#FF4B3A]' : 'text-slate-500'}`}>
+                                <div className={`text-xs font-semibold mt-1.5 ${selected ? 'text-[var(--color-action-text)]' : 'text-slate-500'}`}>
                                   {opt.tag}
                                 </div>
                               </motion.button>
@@ -1091,10 +1087,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                         <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-5 space-y-3.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-bold text-slate-800">
-                              Совокупный фонд до экзамена
+                              {t('diagnostic.steps.s4fundLabel')}
                             </span>
                             <span className="text-base font-bold font-mono tabular-nums text-blue-700">
-                              ~{totalBudgetHours} учебных часов ({activeStudyDaysEstimate} активных дней)
+                              {t('diagnostic.steps.s4fundHours', {
+                                hours: totalBudgetHours,
+                                days: activeStudyDaysEstimate,
+                              })}
                             </span>
                           </div>
 
@@ -1108,7 +1107,10 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                   animate={{ width: `${pct}%` }}
                                   transition={{ type: 'spring', stiffness: 240, damping: 28 }}
                                   className={`${s.barColor} h-full`}
-                                  title={`${s.label}: ${liveMinutePreview[s.key]} мин/день`}
+                                  title={t('diagnostic.steps.s4skillMinDay', {
+                                    label: s.label,
+                                    mins: liveMinutePreview[s.key],
+                                  })}
                                 />
                               );
                             })}
@@ -1120,7 +1122,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                 <span className={`w-2.5 h-2.5 rounded-sm ${s.barColor} shrink-0`} />
                                 <span className="font-medium">{s.label}</span>
                                 <span className="font-mono tabular-nums font-bold text-slate-900 ml-auto">
-                                  {liveMinutePreview[s.key]}м
+                                  {t('common.minutesShort', { count: liveMinutePreview[s.key] })}
                                 </span>
                               </div>
                             ))}
@@ -1134,13 +1136,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            05 · Расписание недели и восстановление
+                            {t('diagnostic.steps.s5kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Настройте удобный ритм занятий
+                            {t('diagnostic.steps.s5title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Отметьте время суток, дни облегчённой нагрузки и сколько дней до экзамена оставить на спокойный финальный повтор.
+                            {t('diagnostic.steps.s5sub')}
                           </p>
                         </div>
 
@@ -1148,10 +1150,10 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           {/* Preferred Time of Day */}
                           <div className="space-y-2.5">
                             <span className="text-xs font-bold text-slate-700 block">
-                              Когда вам комфортнее всего заниматься?
+                              {t('diagnostic.steps.s5whenLabel')}
                             </span>
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                              {TIME_OF_DAY_OPTIONS.map((opt) => {
+                              {timeOfDayOptions.map((opt) => {
                                 const Icon = opt.icon;
                                 const selected = preferredTimeOfDay === opt.id;
                                 return (
@@ -1180,14 +1182,14 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           <div className="space-y-2.5">
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-bold text-slate-700">
-                                Дни лёгкого восстановления (без тяжёлых пробников, до 4 дней)
+                                {t('diagnostic.steps.s5restLabel')}
                               </span>
                               <span className="text-xs font-mono tabular-nums text-slate-500">
-                                Выбрано: {restDays.length}
+                                {t('diagnostic.steps.s5restSelected', { count: restDays.length })}
                               </span>
                             </div>
                             <div className="grid grid-cols-7 gap-2">
-                              {WEEK_DAYS.map((w) => {
+                              {weekDays.map((w) => {
                                 const active = restDays.includes(w.id);
                                 return (
                                   <motion.button
@@ -1211,12 +1213,12 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           {/* Pre-exam Taper */}
                           <div className="space-y-2.5">
                             <span className="text-xs font-bold text-slate-700 block">
-                              Разгрузочный буфер перед самим экзаменом
+                              {t('diagnostic.steps.s5taperLabel')}
                             </span>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               {([
-                                { days: 2 as const, title: 'За 2 дня до экзамена', desc: 'Компактный отдых после финального прогона' },
-                                { days: 3 as const, title: 'За 3 дня до экзамена', desc: 'Спокойный повтор лексики и снятие усталости' },
+                                { days: 2 as const, title: t('diagnostic.steps.s5taper2Title'), desc: t('diagnostic.steps.s5taper2Desc') },
+                                { days: 3 as const, title: t('diagnostic.steps.s5taper3Title'), desc: t('diagnostic.steps.s5taper3Desc') },
                               ]).map((opt) => {
                                 const active = taperDaysBeforeExam === opt.days;
                                 return (
@@ -1246,13 +1248,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            06 · Источник оценки уровня
+                            {t('diagnostic.steps.s6kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Откуда вы знаете свой текущий уровень английского?
+                            {t('diagnostic.steps.s6title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Это помогает алгоритму понять, насколько жёстко нужно калибровать ваши исходные баллы по результатам мини-среза.
+                            {t('diagnostic.steps.s6sub')}
                           </p>
                         </div>
 
@@ -1262,7 +1264,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           animate="show"
                           className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
                         >
-                          {LEVEL_SOURCES.map((src) => {
+                          {levelSources.map((src) => {
                             const selected = levelSource === src.id;
                             return (
                               <motion.button
@@ -1309,13 +1311,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            07 · Стартовый профиль по 4 модулям
+                            {t('diagnostic.steps.s7kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Укажите текущий балл по каждому навыку
+                            {t('diagnostic.steps.s7title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Разные баллы по L/R/W/S — норма. Алгоритм выделит больше минут отстающим модулям.
+                            {t('diagnostic.steps.s7sub')}
                           </p>
                         </div>
 
@@ -1323,10 +1325,10 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-bold text-slate-700">
-                              Быстрая установка единого уровня на все 4 навыка
+                              {t('diagnostic.steps.s7presetLabel')}
                             </span>
                             <span className="text-xs font-mono tabular-nums font-bold text-slate-900">
-                              Средний: Band {currentOverallBand.toFixed(1)}
+                              {t('diagnostic.steps.s7avgLabel', { band: currentOverallBand.toFixed(1) })}
                             </span>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
@@ -1398,7 +1400,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                     −0.5
                                   </button>
                                   <select
-                                    aria-label={`Текущий балл ${m.label}`}
+                                    aria-label={t('diagnostic.steps.s7ariaSkill', { skill: m.label })}
                                     value={val}
                                     onChange={(e) =>
                                       setSkillBands((prev) => ({
@@ -1439,13 +1441,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            08 · Целевой результат IELTS
+                            {t('diagnostic.steps.s8kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Какой итоговый Band Score вам нужен?
+                            {t('diagnostic.steps.s8title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Выберите целевой общий балл и при необходимости задайте строгие минимальные пороги по отдельным секциям.
+                            {t('diagnostic.steps.s8sub')}
                           </p>
                         </div>
 
@@ -1464,7 +1466,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                   belowCurrent
                                     ? 'border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed'
                                     : selected
-                                    ? 'border-[#FF4B3A] bg-[#FF4B3A] text-white shadow-sm cursor-pointer'
+                                    ? 'border-[var(--color-action)] bg-[var(--color-action)] text-white shadow-sm cursor-pointer'
                                     : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400 cursor-pointer'
                                 }`}
                               >
@@ -1478,20 +1480,28 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                         <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div className="space-y-1">
                             <span className="text-xs font-semibold text-slate-500 block">
-                              Дистанция роста
+                              {t('diagnostic.steps.s8gapLabel')}
                             </span>
                             <div className="flex items-center gap-2.5 text-lg font-bold font-mono tabular-nums text-slate-900">
                               <span>{currentOverallBand.toFixed(1)}</span>
                               <ArrowRight className="w-4 h-4 text-[#FF4B3A]" />
-                              <span className="text-[#FF4B3A]">{targetBand.toFixed(1)}</span>
+                              <span className="text-[var(--color-action-text)]">{targetBand.toFixed(1)}</span>
                               <span className="text-sm font-semibold text-blue-700">
-                                ({bandGap > 0 ? `+${bandGap.toFixed(1)} Band` : 'Закрепление уровня'})
+                                ({bandGap > 0
+                                  ? t('diagnostic.steps.s8gapVal', { gap: bandGap.toFixed(1) })
+                                  : t('diagnostic.steps.s8holdVal')})
                               </span>
                             </div>
                           </div>
                           <div className="text-xs text-slate-600">
-                            Бюджет: <span className="font-mono tabular-nums font-bold text-slate-900">~{totalBudgetHours} ч</span> за{' '}
-                            <span className="font-mono tabular-nums font-bold text-slate-900">{daysRemaining} дн.</span>
+                            {t('diagnostic.steps.s8budgetPre')}{' '}
+                            <span className="font-mono tabular-nums font-bold text-slate-900">
+                              ~{t('common.hoursShort', { count: totalBudgetHours })}
+                            </span>{' '}
+                            {t('diagnostic.steps.s8budgetMid')}{' '}
+                            <span className="font-mono tabular-nums font-bold text-slate-900">
+                              {t('common.daysShort', { count: daysRemaining })}
+                            </span>
                           </div>
                         </div>
 
@@ -1503,8 +1513,8 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5" />
                             {customMinimumsOpen
-                              ? 'Скрыть отдельные минимумы по модулям'
-                              : 'Указать строгий минимальный балл для каждого модуля отдельно (например, 7.0 Writing)'}
+                              ? t('diagnostic.steps.s8hideMins')
+                              : t('diagnostic.steps.s8showMins')}
                           </button>
 
                           <AnimatePresence initial={false}>
@@ -1554,18 +1564,18 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            09 · Мини-срез 1 из 3 · Grammar &amp; Accuracy
+                            {t('diagnostic.steps.s9kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Выберите грамматически точный вариант для пропуска
+                            {t('diagnostic.steps.s9title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Можно нажать клавиши <span className="font-mono font-semibold text-slate-800">1–4</span> на клавиатуре или кликнуть по карточке.
+                            {t('diagnostic.steps.s9subPre')} <span className="font-mono font-semibold text-slate-800">1–4</span> {t('diagnostic.steps.s9subPost')}
                           </p>
                         </div>
 
                         <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200/90 text-base sm:text-lg font-medium text-slate-900 leading-relaxed">
-                          «Despite <span className="inline-block px-3 py-0.5 mx-1 rounded-lg bg-white border border-slate-300 font-mono font-bold text-[#FF4B3A]">{grammarChoiceIndex !== undefined ? GRAMMAR_OPTIONS[grammarChoiceIndex] : '______'}</span> heavily all morning, the outdoor concert attracted thousands of attendees.»
+                          "Despite <span className="inline-block px-3 py-0.5 mx-1 rounded-lg bg-white border border-slate-300 font-mono font-bold text-[var(--color-action-text)]">{grammarChoiceIndex !== undefined ? GRAMMAR_OPTIONS[grammarChoiceIndex] : '______'}</span> heavily all morning, the outdoor concert attracted thousands of attendees."
                         </div>
 
                         <motion.div
@@ -1593,7 +1603,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                 <span
                                   className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
                                     selected
-                                      ? 'bg-[#FF4B3A] text-white'
+                                      ? 'bg-[var(--color-action)] text-white'
                                       : 'bg-slate-100 text-slate-700'
                                   }`}
                                 >
@@ -1612,18 +1622,18 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            10 · Мини-срез 2 из 3 · Academic Vocabulary (Band 7.0+)
+                            {t('diagnostic.steps.s10kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Какой академический глагол точнее всего подходит по смыслу?
+                            {t('diagnostic.steps.s10title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Проверяем точность коллокаций, необходимую для критерия Lexical Resource.
+                            {t('diagnostic.steps.s10sub')}
                           </p>
                         </div>
 
                         <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200/90 text-base sm:text-lg font-medium text-slate-900 leading-relaxed">
-                          «Governments should implement strict measures to <span className="inline-block px-3 py-0.5 mx-1 rounded-lg bg-white border border-slate-300 font-mono font-bold text-[#FF4B3A]">{vocabChoiceIndex !== undefined ? VOCAB_OPTIONS[vocabChoiceIndex] : '______'}</span> the negative effects of rapid urbanization.»
+                          "Governments should implement strict measures to <span className="inline-block px-3 py-0.5 mx-1 rounded-lg bg-white border border-slate-300 font-mono font-bold text-[var(--color-action-text)]">{vocabChoiceIndex !== undefined ? VOCAB_OPTIONS[vocabChoiceIndex] : '______'}</span> the negative effects of rapid urbanization."
                         </div>
 
                         <motion.div
@@ -1651,7 +1661,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                 <span
                                   className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
                                     selected
-                                      ? 'bg-[#FF4B3A] text-white'
+                                      ? 'bg-[var(--color-action)] text-white'
                                       : 'bg-slate-100 text-slate-700'
                                   }`}
                                 >
@@ -1670,13 +1680,13 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            11 · Мини-срез 3 из 3 · IELTS Strategy &amp; Task Response
+                            {t('diagnostic.steps.s11kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Какое предложение лучше всего подходит для Overview в Academic Task 1?
+                            {t('diagnostic.steps.s11title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            Контекст графика: сравнение источников энергии с 2000 по 2020 год.
+                            {t('diagnostic.steps.s11sub')}
                           </p>
                         </div>
 
@@ -1705,7 +1715,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                                 <span
                                   className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${
                                     selected
-                                      ? 'bg-[#FF4B3A] text-white'
+                                      ? 'bg-[var(--color-action)] text-white'
                                       : 'bg-slate-100 text-slate-700'
                                   }`}
                                 >
@@ -1724,20 +1734,20 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       <>
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-slate-500">
-                            12 · Финальная калибровка перед расчётом плана
+                            {t('diagnostic.steps.s12kicker')}
                           </p>
                           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                            Отметьте ваши трудности и, по желанию, напишите 2–3 предложения
+                            {t('diagnostic.steps.s12title')}
                           </h1>
                           <p className="text-sm text-slate-600 leading-relaxed">
-                            На основе всех ответов ИИ подготовит анализ реалистичности цели, топ-4 приоритета и персональное расписание.
+                            {t('diagnostic.steps.s12sub')}
                           </p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="space-y-1.5">
                             <label className="text-xs font-bold text-slate-700 block">
-                              Уверенность в устной речи (Speaking)
+                              {t('diagnostic.steps.s12speakingLabel')}
                             </label>
                             <select
                               value={speakingConfidenceLevel}
@@ -1748,15 +1758,15 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                               }
                               className="w-full px-3.5 py-2.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl"
                             >
-                              <option value="low">Сильно волнуюсь, часто зависаю на словах</option>
-                              <option value="moderate">Говорю нормально, но бывают паузы в Part 2–3</option>
-                              <option value="high">Говорю свободно, хочу отшлифовать C1-лексику</option>
+                              <option value="low">{t('diagnostic.steps.s12spkLow')}</option>
+                              <option value="moderate">{t('diagnostic.steps.s12spkMod')}</option>
+                              <option value="high">{t('diagnostic.steps.s12spkHigh')}</option>
                             </select>
                           </div>
 
                           <div className="space-y-1.5">
                             <label className="text-xs font-bold text-slate-700 block">
-                              Скорость чтения текстов (Reading)
+                              {t('diagnostic.steps.s12readingLabel')}
                             </label>
                             <select
                               value={readingSpeedComfort}
@@ -1767,9 +1777,9 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                               }
                               className="w-full px-3.5 py-2.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl"
                             >
-                              <option value="struggle_time">Не успеваю прочитать 3 пассажа за 60 минут</option>
-                              <option value="moderate">Успеваю впритык, теряюсь в Passage 3</option>
-                              <option value="comfortable">Спокойно укладываюсь в тайминг</option>
+                              <option value="struggle_time">{t('diagnostic.steps.s12readLow')}</option>
+                              <option value="moderate">{t('diagnostic.steps.s12readMod')}</option>
+                              <option value="comfortable">{t('diagnostic.steps.s12readHigh')}</option>
                             </select>
                           </div>
                         </div>
@@ -1777,14 +1787,14 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <label htmlFor="diag-writing-sample" className="text-xs font-bold text-slate-700">
-                              Мини-проба письма на английском (необязательно)
+                              {t('diagnostic.steps.s12sampleLabel')}
                             </label>
                             <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                              {writingWordsCount} слов
+                              {t('diagnostic.steps.s12words', { count: writingWordsCount })}
                             </span>
                           </div>
                           <p className="text-xs text-slate-500">
-                            «Do you think technology improves modern education? Why or why not?»
+                            "Do you think technology improves modern education? Why or why not?"
                           </p>
                           <textarea
                             id="diag-writing-sample"
@@ -1799,14 +1809,14 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                         <div className="space-y-2.5">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-bold text-slate-700">
-                              Какие узкие места мешают вам сильнее всего?
+                              {t('diagnostic.steps.s12weakLabel')}
                             </span>
                             <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                              Отмечено: {weaknesses.length}
+                              {t('diagnostic.steps.s12checked', { count: weaknesses.length })}
                             </span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {WEAKNESS_OPTIONS.map((w) => {
+                            {weaknessOptions.map((w) => {
                               const checked = weaknesses.includes(w);
                               return (
                                 <button
@@ -1855,11 +1865,11 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors"
                     >
                       <ArrowLeft className="w-4 h-4" />
-                      Назад
+                      {t('common.back')}
                     </button>
                   ) : (
                     <span className="text-xs text-slate-500">
-                      Все параметры сохранятся в вашем профиле
+                      {t('diagnostic.footerHint')}
                     </span>
                   )}
 
@@ -1869,17 +1879,17 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       onClick={goNext}
                       className="inline-flex items-center gap-2 px-6 py-3 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl cursor-pointer transition-colors"
                     >
-                      Продолжить
+                      {t('common.continue')}
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={handleRunDiagnosticAndPlan}
-                      className="inline-flex items-center gap-2 px-6 py-3 text-xs sm:text-sm font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl shadow-sm cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-2 px-6 py-3 text-xs sm:text-sm font-semibold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl shadow-sm cursor-pointer transition-colors"
                     >
                       <Sparkles className="w-4 h-4" />
-                      Проанализировать и построить план
+                      {t('diagnostic.analyzeSubmitBtn')}
                     </button>
                   )}
                 </div>
@@ -1890,10 +1900,10 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                 <div className="space-y-5">
                   <div>
                     <p className="text-xs font-semibold text-slate-500">
-                      Профиль в реальном времени
+                      {t('diagnostic.sidebar.liveTitle')}
                     </p>
                     <h2 className="text-base font-bold text-slate-900 mt-0.5 truncate">
-                      {learnerName.trim() || userProfile.name || 'Кандидат IELTS'}
+                      {learnerName.trim() || userProfile.name || t('diagnostic.sidebar.candidateDefault')}
                     </h2>
                     <p className="text-xs text-slate-600 mt-0.5">
                       {format === 'academic' ? 'Academic' : 'General Training'} · {selectedPurposeObj.label}
@@ -1907,9 +1917,9 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       onClick={() => goToStep(3)}
                       className="w-full py-3 flex items-center justify-between text-left hover:bg-white/60 px-2 -mx-2 rounded-lg transition-colors cursor-pointer"
                     >
-                      <span className="text-xs text-slate-600">До экзамена</span>
+                      <span className="text-xs text-slate-600">{t('diagnostic.sidebar.toExam')}</span>
                       <span className="text-sm font-bold font-mono tabular-nums text-slate-900">
-                        {daysRemaining} дн.
+                        {t('common.daysShort', { count: daysRemaining })}
                       </span>
                     </button>
 
@@ -1918,9 +1928,12 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       onClick={() => goToStep(4)}
                       className="w-full py-3 flex items-center justify-between text-left hover:bg-white/60 px-2 -mx-2 rounded-lg transition-colors cursor-pointer"
                     >
-                      <span className="text-xs text-slate-600">Бюджет подготовки</span>
+                      <span className="text-xs text-slate-600">{t('diagnostic.sidebar.budget')}</span>
                       <span className="text-sm font-bold font-mono tabular-nums text-slate-900">
-                        {dailyGoalMinutes} мин/д · {totalBudgetHours} ч
+                        {t('diagnostic.sidebar.budgetVal', {
+                          mins: dailyGoalMinutes,
+                          hours: totalBudgetHours,
+                        })}
                       </span>
                     </button>
 
@@ -1929,9 +1942,9 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                       onClick={() => goToStep(7)}
                       className="w-full py-3 flex items-center justify-between text-left hover:bg-white/60 px-2 -mx-2 rounded-lg transition-colors cursor-pointer"
                     >
-                      <span className="text-xs text-slate-600">Текущий → Целевой</span>
+                      <span className="text-xs text-slate-600">{t('diagnostic.sidebar.currentTarget')}</span>
                       <span className="text-sm font-bold font-mono tabular-nums text-slate-900">
-                        {currentOverallBand.toFixed(1)} → <span className="text-[#FF4B3A]">{targetBand.toFixed(1)}</span>
+                        {currentOverallBand.toFixed(1)} → <span className="text-[var(--color-action-text)]">{targetBand.toFixed(1)}</span>
                       </span>
                     </button>
                   </div>
@@ -1939,9 +1952,11 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                   {/* Mini 4-Skill Equalizer Bars */}
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-700">Профиль L / R / W / S</span>
+                      <span className="font-semibold text-slate-700">{t('diagnostic.sidebar.profileSkills')}</span>
                       <span className="font-mono tabular-nums text-slate-500">
-                        {bandGap > 0 ? `+${bandGap.toFixed(1)} рост` : 'Уровень в цели'}
+                        {bandGap > 0
+                          ? t('diagnostic.sidebar.growthDelta', { gap: bandGap.toFixed(1) })
+                          : t('diagnostic.sidebar.atGoal')}
                       </span>
                     </div>
                     <div className="grid grid-cols-4 gap-2 items-end h-20 pt-2">
@@ -1978,14 +1993,14 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                   {/* Mini-Diagnostic Checklist */}
                   <div className="space-y-2 pt-1">
                     <span className="text-xs font-semibold text-slate-700 block">
-                      Статус калибровки
+                      {t('diagnostic.sidebar.statusTitle')}
                     </span>
                     <div className="space-y-1.5 text-xs">
                       {[
                         { label: 'Grammar & Accuracy', done: grammarChoiceIndex !== undefined, stepNum: 9 as StepNumber },
                         { label: 'Academic Vocabulary', done: vocabChoiceIndex !== undefined, stepNum: 10 as StepNumber },
                         { label: 'IELTS Strategy', done: strategyChoiceIndex !== undefined, stepNum: 11 as StepNumber },
-                        { label: 'Узкие места и проба письма', done: weaknesses.length > 0 || writingWordsCount > 0, stepNum: 12 as StepNumber },
+                        { label: t('diagnostic.sidebar.statusSample'), done: weaknesses.length > 0 || writingWordsCount > 0, stepNum: 12 as StepNumber },
                       ].map((item) => (
                         <button
                           key={item.label}
@@ -1997,7 +2012,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                           {item.done ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                           ) : (
-                            <span className="text-[11px] font-mono text-slate-400">Ожидает</span>
+                            <span className="text-[11px] font-mono text-slate-400">{t('diagnostic.sidebar.waiting')}</span>
                           )}
                         </button>
                       ))}
@@ -2009,7 +2024,7 @@ export const DiagnosticOnboardingWizard: React.FC<DiagnosticOnboardingWizardProp
                 <div className="pt-4 border-t border-slate-200/80 text-[11px] text-slate-500 leading-relaxed flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <span>
-                    После шага 12 расчёт сохранится в ваш личный облачный профиль. Любой параметр можно пересчитать позже.
+                    {t('diagnostic.sidebar.footerNote')}
                   </span>
                 </div>
               </aside>

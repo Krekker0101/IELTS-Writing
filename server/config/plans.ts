@@ -314,6 +314,7 @@ export function calculateServerPlanQuote(params: {
     return {
       countryCode: country.countryCode,
       countryNameRu: country.countryNameRu,
+      countryNameEn: country.countryNameEn,
       currencyCode: country.currencyCode,
       currencyNameRu: country.currencyNameRu,
       symbol: country.symbol,
@@ -338,21 +339,232 @@ export function calculateServerPlanQuote(params: {
   };
 }
 
-export function getPublicPlansCatalog() {
-  return (['sprint', 'standard', 'pro'] as PaidSubscriptionTier[]).map((id) => {
-    const uiDef = PLAN_CATALOG[id];
-    const priceSpec = SERVER_PLAN_PRICING[id];
+export interface PlanDisplaySpec {
+  id: 'free' | PaidSubscriptionTier;
+  isPaid: boolean;
+  hidden: boolean;
+  displayOrder: number;
+  titleRu: string;
+  subtitleRu: string;
+  badgeRu: string;
+  audienceRu: string;
+  examDateDriven?: boolean;
+  featuresRu: string[];
+}
+
+/**
+ * Presentation & visibility settings for the pricing screen.
+ * Legacy tiers (e.g. 'pro') are marked `hidden: true` rather than removed
+ * so active subscriptions, promo codes, and admin gifts continue working.
+ * Existing prices in SERVER_PLAN_PRICING remain unchanged.
+ */
+export const PLAN_DISPLAY_CATALOG: Record<'free' | PaidSubscriptionTier, PlanDisplaySpec> = {
+  free: {
+    id: 'free',
+    isPaid: false,
+    hidden: false,
+    displayOrder: 1,
+    titleRu: 'Бесплатно',
+    subtitleRu: 'Базовая практика, диагностика и 1 пробная проверка с общим Band Score',
+    badgeRu: 'Старт без карты',
+    audienceRu: 'Для знакомства с форматом',
+    featuresRu: [
+      '1 пробная AI-проверка (Overall Band и 2 главные ошибки)',
+      'До 5 базовых проверок эссе в день (Internal Engine)',
+      'Модуль Academic Vocabulary (1,800 слов + наборы AWL и IELTS)',
+      'Трекер прогресса и таймер до даты экзамена',
+    ],
+  },
+  standard: {
+    id: 'standard',
+    isPaid: true,
+    hidden: false,
+    displayOrder: 2,
+    titleRu: 'VIP месяц',
+    subtitleRu: 'Полный разбор по 4 критериям, AI Coach и персональный план подготовки',
+    badgeRu: 'Популярный выбор',
+    audienceRu: 'Для системной подготовки на 1–3+ месяца',
+    featuresRu: [
+      'Полный разбор по 4 критериям (TR/TA, CC, LR, GRA) с цитатами',
+      'Исправления по предложениям, Band 8.0+ версии и учебный план',
+      'Живой голосовой AI Coach и сравнение движков Compare Both',
+      'До 60 AI-проверок эссе и 30 мин Live Coach в день',
+    ],
+  },
+  sprint: {
+    id: 'sprint',
+    isPaid: true,
+    hidden: false,
+    displayOrder: 3,
+    titleRu: '«До экзамена»',
+    subtitleRu: 'Доступ ровно на число дней до выбранной даты вашего IELTS',
+    badgeRu: 'По дате экзамена',
+    audienceRu: 'Для финального рывка перед тестом',
+    examDateDriven: true,
+    featuresRu: [
+      'Все VIP-инструменты и полный разбор 4 критериев на срок до экзамена',
+      'Авторасчёт срока по дате экзамена из диагностики (от 1 до 30 дней)',
+      'Голосовой AI Coach (15 мин/день) и двойная экспертиза эссе',
+      'Выгодная подневная ставка $0.90/день без лишней переплаты',
+    ],
+  },
+  pro: {
+    id: 'pro',
+    isPaid: true,
+    hidden: true,
+    displayOrder: 99,
+    titleRu: PLAN_CATALOG.pro.nameRu,
+    subtitleRu: PLAN_CATALOG.pro.taglineRu,
+    badgeRu: PLAN_CATALOG.pro.badgeRu,
+    audienceRu: 'Архивный максимальный тариф',
+    featuresRu: PLAN_CATALOG.pro.featuresRu,
+  },
+};
+
+export function computeExamSprintDays(
+  examDate?: string | null,
+  fallbackDays = 5
+): {
+  days: number;
+  examDate: string | null;
+  daysUntilExamRaw: number | null;
+  source: 'exam_date' | 'default';
+} {
+  const cleanFallback = Math.max(1, Math.min(30, Math.round(fallbackDays || 5)));
+  if (!examDate || !/^\d{4}-\d{2}-\d{2}$/.test(examDate.trim())) {
     return {
-      id,
-      nameRu: uiDef.nameRu,
-      taglineRu: uiDef.taglineRu,
-      badgeRu: uiDef.badgeRu,
+      days: cleanFallback,
+      examDate: null,
+      daysUntilExamRaw: null,
+      source: 'default',
+    };
+  }
+  const trimmed = examDate.trim();
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const targetUtc = Date.UTC(y, (m || 1) - 1, d || 1);
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const diffDays = Math.ceil((targetUtc - todayUtc) / 86_400_000);
+  if (!Number.isFinite(diffDays)) {
+    return {
+      days: cleanFallback,
+      examDate: null,
+      daysUntilExamRaw: null,
+      source: 'default',
+    };
+  }
+  const clamped = Math.max(1, Math.min(30, diffDays));
+  return {
+    days: clamped,
+    examDate: trimmed,
+    daysUntilExamRaw: diffDays,
+    source: 'exam_date',
+  };
+}
+
+export interface PublicPlanCatalogItem {
+  id: 'free' | PaidSubscriptionTier;
+  isPaid: boolean;
+  hidden: boolean;
+  displayOrder: number;
+  nameRu: string;
+  taglineRu: string;
+  badgeRu: string;
+  audienceRu: string;
+  examDateDriven: boolean;
+  recommendedDays: number | null;
+  examDateUsed: string | null;
+  daysUntilExamRaw: number | null;
+  defaultPeriod: BillingPeriod | null;
+  allowedPeriods: BillingPeriod[];
+  usdPerDay: number | null;
+  pricesUsd: Partial<Record<Exclude<BillingPeriod, 'days'>, number>>;
+  previewUsd: number;
+  previewLocal: number;
+  previewCurrencyCode: CurrencyCode;
+  previewFormatted: string;
+  featuresRu: string[];
+  limits: PlanLimits;
+}
+
+export function getPublicPlansCatalog(options?: {
+  includeHidden?: boolean;
+  examDate?: string | null;
+  countryCode?: string | null;
+  sprintDaysOverride?: number | null;
+}): PublicPlanCatalogItem[] {
+  const includeHidden = options?.includeHidden === true;
+  const countryCfg = getCountryConfig(options?.countryCode);
+  const sprintMeta = computeExamSprintDays(options?.examDate, options?.sprintDaysOverride ?? 5);
+  const effectiveSprintDays =
+    typeof options?.sprintDaysOverride === 'number' && Number.isFinite(options.sprintDaysOverride)
+      ? Math.max(1, Math.min(30, Math.round(options.sprintDaysOverride)))
+      : sprintMeta.days;
+
+  const orderedSpecs = (Object.values(PLAN_DISPLAY_CATALOG) as PlanDisplaySpec[])
+    .filter((spec) => includeHidden || !spec.hidden)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+
+  return orderedSpecs.map((spec) => {
+    if (!spec.isPaid || spec.id === 'free') {
+      return {
+        id: 'free',
+        isPaid: false,
+        hidden: spec.hidden,
+        displayOrder: spec.displayOrder,
+        nameRu: spec.titleRu,
+        taglineRu: spec.subtitleRu,
+        badgeRu: spec.badgeRu,
+        audienceRu: spec.audienceRu,
+        examDateDriven: false,
+        recommendedDays: null,
+        examDateUsed: null,
+        daysUntilExamRaw: null,
+        defaultPeriod: null,
+        allowedPeriods: [],
+        usdPerDay: null,
+        pricesUsd: {},
+        previewUsd: 0,
+        previewLocal: 0,
+        previewCurrencyCode: countryCfg.currencyCode,
+        previewFormatted: formatCurrencyAmount(0, countryCfg.currencyCode),
+        featuresRu: spec.featuresRu,
+        limits: PLAN_LIMITS.free,
+      };
+    }
+
+    const paidId = spec.id as PaidSubscriptionTier;
+    const priceSpec = SERVER_PLAN_PRICING[paidId];
+    const quote = calculateServerPlanQuote({
+      planId: paidId,
+      period: priceSpec.defaultPeriod,
+      days: paidId === 'sprint' ? effectiveSprintDays : undefined,
+      displayCountryCode: countryCfg.countryCode,
+    });
+
+    return {
+      id: paidId,
+      isPaid: true,
+      hidden: spec.hidden,
+      displayOrder: spec.displayOrder,
+      nameRu: spec.titleRu,
+      taglineRu: spec.subtitleRu,
+      badgeRu: spec.badgeRu,
+      audienceRu: spec.audienceRu,
+      examDateDriven: Boolean(spec.examDateDriven),
+      recommendedDays: paidId === 'sprint' ? effectiveSprintDays : null,
+      examDateUsed: paidId === 'sprint' ? sprintMeta.examDate : null,
+      daysUntilExamRaw: paidId === 'sprint' ? sprintMeta.daysUntilExamRaw : null,
       defaultPeriod: priceSpec.defaultPeriod,
       allowedPeriods: priceSpec.allowedPeriods,
       usdPerDay: priceSpec.usdPerDay ?? null,
       pricesUsd: priceSpec.pricesUsd,
-      featuresRu: uiDef.featuresRu,
-      limits: PLAN_LIMITS[id],
+      previewUsd: quote.amountUsd,
+      previewLocal: quote.displayAmountLocal,
+      previewCurrencyCode: quote.displayCurrencyCode,
+      previewFormatted: formatCurrencyAmount(quote.displayAmountLocal, quote.displayCurrencyCode),
+      featuresRu: spec.featuresRu,
+      limits: PLAN_LIMITS[paidId],
     };
   });
 }

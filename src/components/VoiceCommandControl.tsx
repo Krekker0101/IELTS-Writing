@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, HelpCircle, Mic, MicOff, Volume2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { AppRoute } from './SidebarNav';
-import { VOICE_COMMAND_RULES } from '../utils/voiceCommands';
+import { getVoiceCommandRules } from '../utils/voiceCommands';
 import type { VoiceNavStatus } from '../hooks/useVoiceNavigation';
 import type { VoiceCommandMatch } from '../utils/voiceCommands';
 
@@ -20,27 +21,21 @@ export const VoiceCommandButton: React.FC<VoiceCommandButtonProps> = ({
   onToggle,
   onOpenHelp,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div className="inline-flex items-center gap-1 shrink-0">
       <button
         type="button"
         onClick={isSupported ? onToggle : onOpenHelp}
         aria-pressed={isListening}
-        aria-label={
-          isListening
-            ? 'Остановить голосовую команду'
-            : 'Включить голосовую навигацию (Alt+V)'
-        }
-        title={
-          isSupported
-            ? 'Голосовые команды (Alt+V): «перейти на главную», «начать практику», «открыть прогресс»'
-            : 'Список голосовых команд'
-        }
+        aria-label={isListening ? t('voice.ariaStop') : t('voice.ariaStart')}
+        title={isSupported ? t('voice.titleSupported') : t('voice.titleUnsupported')}
         className={`inline-flex items-center gap-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           compact ? 'px-2.5 py-1.5' : 'px-3 py-1.5'
         } ${
           isListening
-            ? 'bg-[#FF4B3A] text-white shadow-xs'
+            ? 'bg-[var(--color-action)] text-white shadow-xs'
             : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-900'
         }`}
       >
@@ -49,15 +44,17 @@ export const VoiceCommandButton: React.FC<VoiceCommandButtonProps> = ({
         ) : (
           <Mic className="w-3.5 h-3.5 shrink-0" />
         )}
-        {!compact && <span>{isListening ? 'Слушаю…' : 'Голос'}</span>}
+        {!compact && (
+          <span>{isListening ? t('voice.btnListeningShort') : t('voice.btnShort')}</span>
+        )}
       </button>
 
       {!compact && (
         <button
           type="button"
           onClick={onOpenHelp}
-          aria-label="Показать список голосовых команд"
-          title="Список голосовых команд"
+          aria-label={t('voice.helpBtnAria')}
+          title={t('voice.titleUnsupported')}
           className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
         >
           <HelpCircle className="w-3.5 h-3.5" />
@@ -92,7 +89,10 @@ export const VoiceCommandOverlay: React.FC<VoiceCommandOverlayProps> = ({
   onStartListening,
   onNavigate,
 }) => {
+  const { t, i18n } = useTranslation();
   const [dismissedError, setDismissedError] = useState(false);
+
+  const commandRules = useMemo(() => getVoiceCommandRules(), [i18n.language]);
 
   useEffect(() => {
     if (status === 'listening' || status === 'matched') {
@@ -119,7 +119,7 @@ export const VoiceCommandOverlay: React.FC<VoiceCommandOverlayProps> = ({
           <div
             className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
               status === 'listening'
-                ? 'bg-[#FF4B3A] text-white'
+                ? 'bg-[var(--color-action)] text-white'
                 : status === 'matched'
                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                 : 'bg-slate-100 text-slate-700'
@@ -134,19 +134,19 @@ export const VoiceCommandOverlay: React.FC<VoiceCommandOverlayProps> = ({
           <div className="min-w-0">
             <p className="text-xs font-bold text-slate-900 truncate">
               {status === 'listening'
-                ? 'Слушаю голосовую команду…'
+                ? t('voice.overlayListeningTitle')
                 : status === 'matched'
-                ? `Открыто: ${lastMatch?.label ?? ''}`
+                ? t('voice.overlayMatchedTitle', { label: lastMatch?.label ?? '' })
                 : helpOpen
-                ? 'Голосовая навигация (Alt+V)'
-                : 'Голосовое управление'}
+                ? t('voice.overlayHelpTitle')
+                : t('voice.overlayDefaultTitle')}
             </p>
             <p className="text-[11px] text-slate-500">
               {status === 'listening'
-                ? 'Произнесите команду, например «перейти на главную»'
+                ? t('voice.overlayListeningHint')
                 : isSupported
-                ? 'Web Speech API · Русский и английский'
-                : 'SpeechRecognition недоступен в этом браузере'}
+                ? t('voice.overlaySupportedHint')
+                : t('voice.overlayUnsupportedHint')}
             </p>
           </div>
         </div>
@@ -158,7 +158,7 @@ export const VoiceCommandOverlay: React.FC<VoiceCommandOverlayProps> = ({
             setDismissedError(true);
             onCloseHelp();
           }}
-          aria-label="Закрыть панель голосовых команд"
+          aria-label={t('voice.closeAria')}
           className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
@@ -182,10 +182,10 @@ export const VoiceCommandOverlay: React.FC<VoiceCommandOverlayProps> = ({
       {helpOpen && (
         <div className="space-y-2 pt-1 border-t border-slate-100">
           <p className="text-[11px] font-semibold text-slate-600">
-            Доступные команды (можно нажать для перехода):
+            {t('voice.availableCommandsTitle')}
           </p>
           <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
-            {VOICE_COMMAND_RULES.slice(0, 8).map((rule) => (
+            {commandRules.slice(0, 8).map((rule) => (
               <button
                 key={rule.route}
                 type="button"
@@ -195,12 +195,8 @@ export const VoiceCommandOverlay: React.FC<VoiceCommandOverlayProps> = ({
                 }}
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-xs hover:bg-slate-50 transition-colors cursor-pointer"
               >
-                <span className="font-medium text-slate-800">
-                  «{rule.examples[0]}»
-                </span>
-                <span className="text-[11px] text-slate-500 shrink-0">
-                  {rule.label}
-                </span>
+                <span className="font-medium text-slate-800">«{rule.examples[0]}»</span>
+                <span className="text-[11px] text-slate-500 shrink-0">{rule.label}</span>
               </button>
             ))}
           </div>
@@ -212,10 +208,10 @@ export const VoiceCommandOverlay: React.FC<VoiceCommandOverlayProps> = ({
                 setDismissedError(false);
                 onStartListening();
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#FF4B3A] rounded-xl hover:bg-[#e84232] transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[var(--color-action)] rounded-xl hover:bg-[var(--color-action-hover)] transition-colors cursor-pointer"
             >
               <Mic className="w-3.5 h-3.5" />
-              Нажать и сказать команду
+              {t('voice.pressAndSpeakBtn')}
             </button>
           )}
         </div>

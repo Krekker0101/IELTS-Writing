@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -23,7 +24,7 @@ interface ErrorDistributionMapProps {
     { status: 'accepted' | 'rejected' | 'edited'; customText?: string }
   >;
   selectedAnnId: string | null;
-  isRu: boolean;
+  isRu?: boolean;
   onSelectAnnotation: (annId: string) => void;
 }
 
@@ -101,8 +102,6 @@ function getHeatLevel(densityPer100Words: number, errorCount: number): HeatLevel
 const HEAT_META: Record<
   HeatLevel,
   {
-    labelRu: string;
-    labelEn: string;
     swatchCls: string;
     paragraphSurfaceByLens: Record<HeatmapLens, string>;
     tileSurfaceByLens: Record<HeatmapLens, string>;
@@ -110,8 +109,6 @@ const HEAT_META: Record<
   }
 > = {
   0: {
-    labelRu: 'Чисто',
-    labelEn: 'Clean',
     swatchCls: 'bg-emerald-50 border border-emerald-200',
     paragraphSurfaceByLens: {
       all: 'bg-white border-slate-200',
@@ -128,8 +125,6 @@ const HEAT_META: Record<
     textCls: 'text-emerald-800',
   },
   1: {
-    labelRu: 'Низкая',
-    labelEn: 'Low',
     swatchCls: 'bg-amber-50 border border-amber-200',
     paragraphSurfaceByLens: {
       all: 'bg-amber-50/45 border-amber-200/80',
@@ -146,8 +141,6 @@ const HEAT_META: Record<
     textCls: 'text-amber-800',
   },
   2: {
-    labelRu: 'Средняя',
-    labelEn: 'Moderate',
     swatchCls: 'bg-amber-100 border border-amber-300',
     paragraphSurfaceByLens: {
       all: 'bg-amber-50/85 border-amber-300/90',
@@ -164,8 +157,6 @@ const HEAT_META: Record<
     textCls: 'text-amber-900',
   },
   3: {
-    labelRu: 'Очаг',
-    labelEn: 'Hotspot',
     swatchCls: 'bg-orange-200/80 border border-orange-300',
     paragraphSurfaceByLens: {
       all: 'bg-orange-50/90 border-orange-300',
@@ -182,8 +173,6 @@ const HEAT_META: Record<
     textCls: 'text-orange-900',
   },
   4: {
-    labelRu: 'Критично',
-    labelEn: 'Critical',
     swatchCls: 'bg-rose-200 border border-rose-400',
     paragraphSurfaceByLens: {
       all: 'bg-rose-100/65 border-rose-300',
@@ -225,9 +214,9 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
   paragraphAnalysis,
   resolvedMap,
   selectedAnnId,
-  isRu,
   onSelectAnnotation,
 }) => {
+  const { t } = useTranslation();
   const [lens, setLens] = useState<HeatmapLens>('all');
   const [focusedParagraph, setFocusedParagraph] = useState<number | null>(null);
   const paragraphRefs = useRef<Record<number, HTMLDivElement | null>>({});
@@ -405,23 +394,21 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <MapPin className="w-4 h-4 text-rose-700 shrink-0" />
             <h2 className="text-lg font-semibold text-slate-900 text-balance">
-              {isRu ? 'Карта распределения ошибок (Error Distribution Map)' : 'Error Distribution Map'}
+              {t('errorMap.title')}
             </h2>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            {isRu
-              ? 'Тепловая карта поверх текста эссе: определяет абзацы и предложения с наибольшей концентрацией грамматических, лексических и логико-когезивных ошибок.'
-              : 'Thermal heatmap overlaid across your essay text to pinpoint paragraphs and sentences with high concentrations of grammar, vocabulary, or cohesion errors.'}
+            {t('errorMap.subtitle')}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {(
             [
-              { id: 'all', label: isRu ? `Все (${totals.all})` : `All (${totals.all})` },
-              { id: 'grammar', label: isRu ? `Грамматика (${totals.grammar})` : `Grammar (${totals.grammar})` },
-              { id: 'vocabulary', label: isRu ? `Лексика (${totals.vocabulary})` : `Vocabulary (${totals.vocabulary})` },
-              { id: 'cohesion', label: isRu ? `Связность (${totals.cohesion})` : `Cohesion (${totals.cohesion})` },
+              { id: 'all', label: t('errorMap.lensAll', { count: totals.all }) },
+              { id: 'grammar', label: t('errorMap.lensGrammar', { count: totals.grammar }) },
+              { id: 'vocabulary', label: t('errorMap.lensVocabulary', { count: totals.vocabulary }) },
+              { id: 'cohesion', label: t('errorMap.lensCohesion', { count: totals.cohesion }) },
             ] as const
           ).map((tab) => (
             <button
@@ -446,24 +433,22 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
           <div className="flex items-center gap-2 text-slate-700">
             <Layers className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             <span className="font-semibold text-slate-900">
-              {isRu ? 'Концентрация ошибок по абзацам' : 'Paragraph Error Concentration'}
+              {t('errorMap.concentrationTitle')}
             </span>
           </div>
           {peakHotspot ? (
             <span className="text-slate-700 font-mono tabular-nums">
-              {isRu ? 'Главный очаг' : 'Peak hotspot'}:{' '}
+              {t('errorMap.peakHotspot')}:{' '}
               <strong className="text-rose-800">
                 P{peakHotspot.number} ({peakHotspot.role})
               </strong>{' '}
-              · {peakHotspot.filteredAnnotations.length}{' '}
-              {isRu ? 'замеч.' : 'errors'} · {peakHotspot.density}/100{isRu ? 'сл.' : 'w'}
+              · {peakHotspot.filteredAnnotations.length} {t('errorMap.errorsShort')} ·{' '}
+              {peakHotspot.density}/100{t('errorMap.wChar')}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-emerald-800 font-medium">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-              {isRu
-                ? 'В выбранной категории ошибок по абзацам не обнаружено.'
-                : 'No active errors detected under the selected filter.'}
+              {t('errorMap.noActiveErrors')}
             </span>
           )}
         </div>
@@ -491,7 +476,7 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
                   </span>
                   <span className={`inline-flex items-center gap-1 font-medium shrink-0 ${meta.textCls}`}>
                     {renderHeatIcon(p.heatLevel, 'w-3 h-3 shrink-0')}
-                    {isRu ? meta.labelRu : meta.labelEn}
+                    {t(`errorMap.heatLevels.${p.heatLevel}`)}
                   </span>
                 </div>
 
@@ -514,8 +499,8 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
 
                 <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 font-mono tabular-nums">
                   <span>
-                    {p.filteredAnnotations.length}{' '}
-                    {isRu ? 'ошиб.' : 'err'} · {p.density}/100{isRu ? 'с' : 'w'}
+                    {p.filteredAnnotations.length} {t('errorMap.errShort')} · {p.density}/100
+                    {t('errorMap.wChar')}
                   </span>
                   <span>
                     G:{p.counts.grammar} · V:{p.counts.vocabulary} · C:{p.counts.cohesion}
@@ -531,9 +516,7 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
       <div className="space-y-3 pt-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold text-slate-800">
-            {isRu
-              ? 'Тепловая карта по тексту эссе (нажмите на выделенный фрагмент для разбора)'
-              : 'Heatmap Over Essay Text (Click any highlighted span to inspect)'}
+            {t('errorMap.heatmapSectionTitle')}
           </p>
           {focusedParagraph !== null && (
             <button
@@ -541,7 +524,7 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
               onClick={() => setFocusedParagraph(null)}
               className="text-xs font-medium text-sky-700 hover:text-sky-900 underline underline-offset-2 cursor-pointer"
             >
-              {isRu ? 'Сбросить фокус абзаца' : 'Clear paragraph focus'}
+              {t('errorMap.clearFocus')}
             </button>
           )}
         </div>
@@ -566,11 +549,11 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-900/10 text-xs">
                   <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-slate-700">
                     <span className="font-semibold text-slate-900 font-sans">
-                      {isRu ? `Абзац ${p.number}` : `Paragraph ${p.number}`} · {p.role}
+                      {t('errorMap.paragraphNum', { num: p.number })} · {p.role}
                     </span>
                     <span aria-hidden="true" className="text-slate-400">·</span>
                     <span>
-                      {p.wordCount} {isRu ? 'сл.' : 'words'}
+                      {p.wordCount} {t('errorMap.wordsSuffix')}
                     </span>
                     <span aria-hidden="true" className="text-slate-400">·</span>
                     <span>
@@ -581,11 +564,11 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
                   <div className={`inline-flex items-center gap-1.5 text-xs font-semibold font-mono tabular-nums ${meta.textCls}`}>
                     {renderHeatIcon(p.heatLevel, 'w-3.5 h-3.5 shrink-0')}
                     <span className="font-sans">
-                      {isRu ? meta.labelRu : meta.labelEn}
+                      {t(`errorMap.heatLevels.${p.heatLevel}`)}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {p.filteredAnnotations.length} ({p.density}/100{isRu ? 'с' : 'w'})
+                      {p.filteredAnnotations.length} ({p.density}/100{t('errorMap.wChar')})
                     </span>
                   </div>
                 </div>
@@ -603,12 +586,12 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
       <div className="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-4 text-[11px] text-slate-600">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-semibold text-slate-800">
-            {isRu ? 'Плотность:' : 'Heat scale:'}
+            {t('errorMap.heatScaleLabel')}
           </span>
           {([0, 1, 2, 3, 4] as const).map((lvl) => (
             <span key={lvl} className="inline-flex items-center gap-1.5">
               <span className={`w-3 h-3 rounded-sm inline-block ${HEAT_META[lvl].swatchCls}`} />
-              <span>{isRu ? HEAT_META[lvl].labelRu : HEAT_META[lvl].labelEn}</span>
+              <span>{t(`errorMap.heatLevels.${lvl}`)}</span>
             </span>
           ))}
         </div>
@@ -616,15 +599,15 @@ export const ErrorDistributionMap: React.FC<ErrorDistributionMapProps> = ({
         <div className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-1.5 bg-rose-500 rounded-sm inline-block" />
-            {isRu ? 'Грамматика' : 'Grammar'}
+            {t('errorMap.dimGrammar')}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-1.5 bg-amber-500 rounded-sm inline-block" />
-            {isRu ? 'Лексика' : 'Vocabulary'}
+            {t('errorMap.dimVocabulary')}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-1.5 bg-sky-500 rounded-sm inline-block" />
-            {isRu ? 'Связность и логика' : 'Cohesion & Logic'}
+            {t('errorMap.dimCohesion')}
           </span>
         </div>
       </div>

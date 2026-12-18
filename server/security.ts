@@ -183,6 +183,8 @@ export function createHelmetMiddleware() {
               'https://appleid.apple.com',
               'https://github.com',
             ],
+            manifestSrc: ["'self'"],
+            workerSrc: ["'self'", 'blob:'],
             objectSrc: ["'none'"],
             baseUri: ["'self'"],
           },

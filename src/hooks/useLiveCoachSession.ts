@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CoachPersona, CoachVisualState, CoachVoiceName } from '../types/ielts';
 import { authorizedFetch, getFreshIdToken } from '../utils/apiFetch';
+import { translate } from '../i18n';
 
 export interface LiveTranscriptTurn {
   id: string;
@@ -681,7 +682,7 @@ export function useLiveCoachSession() {
         const idToken = await getFreshIdToken(false);
         if (!idToken) {
           stopSession();
-          setErrorMsg('Требуется вход в аккаунт для подключения к Live Coach.');
+          setErrorMsg(translate('coach.authRequiredErr'));
           setStatus('error');
           setCoachEmotion('reconnecting');
           return;
@@ -693,7 +694,7 @@ export function useLiveCoachSession() {
           stopSession();
           setErrorMsg(
             preflightBody.error ||
-              'Недостаточно квоты или отсутствует VIP-доступ для запуска Live Coach.'
+              translate('coach.quotaExceededErr')
           );
           setStatus('error');
           setCoachEmotion('reconnecting');
@@ -810,7 +811,7 @@ export function useLiveCoachSession() {
             } else if (msg.type === 'error') {
               isAiTurnInFlightRef.current = false;
               setIsAiTurnPending(false);
-              setErrorMsg(msg.message || 'Ошибка потоковой связи с AI Coach.');
+              setErrorMsg(msg.message || translate('coach.wsStreamErr'));
               setStatus('error');
               setCoachEmotion('reconnecting');
             } else if (msg.type === 'closed') {
@@ -827,14 +828,14 @@ export function useLiveCoachSession() {
         };
 
         ws.onerror = () => {
-          setErrorMsg('Не удалось установить реальновременный аудиоканал с AI Coach.');
+          setErrorMsg(translate('coach.audioChannelErr'));
           setStatus('error');
           setCoachEmotion('reconnecting');
         };
 
         ws.onclose = () => {
           if (statusRef.current === 'connecting') {
-            setErrorMsg('Соединение Live-диалога закрылось. Попробуйте подключиться снова.');
+            setErrorMsg(translate('coach.liveClosedErr'));
             setStatus('error');
           }
         };
@@ -867,7 +868,7 @@ export function useLiveCoachSession() {
         }, 450);
       } catch (err) {
         setErrorMsg(
-          err instanceof Error ? err.message : 'Не удалось запустить живой голосовой диалог.'
+          err instanceof Error ? err.message : translate('coach.liveStartErr')
         );
         setStatus('error');
       }

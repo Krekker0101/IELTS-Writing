@@ -5,6 +5,11 @@ import type {
   CurrencyCode,
   PaidSubscriptionTier,
 } from '../../src/utils/pricing.ts';
+import { StripePaymentProvider } from './adapters/StripePaymentProvider.ts';
+import { AlifKortiMilliProvider } from './adapters/AlifKortiMilliProvider.ts';
+import { PaymeClickProvider } from './adapters/PaymeClickProvider.ts';
+import { PayBoxKaspiProvider } from './adapters/PayBoxKaspiProvider.ts';
+import { CloudPaymentsYooKassaProvider } from './adapters/CloudPaymentsYooKassaProvider.ts';
 
 export interface CreateCheckoutInput {
   userId: number;
@@ -57,12 +62,22 @@ export interface ParsedPaymentWebhookEvent {
 
 export interface PaymentProvider {
   readonly providerName: string;
+  readonly supportedMethods?: string[];
+  isConfigured?(): boolean;
   createCheckout(input: CreateCheckoutInput): Promise<CreateCheckoutResult>;
   verifyWebhook(
     rawBody: Buffer,
     headers: IncomingHttpHeaders
   ): WebhookVerificationResult;
   parseEvent(rawBody: Buffer): ParsedPaymentWebhookEvent;
+}
+
+export interface PaymentAdapterSummary {
+  provider: string;
+  regions: string[];
+  methods: string[];
+  configured: boolean;
+  requiredEnvVars: string[];
 }
 
 function getHeaderString(
@@ -76,6 +91,11 @@ function getHeaderString(
 
 export class StubPaymentProvider implements PaymentProvider {
   readonly providerName = 'stub';
+  readonly supportedMethods: string[] = [];
+
+  isConfigured(): boolean {
+    return false;
+  }
 
   async createCheckout(input: CreateCheckoutInput): Promise<CreateCheckoutResult> {
     const externalPaymentId = `chk_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -222,11 +242,141 @@ export class StubPaymentProvider implements PaymentProvider {
   }
 }
 
-export function getPaymentProvider(): PaymentProvider {
-  const configured = (process.env.PAYMENT_PROVIDER ?? 'stub').trim().toLowerCase();
-  switch (configured) {
+export function getPaymentProviderAdapter(name: string): PaymentProvider | null {
+  const normalized = name.trim().toLowerCase();
+  switch (normalized) {
+    case 'stripe':
+      return new StripePaymentProvider();
+    case 'alif':
+    case 'alif_korti_milli':
+    case 'korti_milli':
+      return new AlifKortiMilliProvider();
+    case 'payme':
+    case 'click':
+    case 'payme_click':
+      return new PaymeClickProvider();
+    case 'paybox':
+    case 'kaspi':
+    case 'freedom_pay':
+    case 'paybox_kaspi':
+      return new PayBoxKaspiProvider();
+    case 'cloudpayments':
+    case 'yookassa':
+    case 'cloudpayments_yookassa':
+      return new CloudPaymentsYooKassaProvider();
     case 'stub':
-    default:
       return new StubPaymentProvider();
+    default:
+      return null;
   }
+}
+
+export function getPaymentProviderForMethod(paymentMethodId?: string | null): PaymentProvider {
+  const method = (paymentMethodId ?? '').trim().toLowerCase();
+  const candidates: Array<{ match: string[]; adapter: PaymentProvider & { isConfigured(): boolean } }> = [
+    { match: ['tjs_local'], adapter: new AlifKortiMilliProvider() },
+    { match: ['uzs_card'], adapter: new PaymeClickProvider() },
+    { match: ['kzt_card', 'kgs_card'], adapter: new PayBoxKaspiProvider() },
+    { match: ['rub_card'], adapter: new CloudPaymentsYooKassaProvider() },
+    {
+      match: ['card_usd', 'card_eur', 'gbp_card', 'try_card', 'aed_card'],
+      adapter: new StripePaymentProvider(),
+    },
+  ];
+
+  const matched = candidates.find((c) => c.match.includes(method));
+  if (matched && matched.adapter.isConfigured()) {
+    return matched.adapter;
+  }
+
+  return getPaymentProvider();
+}
+
+export function getPaymentProvider(options?: {
+  providerHint?: string | null;
+  paymentMethodId?: string | null;
+  headers?: IncomingHttpHeaders;
+}): PaymentProvider {
+  const hint = options?.providerHint?.trim().toLowerCase();
+  if (hint) {
+    const adapter = getPaymentProviderAdapter(hint);
+    if (adapter) return adapter;
+  }
+
+  if (options?.headers) {
+    if (getHeaderString(options.headers, 'stripe-signature')) {
+      return new StripePaymentProvider();
+    }
+    if (getHeaderString(options.headers, 'x-alif-signature')) {
+      return new AlifKortiMilliProvider();
+    }
+    if (getHeaderString(options.headers, 'x-payme-signature')) {
+      return new PaymeClickProvider();
+    }
+    if (getHeaderString(options.headers, 'x-paybox-signature')) {
+      return new PayBoxKaspiProvider();
+    }
+    if (
+      getHeaderString(options.headers, 'content-hmac') ||
+      getHeaderString(options.headers, 'x-yookassa-signature')
+    ) {
+      return new CloudPaymentsYooKassaProvider();
+    }
+  }
+
+  if (options?.paymentMethodId) {
+    return getPaymentProviderForMethod(options.paymentMethodId);
+  }
+
+  const configured = (process.env.PAYMENT_PROVIDER ?? 'stub').trim().toLowerCase();
+  const envAdapter = getPaymentProviderAdapter(configured);
+  if (envAdapter) return envAdapter;
+
+  return new StubPaymentProvider();
+}
+
+export function listSupportedPaymentAdapters(): PaymentAdapterSummary[] {
+  const alif = new AlifKortiMilliProvider();
+  const payme = new PaymeClickProvider();
+  const paybox = new PayBoxKaspiProvider();
+  const rub = new CloudPaymentsYooKassaProvider();
+  const stripe = new StripePaymentProvider();
+
+  return [
+    {
+      provider: alif.providerName,
+      regions: ['TJ'],
+      methods: alif.supportedMethods,
+      configured: alif.isConfigured(),
+      requiredEnvVars: ['ALIF_MERCHANT_ID', 'ALIF_SECRET_KEY'],
+    },
+    {
+      provider: payme.providerName,
+      regions: ['UZ'],
+      methods: payme.supportedMethods,
+      configured: payme.isConfigured(),
+      requiredEnvVars: ['PAYME_MERCHANT_ID', 'PAYME_SECRET_KEY', 'CLICK_SERVICE_ID', 'CLICK_SECRET_KEY'],
+    },
+    {
+      provider: paybox.providerName,
+      regions: ['KZ', 'KG'],
+      methods: paybox.supportedMethods,
+      configured: paybox.isConfigured(),
+      requiredEnvVars: ['PAYBOX_MERCHANT_ID', 'PAYBOX_SECRET_KEY'],
+    },
+    {
+      provider: rub.providerName,
+      regions: ['RU'],
+      methods: rub.supportedMethods,
+      configured: rub.isConfigured(),
+      requiredEnvVars: ['YOOKASSA_SHOP_ID', 'YOOKASSA_SECRET_KEY', 'CLOUDPAYMENTS_PUBLIC_ID', 'CLOUDPAYMENTS_SECRET_KEY'],
+    },
+    {
+      provider: stripe.providerName,
+      regions: ['US', 'EU', 'GB', 'TR', 'AE', 'GLOBAL'],
+      methods: stripe.supportedMethods,
+      configured: stripe.isConfigured(),
+      requiredEnvVars: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
+    },
+  ];
 }

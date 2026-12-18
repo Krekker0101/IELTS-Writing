@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppRoute } from '../components/SidebarNav';
 import { matchVoiceCommand, type VoiceCommandMatch } from '../utils/voiceCommands';
+import { getIntlLocale, translate } from '../i18n';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -102,7 +103,7 @@ export function useVoiceNavigation({
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setStatus('error');
-      setErrorMessage('Web Speech API не поддерживается этим браузером.');
+      setErrorMessage(translate('voice.unsupported'));
       clearFeedbackSoon();
       return;
     }
@@ -112,7 +113,7 @@ export function useVoiceNavigation({
 
     try {
       const recognition = new Ctor();
-      recognition.lang = 'ru-RU';
+      recognition.lang = getIntlLocale();
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.maxAlternatives = 3;
@@ -166,9 +167,7 @@ export function useVoiceNavigation({
 
         if (hasFinal && !matchedDuringSessionRef.current) {
           setStatus('unrecognized');
-          setErrorMessage(
-            'Команда не распознана. Попробуйте: «перейти на главную», «начать практику», «открыть прогресс».'
-          );
+          setErrorMessage(translate('voice.unrecognized'));
           clearFeedbackSoon(4800);
         }
       };
@@ -180,12 +179,12 @@ export function useVoiceNavigation({
         }
         const msg =
           event.error === 'not-allowed' || event.error === 'service-not-allowed'
-            ? 'Доступ к микрофону запрещён. Разрешите микрофон в настройках браузера.'
+            ? translate('voice.micDenied')
             : event.error === 'no-speech'
-            ? 'Речь не услышана. Нажмите снова и произнесите команду чётче.'
+            ? translate('voice.noSpeech')
             : event.error === 'network'
-            ? 'Ошибка сети при распознавании речи.'
-            : `Ошибка распознавания речи (${event.error}).`;
+            ? translate('voice.networkError')
+            : translate('voice.genericError', { code: event.error });
         setStatus('error');
         setErrorMessage(msg);
         clearFeedbackSoon(4500);
@@ -201,7 +200,7 @@ export function useVoiceNavigation({
       recognition.start();
     } catch {
       setStatus('error');
-      setErrorMessage('Не удалось запустить распознавание речи.');
+      setErrorMessage(translate('voice.startFailed'));
       clearFeedbackSoon();
     }
   }, [clearFeedbackSoon, disabled, stopListening]);

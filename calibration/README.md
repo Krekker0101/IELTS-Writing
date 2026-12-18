@@ -31,24 +31,26 @@
 }
 ```
 
-## Запуск калибровки
+## Запуск калибровки и регрессионного гейта (Этап 10)
+
+Набор `calibration/essays.json` содержит 10 эталонных работ (Academic Task 1 bar/table, GT Task 1 letter, Academic Task 2 от Band 3.5 до Band 8.5, включая укороченные ответы и кейс prompt injection).
 
 - Проверка на внешнем движке Gemini (использует `GEMINI_API_KEY` из `.env`):
   ```bash
   npm run calibrate
   ```
-- Быстрый прогон на локальном rule-based движке (без траты токенов Gemini):
+- Регрессионный гейт перед релизом (быстрый детерминированный прогон без траты токенов):
   ```bash
-  npm run calibrate -- --engine=internal
+  npm run calibrate:check
   ```
-- Ограничить число эссе или выбрать модель/файл:
+- Выборочный прогон с порогами качества и JSON-отчётом:
   ```bash
-  npm run calibrate -- --limit=10 --model=fast
+  npm run calibrate -- --limit=10 --model=fast --max-mae=0.60 --min-within-half=0.80 --json-out=/tmp/cal.json
   npm run calibrate -- --file=calibration/my-50-essays.json
   ```
 
 ## Интерпретация метрик
 
-- **MAE (`|predicted - official|`)**: средняя абсолютная ошибка по каждому критерию и итоговому баллу. Целевой ориентир калиброванного экзаменатора — **MAE ≤ 0.50**.
+- **MAE (`|predicted - official|`)**: средняя абсолютная ошибка по каждому критерию и итоговому баллу. Целевой ориентир калиброванного внешнего экзаменатора — **MAE ≤ 0.50** (для rule-based baseline в CI — `<= 1.00`).
 - **Mean Bias (`predicted - official`)**: показывает систематический сдвиг — завышает (`+`) или занижает (`-`) модель баллы относительно официальной шкалы IELTS.
 - **Within ±0.5 Band**: доля эссе, уложившихся в официальный допуск разброса экзаменаторов IELTS (`±0.5`).

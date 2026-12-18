@@ -1,3 +1,5 @@
+import { translate } from '../i18n';
+
 export interface DeviceLockCapabilities {
   fullscreenSupported: boolean;
   keyboardLockSupported: boolean;
@@ -224,8 +226,8 @@ export function isBlockedNavigationShortcut(e: KeyboardEvent): boolean {
 export function notifyFocusViolation(): void {
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
-      new Notification('Режим фокуса приостановлен', {
-        body: 'Вернитесь в полноэкранное окно экзамена IELTS, чтобы разблокировать рабочую область.',
+      new Notification(translate('focusLock.notificationTitle'), {
+        body: translate('focusLock.notificationBody'),
         tag: 'ielts-focus-lock',
       });
     } catch {

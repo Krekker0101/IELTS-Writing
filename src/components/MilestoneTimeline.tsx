@@ -10,6 +10,8 @@ import {
   Target,
   Trophy,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 import type {
   ErrorJournalEntry,
   SpeakingSessionRecord,
@@ -86,6 +88,8 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
   userProfile,
   longestStreak,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
   const [filter, setFilter] = useState<MilestoneFilter>('all');
 
   const { milestones, completedCount, nextMilestone } = useMemo(() => {
@@ -124,7 +128,7 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
       if (!iso) return null;
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return null;
-      return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+      return d.toLocaleDateString(intlLocale, { day: 'numeric', month: 'short', year: 'numeric' });
     };
 
     const pct = (cur: number, target: number) =>
@@ -138,101 +142,119 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
           maxLexicalBand > 0 ? Math.min(95, Math.round((maxLexicalBand / 7.5) * 100)) : 0
         );
 
+    const achievedStr = t('milestones.achievedLabel');
     const list: MilestoneItem[] = [
       {
         id: 'first_essay',
-        badgeTitle: 'First Essay',
-        subtitle: 'Первое проверенное эссе',
+        badgeTitle: t('milestones.items.first_essay.badgeTitle'),
+        subtitle: t('milestones.items.first_essay.subtitle'),
         category: 'Writing',
-        description: 'Отправьте и получите разбор вашей первой работы Writing.',
+        description: t('milestones.items.first_essay.description'),
         currentValue: Math.min(1, essaysCount),
         targetValue: 1,
         progressPercent: pct(Math.min(1, essaysCount), 1),
-        progressText: `${Math.min(1, essaysCount)} / 1 эссе`,
+        progressText: t('milestones.items.first_essay.progressText', {
+          done: Math.min(1, essaysCount),
+        }),
         completed: essaysCount >= 1,
         unlockedAtLabel: essaysCount >= 1 ? formatDate(sortedSubs[0]?.createdAt) : null,
         icon: Award,
       },
       {
         id: 'error_sleuth',
-        badgeTitle: 'Error Sleuth',
-        subtitle: 'Закрепление 3 правил',
+        badgeTitle: t('milestones.items.error_sleuth.badgeTitle'),
+        subtitle: t('milestones.items.error_sleuth.subtitle'),
         category: 'Vocabulary',
-        description: 'Закрепите 3 правила из Журнала ошибок через упражнения или Mastery Quiz.',
+        description: t('milestones.items.error_sleuth.description'),
         currentValue: Math.min(3, masteredRulesCount),
         targetValue: 3,
         progressPercent: pct(Math.min(3, masteredRulesCount), 3),
-        progressText: `${Math.min(3, masteredRulesCount)} / 3 правил`,
+        progressText: t('milestones.items.error_sleuth.progressText', {
+          done: Math.min(3, masteredRulesCount),
+        }),
         completed: masteredRulesCount >= 3,
-        unlockedAtLabel: masteredRulesCount >= 3 ? 'Достигнуто' : null,
+        unlockedAtLabel: masteredRulesCount >= 3 ? achievedStr : null,
         icon: ShieldCheck,
       },
       {
         id: 'revision_craft',
-        badgeTitle: 'Revision Craft',
-        subtitle: '3 доработанных эссе',
+        badgeTitle: t('milestones.items.revision_craft.badgeTitle'),
+        subtitle: t('milestones.items.revision_craft.subtitle'),
         category: 'Writing',
-        description: 'Улучшите и перепроверьте 3 работы минимум в 2 редакциях (v2+).',
+        description: t('milestones.items.revision_craft.description'),
         currentValue: Math.min(3, revisedCount),
         targetValue: 3,
         progressPercent: pct(Math.min(3, revisedCount), 3),
-        progressText: `${Math.min(3, revisedCount)} / 3 работ`,
+        progressText: t('milestones.items.revision_craft.progressText', {
+          done: Math.min(3, revisedCount),
+        }),
         completed: revisedCount >= 3,
         unlockedAtLabel: revisedCount >= 3 ? formatDate(revisedSubs[2]?.createdAt) : null,
         icon: FileEdit,
       },
       {
         id: 'first_10_essays',
-        badgeTitle: 'First 10 Essays',
-        subtitle: 'Первые 10 проверенных эссе',
+        badgeTitle: t('milestones.items.first_10_essays.badgeTitle'),
+        subtitle: t('milestones.items.first_10_essays.subtitle'),
         category: 'Writing',
-        description: 'Завершите 10 полноценных оценок Writing (Task 1, Task 2 или Mock Test).',
+        description: t('milestones.items.first_10_essays.description'),
         currentValue: Math.min(10, essaysCount),
         targetValue: 10,
         progressPercent: pct(Math.min(10, essaysCount), 10),
-        progressText: `${Math.min(10, essaysCount)} / 10 эссе`,
+        progressText: t('milestones.items.first_10_essays.progressText', {
+          done: Math.min(10, essaysCount),
+        }),
         completed: essaysCount >= 10,
         unlockedAtLabel: essaysCount >= 10 ? formatDate(sortedSubs[9]?.createdAt) : null,
         icon: Trophy,
       },
       {
         id: 'streak_7_days',
-        badgeTitle: '7-Day Consistency',
-        subtitle: 'Недельная серия практики',
+        badgeTitle: t('milestones.items.streak_7_days.badgeTitle'),
+        subtitle: t('milestones.items.streak_7_days.subtitle'),
         category: 'Consistency',
-        description: 'Занимайтесь подготовкой к IELTS 7 дней подряд без пропусков.',
+        description: t('milestones.items.streak_7_days.description'),
         currentValue: Math.min(7, bestStreak),
         targetValue: 7,
         progressPercent: pct(Math.min(7, bestStreak), 7),
-        progressText: `${Math.min(7, bestStreak)} / 7 дн.`,
+        progressText: t('milestones.items.streak_7_days.progressText', {
+          done: Math.min(7, bestStreak),
+        }),
         completed: bestStreak >= 7,
-        unlockedAtLabel: bestStreak >= 7 ? 'Достигнуто' : null,
+        unlockedAtLabel: bestStreak >= 7 ? achievedStr : null,
         icon: Flame,
       },
       {
         id: 'master_of_vocabulary',
-        badgeTitle: 'Master of Vocabulary',
-        subtitle: 'Мастер академической лексики',
+        badgeTitle: t('milestones.items.master_of_vocabulary.badgeTitle'),
+        subtitle: t('milestones.items.master_of_vocabulary.subtitle'),
         category: 'Vocabulary',
-        description:
-          'Освойте 12 словарных карточек или достигните Band 7.5+ по критерию Lexical Resource.',
+        description: t('milestones.items.master_of_vocabulary.description'),
         currentValue: vocabCompleted ? 12 : masteredFlashcardsCount,
         targetValue: 12,
         progressPercent: vocabProgressPct,
         progressText:
           maxLexicalBand >= 7.5
-            ? `Lexical Band ${maxLexicalBand.toFixed(1)}`
-            : `${Math.min(12, masteredFlashcardsCount)} / 12 карточек`,
+            ? t('milestones.items.master_of_vocabulary.progressLexical', {
+                band: maxLexicalBand.toFixed(1),
+              })
+            : t('milestones.items.master_of_vocabulary.progressCards', {
+                done: Math.min(12, masteredFlashcardsCount),
+              }),
         completed: vocabCompleted,
-        unlockedAtLabel: vocabCompleted ? 'Достигнуто' : null,
+        unlockedAtLabel: vocabCompleted ? achievedStr : null,
         icon: BookOpen,
       },
       {
         id: 'target_band_unlocked',
-        badgeTitle: `Target Band ${targetBand.toFixed(1)}`,
-        subtitle: 'Целевой балл достигнут',
+        badgeTitle: t('milestones.items.target_band_unlocked.badgeTitle', {
+          band: targetBand.toFixed(1),
+        }),
+        subtitle: t('milestones.items.target_band_unlocked.subtitle'),
         category: 'Band Goal',
-        description: `Получите итоговую оценку Band ${targetBand.toFixed(1)} или выше за работу Writing.`,
+        description: t('milestones.items.target_band_unlocked.description', {
+          band: targetBand.toFixed(1),
+        }),
         currentValue: bestBand,
         targetValue: targetBand,
         progressPercent:
@@ -243,22 +265,29 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
             : 0,
         progressText:
           bestBand > 0
-            ? `Пик: ${bestBand.toFixed(1)} / ${targetBand.toFixed(1)}`
-            : `0.0 / ${targetBand.toFixed(1)}`,
+            ? t('milestones.items.target_band_unlocked.progressPeak', {
+                best: bestBand.toFixed(1),
+                target: targetBand.toFixed(1),
+              })
+            : t('milestones.items.target_band_unlocked.progressZero', {
+                target: targetBand.toFixed(1),
+              }),
         completed: bestBand >= targetBand,
         unlockedAtLabel: bestBand >= targetBand ? formatDate(targetAchievedDate) : null,
         icon: Target,
       },
       {
         id: 'ielts_scholar_25',
-        badgeTitle: 'IELTS Scholar (25 Essays)',
-        subtitle: '25 проверенных эссе',
+        badgeTitle: t('milestones.items.ielts_scholar_25.badgeTitle'),
+        subtitle: t('milestones.items.ielts_scholar_25.subtitle'),
         category: 'Writing',
-        description: 'Накопите 25 оценённых работ Writing для устойчивой экзаменационной выносливости.',
+        description: t('milestones.items.ielts_scholar_25.description'),
         currentValue: Math.min(25, essaysCount),
         targetValue: 25,
         progressPercent: pct(Math.min(25, essaysCount), 25),
-        progressText: `${Math.min(25, essaysCount)} / 25 эссе`,
+        progressText: t('milestones.items.ielts_scholar_25.progressText', {
+          done: Math.min(25, essaysCount),
+        }),
         completed: essaysCount >= 25,
         unlockedAtLabel: essaysCount >= 25 ? formatDate(sortedSubs[24]?.createdAt) : null,
         icon: Trophy,
@@ -275,7 +304,7 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
       completedCount: completed,
       nextMilestone: upcoming,
     };
-  }, [submissions, speakingSessions, errorJournal, flashcards, userProfile, longestStreak]);
+  }, [submissions, speakingSessions, errorJournal, flashcards, userProfile, longestStreak, intlLocale, t]);
 
   const filteredMilestones = useMemo(() => {
     if (filter === 'completed') return milestones.filter((m) => m.completed);
@@ -287,7 +316,7 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
 
   return (
     <section
-      aria-label="Лента достижений и этапов (Milestone Timeline)"
+      aria-label={t('milestones.sectionAria')}
       className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
     >
       {/* Header */}
@@ -296,17 +325,17 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
           <div className="flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-600 shrink-0" />
             <h2 className="text-base font-semibold text-slate-900">
-              Milestone Timeline — Этапы и достижения
+              {t('milestones.title')}
             </h2>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Последовательная шкала ваших выполненных и предстоящих наград по мере роста объёма эссе, словарного запаса и балла.
+            {t('milestones.subtitle')}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <div className="text-xs font-mono tabular-nums text-slate-600">
-            Открыто:{' '}
+            {t('milestones.unlockedLabel')}{' '}
             <span className="font-bold text-slate-900">
               {completedCount}/{milestones.length}
             </span>
@@ -315,9 +344,9 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
           <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
             {(
               [
-                { id: 'all', label: `Все (${milestones.length})` },
-                { id: 'completed', label: `Выполнено (${completedCount})` },
-                { id: 'locked', label: `Предстоящие (${lockedCount})` },
+                { id: 'all', label: t('milestones.filterAll', { count: milestones.length }) },
+                { id: 'completed', label: t('milestones.filterCompleted', { count: completedCount }) },
+                { id: 'locked', label: t('milestones.filterLocked', { count: lockedCount }) },
               ] as const
             ).map((tab) => (
               <button
@@ -344,9 +373,9 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
           <div className="space-y-1 min-w-0">
             <p className="text-xs text-slate-500 flex items-center gap-1.5">
               <Target className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-              <span>Ближайшая цель (Next Milestone)</span>
+              <span>{t('milestones.nextSpotlightLabel')}</span>
               <span aria-hidden="true">·</span>
-              <span>{nextMilestone.category}</span>
+              <span>{t(`milestones.categories.${nextMilestone.category}`)}</span>
             </p>
             <p className="text-sm font-semibold text-slate-900">
               {nextMilestone.badgeTitle} — {nextMilestone.subtitle}
@@ -374,15 +403,15 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
         <div className="py-10 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
           <p className="text-sm font-medium text-slate-800">
             {filter === 'completed'
-              ? 'Выполненных достижений пока нет'
-              : 'Все доступные достижения уже открыты!'}
+              ? t('milestones.emptyCompleted')
+              : t('milestones.emptyAllDone')}
           </p>
           <button
             type="button"
             onClick={() => setFilter('all')}
             className="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap"
           >
-            Показать всю шкалу
+            {t('milestones.showAllBtn')}
           </button>
         </div>
       ) : (
@@ -435,23 +464,23 @@ export const MilestoneTimeline: React.FC<MilestoneTimelineProps> = ({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span>{item.category}</span>
+                        <span>{t(`milestones.categories.${item.category}`)}</span>
                         <span aria-hidden="true">·</span>
                         {item.completed ? (
                           <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            Выполнено
+                            {t('milestones.statusCompleted')}
                             {item.unlockedAtLabel ? ` (${item.unlockedAtLabel})` : ''}
                           </span>
                         ) : isNext ? (
                           <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
                             <Target className="w-3.5 h-3.5 shrink-0" />
-                            Следующий этап
+                            {t('milestones.statusNext')}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 font-medium text-slate-500">
                             <Lock className="w-3 h-3 shrink-0" />
-                            Заблокировано
+                            {t('milestones.statusLocked')}
                           </span>
                         )}
                       </div>

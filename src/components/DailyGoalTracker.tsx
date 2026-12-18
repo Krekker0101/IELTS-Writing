@@ -10,6 +10,7 @@ import {
   PartyPopper,
   PenTool,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { FourSkillScheduledDay, SkillKey } from '../utils/localStudyPlan';
 
 interface DailyGoalTrackerProps {
@@ -58,6 +59,8 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
   onOpenStudyPlan,
   reducedMotion = false,
 }) => {
+  const { t } = useTranslation();
+
   const { targetMinutes, completedMinutes, remainingMinutes, progressPercent } = useMemo(() => {
     const target = Math.max(1, todayPlan.totalMinutes);
     let done = 0;
@@ -101,14 +104,13 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
     return () => window.clearTimeout(timer);
   }, [celebrating, burstSeed]);
 
-  // SVG Ring Math (radius = 36 -> circumference = 226.19)
   const radius = 36;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (progressPercent / 100) * circumference;
 
   return (
     <section
-      aria-label="Трекер дневной цели"
+      aria-label={t('dailyGoal.sectionAria')}
       className={`rounded-3xl border p-5 sm:p-6 transition-colors duration-300 liquid-glass-interactive ${
         isGoalReached
           ? 'hero-pastel-mesh border-white/85'
@@ -116,14 +118,12 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
       }`}
     >
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        {/* Left: Circular Progress Ring + Celebration Burst + Remaining Minutes Headline */}
         <div className="flex items-center gap-5 min-w-0">
           <div
             className={`relative w-24 h-24 shrink-0 flex items-center justify-center rounded-full liquid-ring-housing ${
               celebrating && !reducedMotion ? 'goal-ring-pop' : ''
             }`}
           >
-            {/* Celebration Confetti Particles */}
             {celebrating &&
               !reducedMotion &&
               CONFETTI_PARTICLES.map((p, idx) => (
@@ -146,7 +146,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
               className="w-24 h-24 -rotate-90"
               viewBox="0 0 88 88"
               role="img"
-              aria-label={`Выполнено ${progressPercent}% дневной цели`}
+              aria-label={t('dailyGoal.ringAria', { percent: progressPercent })}
               style={{
                 filter: isGoalReached
                   ? 'drop-shadow(0 3px 8px rgba(5, 150, 105, 0.28))'
@@ -190,7 +190,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
                     {remainingMinutes}
                   </span>
                   <span className="text-[10px] font-semibold text-slate-500 mt-0.5">
-                    мин ост.
+                    {t('dailyGoal.minsLeftShort')}
                   </span>
                 </>
               )}
@@ -201,7 +201,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
                 <Clock className="w-3.5 h-3.5 text-[#FF4B3A]" />
-                Дневная цель на сегодня
+                {t('dailyGoal.todayTitle')}
               </span>
               <span aria-hidden="true">·</span>
               <span>{todayPlan.phaseLabel}</span>
@@ -209,28 +209,29 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
 
             {isGoalReached ? (
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">
-                Цель на сегодня выполнена!
+                {t('dailyGoal.goalReachedTitle')}
               </h2>
             ) : (
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight font-mono tabular-nums">
-                Осталось {remainingMinutes} мин до цели дня
+                {t('dailyGoal.remainingHeadline', { mins: remainingMinutes })}
               </h2>
             )}
 
             <p className="text-xs text-slate-600 font-mono tabular-nums">
               {isGoalReached ? (
                 <span className="text-emerald-700 font-semibold font-sans">
-                  Все {targetMinutes} мин закрыты (4/4 модуля) · Отличный темп!
+                  {t('dailyGoal.allDoneSummary', { mins: targetMinutes })}
                 </span>
               ) : (
-                <>
-                  Выполнено {completedMinutes} из {targetMinutes} мин ({progressPercent}%) ·{' '}
-                  {todayPlan.completedCount}/4 навыков
-                </>
+                t('dailyGoal.progressSummary', {
+                  done: completedMinutes,
+                  total: targetMinutes,
+                  percent: progressPercent,
+                  count: todayPlan.completedCount,
+                })
               )}
             </p>
 
-            {/* Linear Progress Bar */}
             <div className="pt-1 max-w-md">
               <div
                 className="h-2 w-full bg-slate-100 rounded-full overflow-hidden border border-slate-200/70"
@@ -238,7 +239,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
                 aria-valuenow={progressPercent}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-label="Выполнение дневной цели по минутам"
+                aria-label={t('dailyGoal.progressBarAria')}
               >
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
@@ -251,7 +252,6 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
           </div>
         </div>
 
-        {/* Right: Interactive 4-Skill Minute Pills/Buttons + Quick Action */}
         <div className="flex flex-col gap-3 lg:items-end shrink-0">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full lg:w-auto">
             {SKILL_ITEMS.map((meta) => {
@@ -290,7 +290,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
                         skillObj.completed ? 'text-emerald-100' : 'text-slate-500'
                       }`}
                     >
-                      {skillObj.minutes} мин
+                      {t('common.minutesShort', { count: skillObj.minutes })}
                     </span>
                   </div>
                 </button>
@@ -306,7 +306,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                Закрыть цель дня ({remainingMinutes} мин)
+                {t('dailyGoal.closeGoalBtn', { mins: remainingMinutes })}
               </button>
             )}
 
@@ -316,7 +316,7 @@ export const DailyGoalTracker: React.FC<DailyGoalTrackerProps> = ({
                 onClick={onOpenStudyPlan}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
               >
-                Открыть всё расписание
+                {t('dailyGoal.openScheduleBtn')}
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}

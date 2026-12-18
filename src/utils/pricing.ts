@@ -1,3 +1,5 @@
+import { getIntlLocale, translate } from '../i18n/index.ts';
+
 export type UserRole = 'user' | 'manager' | 'admin';
 
 export type SubscriptionTier = 'free' | 'sprint' | 'standard' | 'pro';
@@ -408,7 +410,7 @@ export function formatCurrencyAmount(
   currencyCode: CurrencyCode
 ): string {
   const cfg = getCountryByCurrency(currencyCode);
-  const formatted = amount.toLocaleString('ru-RU', {
+  const formatted = amount.toLocaleString(getIntlLocale(), {
     minimumFractionDigits: cfg.decimals,
     maximumFractionDigits: cfg.decimals,
   });
@@ -421,6 +423,7 @@ export function formatCurrencyAmount(
 export interface MultiCurrencyQuoteItem {
   countryCode: CountryCode;
   countryNameRu: string;
+  countryNameEn: string;
   currencyCode: CurrencyCode;
   currencyNameRu: string;
   symbol: string;
@@ -434,6 +437,7 @@ export function computeAllCurrencyTotals(usdAmount: number): MultiCurrencyQuoteI
     return {
       countryCode: country.countryCode,
       countryNameRu: country.countryNameRu,
+      countryNameEn: country.countryNameEn,
       currencyCode: country.currencyCode,
       currencyNameRu: country.currencyNameRu,
       symbol: country.symbol,
@@ -528,23 +532,23 @@ export function detectCountryFromRequestHeaders(headers: {
 export function getTierDisplayLabel(tier: SubscriptionTier): string {
   switch (tier) {
     case 'sprint':
-      return 'Экзаменационный спринт';
+      return translate('pricing.sprintName');
     case 'standard':
-      return 'Standard VIP';
+      return translate('pricing.standardName');
     case 'pro':
-      return 'Pro Max VIP';
+      return translate('pricing.proName');
     default:
-      return 'Бесплатный (Free)';
+      return translate('pricing.freeTierName');
   }
 }
 
 export function getPeriodDisplayLabel(period?: string | null, durationDays?: number | null): string {
   if (period === 'days') {
     const d = durationDays && durationDays > 0 ? durationDays : 5;
-    return `${d} дн. до экзамена`;
+    return translate('pricing.periods.days', { count: d });
   }
-  if (period === 'week') return 'Неделя';
-  if (period === 'month') return 'Месяц';
-  if (period === 'year') return 'Год';
+  if (period === 'week') return translate('pricing.periods.week');
+  if (period === 'month') return translate('pricing.periods.month');
+  if (period === 'year') return translate('pricing.periods.year');
   return '—';
 }

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Shield, Skull, Swords, Volume2 } from 'lucide-react';
 import type { ToeflChallengeQuestion } from '../../../types/toefl';
 import { gameAudio, speakEnglishWord } from '../../../utils/gameAudio';
@@ -8,11 +9,13 @@ import type { ToeflGameProps } from './WordQuestGame';
 
 export const BossBattleGame: React.FC<ToeflGameProps> = ({
   player,
+  wordSet,
   soundMuted,
   onToggleSound,
   onExit,
   onProgressUpdated,
 }) => {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<GameShellPhase>('title');
   const [sessionId, setSessionId] = useState('');
   const [phases, setPhases] = useState<ToeflChallengeQuestion[]>([]);
@@ -32,7 +35,7 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
   const current = phases[index] ?? null;
 
   const startBoss = async () => {
-    const started = await startToeflSession({ gameId: 'boss-battle' });
+    const started = await startToeflSession({ gameId: 'boss-battle', wordSet });
     setSessionId(started.session.sessionId);
     setPhases(started.phases ?? []);
     setIndex(0);
@@ -80,8 +83,8 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
       xpEarned: res.bonusXp,
       coinsEarned: res.bonusCoins,
       subtitle: bossDefeated
-        ? 'Lexicon Guardian Vanquished across all 8 mastery dimensions!'
-        : 'Shields depleted. Weak dimensions have been logged for targeted training.',
+        ? t('toefl.bossBattle.victorySubtitle')
+        : t('toefl.bossBattle.defeatSubtitle'),
     });
     setPhase(bossDefeated ? 'victory' : 'gameover');
   };
@@ -151,8 +154,8 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
   return (
     <GameShell
       gameId="boss-battle"
-      title="Vocabulary Boss Battle · 8-Phase Exam"
-      tagline="Confront the Archivist Guardian through all 8 linguistic dimensions: recognition, translation, definition, synonyms, collocations, context, spelling, and production."
+      title={t('toefl.bossBattle.title')}
+      tagline={t('toefl.bossBattle.tagline')}
       phase={phase}
       themeId={player.activeTheme}
       soundMuted={soundMuted}
@@ -165,14 +168,16 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
       score={score}
       combo={combo}
       progressLabel={
-        phase === 'playing' ? `Boss Phase ${index + 1}/${phases.length}` : undefined
+        phase === 'playing'
+          ? t('toefl.bossBattle.progressLabel', { current: index + 1, total: phases.length })
+          : undefined
       }
       summary={summary}
       postGameExtra={
         weakLog.length > 0 ? (
           <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3.5 max-h-40 overflow-y-auto space-y-2 text-left">
             <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-              Diagnostic Weaknesses Detected
+              {t('toefl.bossBattle.weaknessesTitle')}
             </p>
             {weakLog.map((w, i) => (
               <div key={i} className="text-xs text-slate-300 border-b border-white/5 pb-1.5 last:border-0">
@@ -195,9 +200,11 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
               <div className="flex items-center justify-between text-xs font-bold text-rose-300 mb-2">
                 <span className="inline-flex items-center gap-1.5">
                   <Skull className="w-4 h-4" />
-                  LEXICON GUARDIAN
+                  {t('toefl.bossBattle.bossName')}
                 </span>
-                <span className="font-mono tabular-nums">{bossHp}% HP</span>
+                <span className="font-mono tabular-nums">
+                  {t('toefl.bossBattle.hpValue', { hp: bossHp })}
+                </span>
               </div>
               <div className="h-3 rounded-full bg-slate-950 overflow-hidden">
                 <div
@@ -215,9 +222,11 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
               <div className="flex items-center justify-between text-xs font-bold text-cyan-300 mb-2">
                 <span className="inline-flex items-center gap-1.5">
                   <Shield className="w-4 h-4" />
-                  SCHOLAR SHIELD
+                  {t('toefl.bossBattle.shieldName')}
                 </span>
-                <span className="font-mono tabular-nums">{shieldHp}% HP</span>
+                <span className="font-mono tabular-nums">
+                  {t('toefl.bossBattle.hpValue', { hp: shieldHp })}
+                </span>
               </div>
               <div className="h-3 rounded-full bg-slate-950 overflow-hidden">
                 <div
@@ -233,7 +242,7 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
             <div className="flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-rose-300">
                 <Swords className="w-4 h-4" />
-                Phase {index + 1} of {phases.length}
+                {t('toefl.bossBattle.phaseLabel', { current: index + 1, total: phases.length })}
               </span>
               <button
                 type="button"
@@ -241,7 +250,7 @@ export const BossBattleGame: React.FC<ToeflGameProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 min-h-10 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer"
               >
                 <Volume2 className="w-4 h-4 text-cyan-300" />
-                Listen
+                {t('toefl.bossBattle.listenBtn')}
               </button>
             </div>
 

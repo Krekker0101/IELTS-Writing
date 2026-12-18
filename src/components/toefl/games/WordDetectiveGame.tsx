@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Eye, Search, ShieldAlert, XCircle } from 'lucide-react';
 import { gameAudio, speakEnglishWord } from '../../../utils/gameAudio';
 import { GameShell, type GameShellPhase, type GameSummaryStats } from '../GameShell';
@@ -17,11 +18,13 @@ interface DetectiveCase {
 
 export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
   player,
+  wordSet,
   soundMuted,
   onToggleSound,
   onExit,
   onProgressUpdated,
 }) => {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<GameShellPhase>('title');
   const [mode, setMode] = useState<'standard' | 'expert'>('standard');
   const [sessionId, setSessionId] = useState('');
@@ -42,6 +45,7 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
     const started = await startToeflSession({
       gameId: 'word-detective',
       mode,
+      wordSet,
     });
     setSessionId(started.session.sessionId);
     setCases((started.cases ?? []) as DetectiveCase[]);
@@ -81,7 +85,11 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
       maxCombo: finalCombo,
       xpEarned: res.bonusXp,
       coinsEarned: res.bonusCoins,
-      subtitle: `${finalCorrect}/${total} mysteries solved in ${mode.toUpperCase()} dossier mode`,
+      subtitle: t('toefl.wordDetective.summarySubtitle', {
+        correct: finalCorrect,
+        total,
+        mode: t(`toefl.wordDetective.modes.${mode}`),
+      }),
     });
     setPhase(accuracy >= 60 ? 'victory' : 'gameover');
   };
@@ -139,8 +147,8 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
   return (
     <GameShell
       gameId="word-detective"
-      title="Word Detective · Mystery Dossier"
-      tagline="Deduce the hidden target word from progressive contextual, morphological, and semantic clues. Solve early with fewer clues for maximum bonus."
+      title={t('toefl.wordDetective.title')}
+      tagline={t('toefl.wordDetective.tagline')}
       phase={phase}
       themeId={player.activeTheme}
       soundMuted={soundMuted}
@@ -153,7 +161,13 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
       score={score}
       combo={combo}
       progressLabel={
-        phase === 'playing' ? `Case ${index + 1}/${cases.length} · Clues Open: ${revealedClues}/3` : undefined
+        phase === 'playing'
+          ? t('toefl.wordDetective.progressLabel', {
+              current: index + 1,
+              total: cases.length,
+              clues: revealedClues,
+            })
+          : undefined
       }
       summary={summary}
       titleOptions={
@@ -161,9 +175,13 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="font-semibold text-violet-300 inline-flex items-center gap-1.5">
               <Search className="w-4 h-4" />
-              Investigation Difficulty
+              {t('toefl.wordDetective.difficultyTitle')}
             </span>
-            <span className="font-mono">Best: {player.highScores['word-detective']?.bestScore ?? 0}</span>
+            <span className="font-mono">
+              {t('toefl.wordDetective.bestScore', {
+                score: player.highScores['word-detective']?.bestScore ?? 0,
+              })}
+            </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -175,7 +193,7 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
                   : 'bg-white/5 text-slate-200 border-white/10'
               }`}
             >
-              Standard (4 Suspects)
+              {t('toefl.wordDetective.standardBtn')}
             </button>
             <button
               type="button"
@@ -186,7 +204,7 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
                   : 'bg-white/5 text-slate-200 border-white/10'
               }`}
             >
-              Expert (6 Suspects)
+              {t('toefl.wordDetective.expertBtn')}
             </button>
           </div>
         </div>
@@ -199,7 +217,10 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
             <div className="flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-violet-300">
                 <ShieldAlert className="w-4 h-4" />
-                Case File #{index + 1} · {current.partOfSpeech}
+                {t('toefl.wordDetective.caseFile', {
+                  num: index + 1,
+                  pos: current.partOfSpeech,
+                })}
               </span>
               {revealedClues < current.clues.length && pickedWordId === null && (
                 <button
@@ -211,7 +232,7 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
                   className="inline-flex items-center gap-1.5 px-3.5 min-h-10 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-bold text-amber-200 cursor-pointer"
                 >
                   <Eye className="w-4 h-4" />
-                  Reveal Next Clue ({revealedClues}/3)
+                  {t('toefl.wordDetective.revealNextClue', { clues: revealedClues })}
                 </button>
               )}
             </div>
@@ -223,7 +244,7 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
                   className="rounded-2xl bg-slate-950/75 border border-white/10 p-4 space-y-1"
                 >
                   <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-300">
-                    Clue {c.tier}: {c.label}
+                    {t('toefl.wordDetective.clueHeader', { tier: c.tier, label: c.label })}
                   </span>
                   <p className="text-sm sm:text-base text-slate-100 leading-relaxed">{c.text}</p>
                 </div>
@@ -233,7 +254,14 @@ export const WordDetectiveGame: React.FC<ToeflGameProps> = ({
             {/* Suspect Grid */}
             <div className="pt-2">
               <p className="text-xs font-mono uppercase tracking-wider text-slate-400 mb-3">
-                Select Matching Suspect Word ({revealedClues === 1 ? '+120 Early Bonus' : revealedClues === 2 ? '+60 Bonus' : '+15 Bonus'})
+                {t('toefl.wordDetective.selectSuspectPrompt', {
+                  bonus:
+                    revealedClues === 1
+                      ? t('toefl.wordDetective.bonus1')
+                      : revealedClues === 2
+                      ? t('toefl.wordDetective.bonus2')
+                      : t('toefl.wordDetective.bonus3'),
+                })}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {current.suspects.map((sus) => {

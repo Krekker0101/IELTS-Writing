@@ -8,6 +8,22 @@ export type WordPartOfSpeech =
 
 export type WordDifficulty = 1 | 2 | 3 | 4 | 5;
 
+export type AcademicWordSetId =
+  | 'awl'
+  | 'education'
+  | 'environment'
+  | 'technology'
+  | 'health'
+  | 'mistakes';
+
+export interface AcademicWordSetMeta {
+  id: AcademicWordSetId;
+  title: string;
+  titleRu: string;
+  description: string;
+  wordCount: number;
+}
+
 export interface ToeflWordRecord {
   id: string;
   word: string;
@@ -26,6 +42,12 @@ export interface ToeflWordRecord {
   relatedWords: string[];
   topic: string;
   regionIndex: number; // 1..18 (100 words per region)
+  wordSets?: AcademicWordSetId[];
+  fromUserMistake?: boolean;
+  mistakeHint?: string;
+  originalMistakePhrase?: string;
+  mistakeSubRule?: string;
+  mistakeRecordId?: number;
 }
 
 export type WordMasteryState =
@@ -194,6 +216,7 @@ export interface ToeflActiveSession {
   sessionId: string;
   gameId: ToeflGameId;
   mode?: string;
+  wordSet?: AcademicWordSetId;
   regionIndex?: number;
   levelIndex?: number;
   startedAt: string;
@@ -300,6 +323,8 @@ export interface ToeflBootstrapResponse {
     description: string;
     wordCount: number;
   }>;
+  wordSetsCatalog?: AcademicWordSetMeta[];
+  userMistakeWordsCount?: number;
   player: ToeflPlayerProgress;
   analytics: ToeflAnalyticsSummary;
   achievementsCatalog: ToeflAchievementRecord[];

@@ -1,3 +1,5 @@
+import { translate } from '../i18n';
+
 export interface CapturedAudioPayload {
   audioBase64: string;
   mimeType: string;
@@ -62,7 +64,7 @@ export async function readSseStream(
   signal?: AbortSignal
 ): Promise<void> {
   if (!res.body) {
-    throw new Error('Браузер не поддерживает потоковый ответ.');
+    throw new Error(translate('common.streamUnsupported'));
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');

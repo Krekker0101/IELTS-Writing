@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AIApiConnectionState, AIHealthStatus } from '../types/ielts';
+import { translate } from '../i18n';
 
 export interface ActiveAIProcessingTask {
   label: string;
@@ -43,12 +44,12 @@ export const AIStatusProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setHealth((prev) => ({
           status: 'offline',
           configured: prev?.configured ?? false,
-          model: prev?.model ?? 'Основная модель ИИ',
+          model: prev?.model ?? translate('aiStatus.defaultModelName'),
           activeRequests: 0,
           latencyMs: null,
           checkedAt: new Date().toISOString(),
           lastSuccessAt: prev?.lastSuccessAt ?? null,
-          message: 'Нет связи с сервером проверки ИИ.',
+          message: translate('aiStatus.serverUnreachable'),
         }));
       }
     } finally {

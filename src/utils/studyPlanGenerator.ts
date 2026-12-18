@@ -11,6 +11,7 @@ import type {
   UserProfile,
   UserStudyPlanState,
 } from '../types/ielts.ts';
+import i18n, { getUiLanguage } from '../i18n/index.ts';
 
 function roundHalfBand(val: number): number {
   const clamped = Math.max(4.0, Math.min(9.0, val));
@@ -191,37 +192,44 @@ export function analyzeSpeakingPerformance(
   };
 }
 
-function routeForErrorCategory(cat: AnnotationCategory, format: 'academic' | 'general'): {
+function routeForErrorCategory(
+  cat: AnnotationCategory,
+  format: 'academic' | 'general',
+  lng: string
+): {
   route: string;
   drillPrefix: string;
 } {
   switch (cat) {
     case 'Vocabulary':
     case 'Collocations':
-      return { route: 'toefl-games', drillPrefix: 'Лексика и коллокации' };
+      return { route: 'toefl-games', drillPrefix: String(i18n.t('studyPlan.generator.drillCategories.lexis', { lng })) };
     case 'Spelling':
     case 'Grammar':
     case 'Punctuation':
     case 'Sentence Structure':
-      return { route: 'progress', drillPrefix: 'Тренажёр грамматики' };
+      return { route: 'progress', drillPrefix: String(i18n.t('studyPlan.generator.drillCategories.grammar', { lng })) };
     case 'Data Inaccuracy':
       return {
         route: 'practice1',
-        drillPrefix: format === 'academic' ? 'Точность данных в Task 1' : 'Условия GT Task 1',
+        drillPrefix: format === 'academic'
+          ? String(i18n.t('studyPlan.generator.drillCategories.task1Data', { lng }))
+          : String(i18n.t('studyPlan.generator.drillCategories.task1Gt', { lng })),
       };
     case 'Register and Style':
-      return { route: 'practice1', drillPrefix: 'Стиль и регистр письма' };
+      return { route: 'practice1', drillPrefix: String(i18n.t('studyPlan.generator.drillCategories.register', { lng })) };
     case 'Coherence':
     case 'Logic and Argumentation':
     case 'Task Achievement / Task Response':
     default:
-      return { route: 'practice2', drillPrefix: 'Логика и структура Task 2' };
+      return { route: 'practice2', drillPrefix: String(i18n.t('studyPlan.generator.drillCategories.task2Logic', { lng })) };
   }
 }
 
 export function analyzeErrorJournalTrends(
   errorJournal: ErrorJournalEntry[],
-  format: 'academic' | 'general'
+  format: 'academic' | 'general',
+  lng: string = getUiLanguage()
 ): {
   activeErrorsCount: number;
   topTrends: AdaptiveErrorTrendSummary[];
@@ -251,7 +259,7 @@ export function analyzeErrorJournalTrends(
       recencyMultiplier *
       trendWeight;
 
-    const mapped = routeForErrorCategory(entry.category, format);
+    const mapped = routeForErrorCategory(entry.category, format, lng);
     return {
       priorityScore,
       entry,
@@ -348,6 +356,7 @@ export function generateAdaptiveStudyPlan(params: {
   const { currentPlan, userProfile, submissions, speakingSessions, errorJournal, triggerSource } =
     params;
 
+  const lng = (userProfile as { uiLanguage?: string }).uiLanguage || getUiLanguage();
   const format = currentPlan.format || userProfile.format || 'academic';
   const dailyBudget = Math.max(20, currentPlan.dailyGoalMinutes || userProfile.dailyGoalMinutes || 60);
   const targetBand = currentPlan.targetBand || userProfile.targetBand || 7.5;
@@ -361,7 +370,7 @@ export function generateAdaptiveStudyPlan(params: {
 
   const writingStats = analyzeWritingPerformance(submissions);
   const speakingStats = analyzeSpeakingPerformance(speakingSessions);
-  const errorStats = analyzeErrorJournalTrends(errorJournal, format);
+  const errorStats = analyzeErrorJournalTrends(errorJournal, format, lng);
 
   const baselineSkills: SkillBandsMap = currentPlan.skillBands ??
     userProfile.skillBands ?? {
@@ -459,38 +468,93 @@ export function generateAdaptiveStudyPlan(params: {
     if (skill === 'writing') {
       const parts: string[] = [];
       if (writingStats.weightedBand !== null) {
-        parts.push(`Замер по эссе: ${writingStats.weightedBand.toFixed(1)} → цель ${target.toFixed(1)}`);
+        parts.push(
+          String(
+            i18n.t('studyPlan.generator.reasonWritingMeasured', {
+              lng,
+              band: writingStats.weightedBand.toFixed(1),
+              target: target.toFixed(1),
+            })
+          )
+        );
       } else {
-        parts.push(`Стартовый уровень: ${effectiveSkills.writing.toFixed(1)} → цель ${target.toFixed(1)}`);
+        parts.push(
+          String(
+            i18n.t('studyPlan.generator.reasonWritingStart', {
+              lng,
+              band: effectiveSkills.writing.toFixed(1),
+              target: target.toFixed(1),
+            })
+          )
+        );
       }
       if (weakWritingCriterion) {
-        parts.push(`слабый критерий: ${weakWritingCriterion.name} (${weakWritingCriterion.averageBand.toFixed(1)})`);
+        parts.push(
+          String(
+            i18n.t('studyPlan.generator.reasonWeakCriterion', {
+              lng,
+              name: weakWritingCriterion.name,
+              band: weakWritingCriterion.averageBand.toFixed(1),
+            })
+          )
+        );
       }
       if (topError) {
-        parts.push(`частая ошибка: ${topError.subRule}`);
+        parts.push(
+          String(i18n.t('studyPlan.generator.reasonTopError', { lng, rule: topError.subRule }))
+        );
       }
       return parts.join(' · ');
     }
     if (skill === 'speaking') {
       const parts: string[] = [];
       if (speakingStats.weightedBand !== null) {
-        parts.push(`Замер по сессиям: ${speakingStats.weightedBand.toFixed(1)} → цель ${target.toFixed(1)}`);
+        parts.push(
+          String(
+            i18n.t('studyPlan.generator.reasonSpeakingMeasured', {
+              lng,
+              band: speakingStats.weightedBand.toFixed(1),
+              target: target.toFixed(1),
+            })
+          )
+        );
       } else {
-        parts.push(`Стартовый уровень: ${effectiveSkills.speaking.toFixed(1)} → цель ${target.toFixed(1)}`);
+        parts.push(
+          String(
+            i18n.t('studyPlan.generator.reasonSpeakingStart', {
+              lng,
+              band: effectiveSkills.speaking.toFixed(1),
+              target: target.toFixed(1),
+            })
+          )
+        );
       }
       if (weakSpeakingCriterion) {
-        parts.push(`зона роста: ${weakSpeakingCriterion.name} (${weakSpeakingCriterion.averageBand.toFixed(1)})`);
+        parts.push(
+          String(
+            i18n.t('studyPlan.generator.reasonGrowthZone', {
+              lng,
+              name: weakSpeakingCriterion.name,
+              band: weakSpeakingCriterion.averageBand.toFixed(1),
+            })
+          )
+        );
       } else if (speakingStats.highHesitationRate) {
-        parts.push('обнаружены паузы и слова-паразиты');
+        parts.push(String(i18n.t('studyPlan.generator.reasonHesitation', { lng })));
       }
       return parts.join(' · ');
     }
     if (skill === 'reading') {
-      return errorStats.lexicalErrorPressure >= 0.25
-        ? `Разрыв +${gap.toFixed(1)} · усилена академическая лексика для перефразов`
-        : `Разрыв +${gap.toFixed(1)} · скорость T/F/NG и точность понимания`;
+      return String(
+        i18n.t(
+          errorStats.lexicalErrorPressure >= 0.25
+            ? 'studyPlan.generator.reasonReadingLexis'
+            : 'studyPlan.generator.reasonReadingSpeed',
+          { lng, gap: gap.toFixed(1) }
+        )
+      );
     }
-    return `Разрыв +${gap.toFixed(1)} · отработка дистракторов и Part 3–4`;
+    return String(i18n.t('studyPlan.generator.reasonListening', { lng, gap: gap.toFixed(1) }));
   };
 
   const dailySkillFocus: AdaptiveSkillFocusItem[] = (
@@ -521,24 +585,68 @@ export function generateAdaptiveStudyPlan(params: {
   if (topError) {
     priorityTodayDrills.push({
       skill: topError.category === 'Vocabulary' || topError.category === 'Collocations' ? 'reading' : 'writing',
-      title: `Закрыть тренд ошибок: ${topError.subRule}`,
-      details: `${topError.occurrences} повторов (${topError.normalizedPer1000Words} на 1000 слов). Выполните прицельные упражнения в журнале до стрика 3/3.`,
+      title: String(i18n.t('studyPlan.generator.drillCloseErrorTitle', { lng, rule: topError.subRule })),
+      details: String(
+        i18n.t('studyPlan.generator.drillCloseErrorDetails', {
+          lng,
+          count: topError.occurrences,
+          per1000: topError.normalizedPer1000Words,
+        })
+      ),
       minutes: Math.min(allocated.writing, 15),
       targetRoute: topError.recommendedRoute,
-      badge: topError.trend === 'worsening' ? 'Усиливается' : 'Повторяется',
+      badge: String(
+        i18n.t(
+          topError.trend === 'worsening'
+            ? 'studyPlan.generator.trendWorsening'
+            : 'studyPlan.generator.trendPersistent',
+          { lng }
+        )
+      ),
     });
   }
 
   priorityTodayDrills.push({
     skill: 'writing',
     title: weakWritingCriterion
-      ? `Writing Task ${writingStats.weakerTaskNumber} · Фокус на ${weakWritingCriterion.name}`
+      ? String(
+          i18n.t('studyPlan.generator.drillWritingCriterion', {
+            lng,
+            num: writingStats.weakerTaskNumber,
+            criterion: weakWritingCriterion.name,
+          })
+        )
       : format === 'academic'
-      ? `Writing Task ${writingStats.weakerTaskNumber} · Практика под Band ${effectiveTarget('writing').toFixed(1)}`
-      : `GT Writing Task ${writingStats.weakerTaskNumber} · Тон и аргументация`,
+      ? String(
+          i18n.t('studyPlan.generator.drillWritingAcademic', {
+            lng,
+            num: writingStats.weakerTaskNumber,
+            target: effectiveTarget('writing').toFixed(1),
+          })
+        )
+      : String(
+          i18n.t('studyPlan.generator.drillWritingGt', {
+            lng,
+            num: writingStats.weakerTaskNumber,
+          })
+        ),
     details: weakWritingCriterion
-      ? `Средний балл критерия сейчас ${weakWritingCriterion.averageBand.toFixed(1)} при цели ${effectiveTarget('writing').toFixed(1)}. Напишите ${writingStats.weakerTaskNumber === 1 ? 'задание 1 (150+ слов)' : 'эссе (250+ слов)'} и проверьте прогресс.`
-      : 'Выполните письменную практику и сравните результат с требованиями вашего целевого Band.',
+      ? String(
+          i18n.t('studyPlan.generator.drillWritingDetailsWeak', {
+            lng,
+            band: weakWritingCriterion.averageBand.toFixed(1),
+            target: effectiveTarget('writing').toFixed(1),
+            taskPrompt: String(
+              i18n.t(
+                writingStats.weakerTaskNumber === 1
+                  ? 'studyPlan.generator.drillWritingPrompt1'
+                  : 'studyPlan.generator.drillWritingPrompt2',
+                { lng }
+              )
+            ),
+          })
+        )
+      : String(i18n.t('studyPlan.generator.drillWritingDetailsDefault', { lng })),
     minutes: allocated.writing,
     targetRoute: writingStats.weakerTaskNumber === 1 ? 'practice1' : 'practice2',
     badge: `Writing ${effectiveSkills.writing.toFixed(1)} → ${effectiveTarget('writing').toFixed(1)}`,
@@ -547,43 +655,89 @@ export function generateAdaptiveStudyPlan(params: {
   priorityTodayDrills.push({
     skill: 'speaking',
     title: weakSpeakingCriterion
-      ? `Speaking · Прокачка ${weakSpeakingCriterion.name}`
+      ? String(
+          i18n.t('studyPlan.generator.drillSpeakingCriterion', {
+            lng,
+            criterion: weakSpeakingCriterion.name,
+          })
+        )
       : speakingStats.highHesitationRate
-      ? 'AI Coach · Речь без пауз и слов-паразитов'
-      : 'Speaking Lab · Целевая практика Part 2–3',
+      ? String(i18n.t('studyPlan.generator.drillSpeakingHesitation', { lng }))
+      : String(i18n.t('studyPlan.generator.drillSpeakingDefault', { lng })),
     details: weakSpeakingCriterion
-      ? `Критерий ${weakSpeakingCriterion.name} на уровне ${weakSpeakingCriterion.averageBand.toFixed(1)}. Потренируйте ответы в Speaking Lab / AI Coach.`
-      : 'Короткая сессия с живой обратной связью для закрепления беглости на уровне цели.',
+      ? String(
+          i18n.t('studyPlan.generator.drillSpeakingDetailsWeak', {
+            lng,
+            criterion: weakSpeakingCriterion.name,
+            band: weakSpeakingCriterion.averageBand.toFixed(1),
+          })
+        )
+      : String(i18n.t('studyPlan.generator.drillSpeakingDetailsDefault', { lng })),
     minutes: allocated.speaking,
     targetRoute: speakingStats.highHesitationRate ? 'coach' : 'speaking',
     badge: `Speaking ${effectiveSkills.speaking.toFixed(1)} → ${effectiveTarget('speaking').toFixed(1)}`,
   });
 
-  const headline = `Фокус дня: ${SKILL_LABELS_RU[primaryFocusSkill]} (${allocated[primaryFocusSkill]} мин) и ${SKILL_LABELS_RU[secondaryFocusSkill]} (${allocated[secondaryFocusSkill]} мин) к цели Band ${targetBand.toFixed(1)}`;
+  const headline = String(
+    i18n.t('studyPlan.generator.headline', {
+      lng,
+      s1: SKILL_LABELS_RU[primaryFocusSkill],
+      m1: allocated[primaryFocusSkill],
+      s2: SKILL_LABELS_RU[secondaryFocusSkill],
+      m2: allocated[secondaryFocusSkill],
+      target: targetBand.toFixed(1),
+    })
+  );
 
   const rationaleParts: string[] = [];
   if (writingStats.weightedBand !== null) {
     const trendTxt =
       writingStats.trendDelta !== null && writingStats.trendDelta !== 0
-        ? ` (${writingStats.trendDelta > 0 ? '+' : ''}${writingStats.trendDelta.toFixed(1)} к прошлым)`
+        ? ` (${writingStats.trendDelta > 0 ? '+' : ''}${writingStats.trendDelta.toFixed(1)}${String(
+            i18n.t('studyPlan.generator.rationaleDeltaSuffix', { lng })
+          )})`
         : '';
     rationaleParts.push(
-      `Writing по ${writingStats.submissionsCount} работам: ${writingStats.weightedBand.toFixed(1)}${trendTxt}.`
+      String(
+        i18n.t('studyPlan.generator.rationaleWriting', {
+          lng,
+          count: writingStats.submissionsCount,
+          band: writingStats.weightedBand.toFixed(1),
+          delta: trendTxt,
+        })
+      )
     );
   }
   if (speakingStats.weightedBand !== null) {
     rationaleParts.push(
-      `Speaking по ${speakingStats.sessionsCount} сессиям: ${speakingStats.weightedBand.toFixed(1)}.`
+      String(
+        i18n.t('studyPlan.generator.rationaleSpeaking', {
+          lng,
+          count: speakingStats.sessionsCount,
+          band: speakingStats.weightedBand.toFixed(1),
+        })
+      )
     );
   }
   if (topError) {
     rationaleParts.push(
-      `Главный повторяющийся паттерн ошибок: «${topError.subRule}» (${topError.normalizedPer1000Words}/1000 слов).`
+      String(
+        i18n.t('studyPlan.generator.rationaleTopError', {
+          lng,
+          rule: topError.subRule,
+          per1000: topError.normalizedPer1000Words,
+        })
+      )
     );
   }
   if (rationaleParts.length === 0) {
     rationaleParts.push(
-      `План сбалансирован по стартовому разрыву до цели Band ${targetBand.toFixed(1)}. По мере сдачи работ он пересчитается автоматически.`
+      String(
+        i18n.t('studyPlan.generator.rationaleDefault', {
+          lng,
+          target: targetBand.toFixed(1),
+        })
+      )
     );
   }
 

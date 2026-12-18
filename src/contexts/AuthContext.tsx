@@ -23,6 +23,7 @@ import {
   googleAuthProvider,
 } from '../lib/firebase';
 import { getFreshIdToken } from '../utils/apiFetch';
+import { translate } from '../i18n';
 
 export type SocialAuthProviderId = 'google' | 'apple' | 'github';
 
@@ -73,44 +74,44 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function mapFirebaseAuthError(err: unknown, fallbackLabel = 'вход'): string {
+function mapFirebaseAuthError(err: unknown, fallbackLabel = translate('auth.defaultSignInAction')): string {
   const code =
     err && typeof err === 'object' && 'code' in err
       ? String((err as { code: unknown }).code)
       : '';
   switch (code) {
     case 'auth/popup-closed-by-user':
-      return 'Окно входа было закрыто до завершения авторизации. Попробуйте снова.';
+      return translate('auth.popupClosed');
     case 'auth/popup-blocked':
-      return 'Браузер заблокировал всплывающее окно авторизации. Разрешите всплывающие окна для сайта и повторите вход.';
+      return translate('auth.popupBlocked');
     case 'auth/cancelled-popup-request':
-      return 'Запрос авторизации был отменён. Нажмите кнопку входа ещё раз.';
+      return translate('auth.cancelledPopup');
     case 'auth/network-request-failed':
-      return 'Проблема с сетью при подключении к сервису авторизации. Проверьте интернет-соединение.';
+      return translate('auth.networkFailed');
     case 'auth/unauthorized-domain':
-      return 'Текущий домен ещё не добавлен в разрешённые домены Firebase Authentication.';
+      return translate('auth.unauthorizedDomain');
     case 'auth/operation-not-allowed':
-      return 'Этот способ входа ещё не активирован в Firebase Console (Authentication → Sign-in method).';
+      return translate('auth.operationNotAllowed');
     case 'auth/account-exists-with-different-credential':
-      return 'Аккаунт с этим email уже создан через другой способ входа. Войдите через исходный способ, чтобы безопасно связать профили.';
+      return translate('auth.accountExistsDifferent');
     case 'auth/invalid-email':
-      return 'Введите корректный email-адрес.';
+      return translate('auth.invalidEmail');
     case 'auth/user-disabled':
-      return 'Этот аккаунт отключён администратором.';
+      return translate('auth.userDisabled');
     case 'auth/user-not-found':
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
-      return 'Неверный email или пароль. Проверьте данные или воспользуйтесь восстановлением пароля.';
+      return translate('auth.invalidCredential');
     case 'auth/email-already-in-use':
-      return 'Этот email уже зарегистрирован. Войдите в существующий аккаунт или сбросьте пароль.';
+      return translate('auth.emailInUse');
     case 'auth/weak-password':
-      return 'Пароль слишком простой — укажите минимум 6 символов.';
+      return translate('auth.weakPassword');
     case 'auth/too-many-requests':
-      return 'Слишком много попыток входа. Подождите пару минут и попробуйте снова.';
+      return translate('auth.tooManyRequests');
     default:
       return err instanceof Error && err.message
         ? err.message
-        : `Не удалось выполнить ${fallbackLabel}. Попробуйте ещё раз.`;
+        : translate('auth.genericFallback', { action: fallbackLabel });
   }
 }
 
@@ -159,36 +160,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       if (!signedInUser.emailVerified) {
-        setAuthError(
-          'Связывание аккаунтов отклонено: сначала подтвердите email в основном аккаунте по ссылке из письма.'
-        );
+        setAuthError(translate('auth.linkUnverifiedEmail'));
         return;
       }
       if (isAppleRelayEmail(currentEmail) || isAppleRelayEmail(targetEmail)) {
-        setAuthError(
-          'Связывание аккаунтов недоступно для анонимных Apple Private Relay адресов.'
-        );
+        setAuthError(translate('auth.linkAppleRelay'));
         return;
       }
       if (!currentEmail || currentEmail !== targetEmail) {
-        setAuthError(
-          'Email текущего входа не совпадает с конфликтующим провайдером — связывание отменено.'
-        );
+        setAuthError(translate('auth.linkEmailMismatch'));
         return;
       }
       if (linkMeta.attemptedProviderId === 'github') {
-        setAuthError(
-          'Связывание с GitHub отключено в целях защиты прав доступа. Используйте исходный подтверждённый способ входа.'
-        );
+        setAuthError(translate('auth.linkGithubBlocked'));
         return;
       }
 
       await linkWithCredential(signedInUser, cred);
       setAuthNotice(
-        `Способ входа (${linkMeta.attemptedProviderLabel}) безопасно привязан к вашему подтверждённому аккаунту.`
+        translate('auth.linkSuccess', { provider: linkMeta.attemptedProviderLabel })
       );
     } catch (linkErr) {
-      setAuthError(mapFirebaseAuthError(linkErr, 'привязку способа входа'));
+      setAuthError(mapFirebaseAuthError(linkErr, translate('auth.defaultLinkAction')));
     } finally {
       pendingCredentialRef.current = null;
       setPendingLink(null);
@@ -228,8 +221,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           clearPendingLink();
           setAuthError(
             providerId === 'github'
-              ? 'Вход через GitHub заблокирован для автоматического связывания, чтобы исключить получение чужих прав через неподтверждённый email. Войдите исходным подтверждённым способом (Google или Email).'
-              : 'Аккаунты с анонимным Apple Relay-адресом нельзя автоматически связывать с существующим аккаунтом. Войдите исходным способом.'
+              ? translate('auth.githubBlockedAuto')
+              : translate('auth.appleRelayBlockedAuto')
           );
           return false;
         }
@@ -264,7 +257,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInWithEmail = async (email: string, password: string): Promise<boolean> => {
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
-      setAuthError('Введите email и пароль.');
+      setAuthError(translate('auth.enterEmailAndPass'));
       return false;
     }
     setSigningIn(true);
@@ -275,7 +268,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await tryCompletePendingLink(credResult.user);
       return true;
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err, 'вход по email'));
+      setAuthError(mapFirebaseAuthError(err, translate('auth.defaultEmailLoginAction')));
       return false;
     } finally {
       setSigningIn(false);
@@ -290,11 +283,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cleanEmail = params.email.trim();
     const cleanName = params.displayName?.trim() || '';
     if (!cleanEmail || !params.password) {
-      setAuthError('Заполните email и пароль.');
+      setAuthError(translate('auth.fillEmailAndPass'));
       return false;
     }
     if (params.password.length < 6) {
-      setAuthError('Пароль должен содержать минимум 6 символов.');
+      setAuthError(translate('auth.weakPassword'));
       return false;
     }
     setSigningIn(true);
@@ -307,17 +300,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       try {
         await sendEmailVerification(cred.user);
-        setAuthNotice(
-          `Аккаунт создан! Письмо для подтверждения отправлено на ${cleanEmail}. Перейдите по ссылке из письма, чтобы подтвердить адрес.`
-        );
+        setAuthNotice(translate('auth.verificationSent', { email: cleanEmail }));
       } catch {
-        setAuthNotice(
-          'Аккаунт создан, но не удалось сразу отправить письмо подтверждения. Вы можете повторить отправку в шапке платформы.'
-        );
+        setAuthNotice(translate('auth.verificationDelayed'));
       }
       return true;
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err, 'регистрацию по email'));
+      setAuthError(mapFirebaseAuthError(err, translate('auth.defaultEmailRegisterAction')));
       return false;
     } finally {
       setSigningIn(false);
@@ -332,11 +321,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await sendEmailVerification(auth.currentUser);
       setAuthNotice(
-        `Письмо для подтверждения отправлено повторно на ${auth.currentUser.email || 'ваш email'}.`
+        translate('auth.verificationResent', {
+          email: auth.currentUser.email || translate('auth.yourEmailFallback'),
+        })
       );
       return true;
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err, 'повторную отправку письма подтверждения'));
+      setAuthError(mapFirebaseAuthError(err, translate('auth.defaultResendAction')));
       return false;
     } finally {
       setSigningIn(false);
@@ -346,7 +337,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sendPasswordReset = async (email: string): Promise<boolean> => {
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      setAuthError('Введите ваш email, чтобы получить ссылку для сброса пароля.');
+      setAuthError(translate('auth.emailRequiredForReset'));
       return false;
     }
     setSigningIn(true);
@@ -354,10 +345,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthNotice(null);
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-      setAuthNotice(`Письмо для сброса пароля отправлено на ${cleanEmail}. Проверьте «Входящие» и «Спам».`);
+      setAuthNotice(translate('auth.resetSent', { email: cleanEmail }));
       return true;
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err, 'сброс пароля'));
+      setAuthError(mapFirebaseAuthError(err, translate('auth.defaultResetAction')));
       return false;
     } finally {
       setSigningIn(false);

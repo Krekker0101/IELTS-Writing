@@ -1,16 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRight,
   Award,
   BookOpen,
   CalendarCheck,
   Clock,
+  Compass,
   FileEdit,
   Flame,
   Layers,
+  MessageSquare,
   Mic,
   RefreshCw,
-  Sparkles,
   Target,
   X,
 } from 'lucide-react';
@@ -27,6 +29,7 @@ import type {
   UserStudyPlanState,
   WritingTask,
 } from '../types/ielts';
+import { getIntlLocale } from '../i18n';
 import { authorizedFetch } from '../utils/apiFetch';
 import type { AppRoute } from './SidebarNav';
 import { AchievementsSection } from './AchievementsSection';
@@ -99,6 +102,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onStudyPlanUpdated,
   onOpenDiagnosticWizard,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
+
   const latestSubmission = submissions[0];
   const latestWritingBand = latestSubmission
     ? latestSubmission.overallWritingBand ??
@@ -112,12 +118,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const recommendedTask = (() => {
     if (!latestSubmission) {
-      return tasks.find((t) => t.id === 'acad-t1-line-energy') ?? tasks[0];
+      return tasks.find((tk) => tk.id === 'acad-t1-line-energy') ?? tasks[0];
     }
     if (latestSubmission.task1 && !latestSubmission.task2) {
-      return tasks.find((t) => t.taskNumber === 2 && t.format === latestSubmission.format) ?? tasks[0];
+      return tasks.find((tk) => tk.taskNumber === 2 && tk.format === latestSubmission.format) ?? tasks[0];
     }
-    return tasks.find((t) => t.id === 'acad-t1-maps-mapledurham') ?? tasks[0];
+    return tasks.find((tk) => tk.id === 'acad-t1-maps-mapledurham') ?? tasks[0];
   })();
 
   const featuredMock = useMemo(
@@ -140,7 +146,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           canResume = true;
         }
       } else if (draft.key.startsWith('task_')) {
-        const task = tasks.find((t) => t.id === draft.key.slice('task_'.length));
+        const task = tasks.find((tk) => tk.id === draft.key.slice('task_'.length));
         if (task) {
           title = title || task.title;
           canResume = true;
@@ -161,74 +167,80 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return null;
   }, [drafts, mockTests, tasks]);
 
-  const writingActions = [
-    {
-      id: 'mock' as AppRoute,
-      title: 'Full Writing Mock Test',
-      meta: '60 мин · Task 1 + Task 2 · ×2 вес Task 2',
-      description: 'Единый таймер экзамена Academic или General Training с итоговым Band Score.',
-      icon: Clock,
-      accent: 'bg-blue-700 text-white',
-      cta: 'Выбрать Mock',
-    },
-    {
-      id: 'practice1' as AppRoute,
-      title: 'Writing Task 1',
-      meta: '20 мин или свободно · 150+ слов',
-      description: 'Графики, таблицы, карты, процессы и официальные/деловые/дружеские письма.',
-      icon: Layers,
-      accent: 'bg-slate-900 text-white',
-      cta: 'Тренировать Task 1',
-    },
-    {
-      id: 'practice2' as AppRoute,
-      title: 'Writing Task 2',
-      meta: '40 мин или свободно · 250+ слов',
-      description: 'Эссе всех экзаменационных типов с разбором ошибок прямо в тексте.',
-      icon: BookOpen,
-      accent: 'bg-slate-900 text-white',
-      cta: 'Тренировать Task 2',
-    },
-    {
-      id: 'topics' as AppRoute,
-      title: 'Мои темы Writing',
-      meta: 'Свои условия · Графики · ИИ-разметка',
-      description: 'Добавляйте собственные задания и загружайте схемы для Task 1.',
-      icon: FileEdit,
-      accent: 'bg-slate-900 text-white',
-      cta: 'Открыть темы',
-    },
-  ];
+  const writingActions = useMemo(
+    () => [
+      {
+        id: 'mock' as AppRoute,
+        title: t('home.writingActions.mockTitle'),
+        meta: t('home.writingActions.mockMeta'),
+        description: t('home.writingActions.mockDesc'),
+        icon: Clock,
+        accent: 'bg-blue-700 text-white',
+        cta: t('home.writingActions.mockCta'),
+      },
+      {
+        id: 'practice1' as AppRoute,
+        title: t('home.writingActions.t1Title'),
+        meta: t('home.writingActions.t1Meta'),
+        description: t('home.writingActions.t1Desc'),
+        icon: Layers,
+        accent: 'bg-slate-900 text-white',
+        cta: t('home.writingActions.t1Cta'),
+      },
+      {
+        id: 'practice2' as AppRoute,
+        title: t('home.writingActions.t2Title'),
+        meta: t('home.writingActions.t2Meta'),
+        description: t('home.writingActions.t2Desc'),
+        icon: BookOpen,
+        accent: 'bg-slate-900 text-white',
+        cta: t('home.writingActions.t2Cta'),
+      },
+      {
+        id: 'topics' as AppRoute,
+        title: t('home.writingActions.topicsTitle'),
+        meta: t('home.writingActions.topicsMeta'),
+        description: t('home.writingActions.topicsDesc'),
+        icon: FileEdit,
+        accent: 'bg-slate-900 text-white',
+        cta: t('home.writingActions.topicsCta'),
+      },
+    ],
+    [t]
+  );
 
-  const speakingActions = [
-    {
-      id: 'speaking' as AppRoute,
-      title: 'Speaking Mock & Parts 1–3',
-      meta: 'Part 1 · Cue Card 1+2 мин · Part 3',
-      description: 'Голосовой экзаменатор Gemini TTS, запись ответа и диагностика Pronunciation & Fluency.',
-      icon: Mic,
-      accent: 'bg-[#FF4B3A] text-white',
-      cta: 'Открыть Speaking Lab',
-    },
-    {
-      id: 'coach' as AppRoute,
-      title: 'AI Coach · Живой диалог',
-      meta: 'Свободная разговорная практика · Без стресса',
-      description: 'Говорите на любую тему в выбранном стиле коуча с мягкими точечными подсказками.',
-      icon: Sparkles,
-      accent: 'bg-purple-600 text-white',
-      cta: 'Начать разговор',
-    },
-    {
-      id: 'study-plan' as AppRoute,
-      title: 'Учебный план (4 навыка)',
-      meta: `${userProfile.dailyGoalMinutes} мин в день · L · R · W · S`,
-      description: 'Таблица и календарь с дейли-рутиной по Listening, Reading, Writing и Speaking — сохраняется на устройстве.',
-      icon: CalendarCheck,
-      accent: 'bg-amber-500 text-white',
-      cta: 'Открыть расписание',
-    },
-  ];
+  const speakingActions = useMemo(
+    () => [
+      {
+        id: 'speaking' as AppRoute,
+        title: t('home.speakingActions.speakingTitle'),
+        meta: t('home.speakingActions.speakingMeta'),
+        description: t('home.speakingActions.speakingDesc'),
+        icon: Mic,
+        accent: 'bg-[var(--color-action)] text-white',
+        cta: t('home.speakingActions.speakingCta'),
+      },
+      {
+        id: 'coach' as AppRoute,
+        title: t('home.speakingActions.coachTitle'),
+        meta: t('home.speakingActions.coachMeta'),
+        description: t('home.speakingActions.coachDesc'),
+        icon: MessageSquare,
+        accent: 'bg-slate-900 text-white',
+        cta: t('home.speakingActions.coachCta'),
+      },
+      {
+        id: 'study-plan' as AppRoute,
+        title: t('home.speakingActions.planTitle'),
+        meta: t('home.speakingActions.planMeta', { mins: userProfile.dailyGoalMinutes }),
+        description: t('home.speakingActions.planDesc'),
+        icon: CalendarCheck,
+        accent: 'bg-slate-100 text-slate-800 border border-slate-200',
+        cta: t('home.speakingActions.planCta'),
+      },
+    ],
+    [t, userProfile.dailyGoalMinutes]
+  );
 
   const handleSelectPersona = (persona: CoachPersona) => {
     onUpdateProfile({ coachPersona: persona });
@@ -247,7 +259,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const todayPlan = useMemo(() => {
     const days = buildFourSkillSchedule(planState, 1);
     return days[0] ?? null;
-  }, [planState]);
+  }, [planState, i18n.language]);
 
   const applyPlanUpdate = (updater: (prev: UserStudyPlanState) => UserStudyPlanState) => {
     const prevSnapshot = planRef.current;
@@ -335,6 +347,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const aiAnalysis = planState.aiAnalysis;
   const daysToExam = daysBetweenToday(planState.examDate);
 
+  const examCountdown = useMemo(() => {
+    const rawDate =
+      userProfile.examDate && /^\d{4}-\d{2}-\d{2}$/.test(userProfile.examDate)
+        ? userProfile.examDate
+        : planState.examDate && /^\d{4}-\d{2}-\d{2}$/.test(planState.examDate)
+        ? planState.examDate
+        : null;
+    if (!rawDate) return null;
+    const [y, m, d] = rawDate.split('-').map(Number);
+    if (!y || !m || !d) return null;
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const targetUtc = Date.UTC(y, m - 1, d);
+    const daysLeft = Math.max(0, Math.ceil((targetUtc - todayUtc) / 86_400_000));
+    const formattedDate = new Date(targetUtc).toLocaleDateString(intlLocale, {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    return { rawDate, daysLeft, formattedDate };
+  }, [userProfile.examDate, planState.examDate, intlLocale]);
+
   const activeAdaptiveFocus = useMemo(() => {
     if (planState.adaptiveFocus) return planState.adaptiveFocus;
     return generateAdaptiveStudyPlan({
@@ -345,13 +380,69 @@ export const HomeView: React.FC<HomeViewProps> = ({
       errorJournal,
       triggerSource: 'manual_recalculate',
     }).summary;
-  }, [planState, userProfile, submissions, speakingSessions, errorJournal]);
+  }, [planState, userProfile, submissions, speakingSessions, errorJournal, i18n.language]);
 
   return (
-    <div className="max-w-[1160px] mx-auto px-6 py-8 space-y-8">
+    <div className="max-w-[1160px] mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-6 sm:space-y-8">
+      {/* Exam Countdown Banner */}
+      {examCountdown && (
+        <section
+          aria-label={t('home.examCountdownAria')}
+          className="bg-white border border-slate-200 rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 liquid-glass-interactive"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex flex-col items-center justify-center shrink-0">
+              <span className="text-base font-extrabold font-mono tabular-nums leading-none">
+                {examCountdown.daysLeft}
+              </span>
+              <span className="text-[9px] uppercase tracking-wider text-slate-300 mt-0.5">
+                {t('home.daysUnitShort')}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="font-bold text-slate-900 text-sm">
+                  {examCountdown.daysLeft === 0
+                    ? t('home.examTodayTitle')
+                    : t('home.examDaysLeftTitle', { days: examCountdown.daysLeft })}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums font-medium text-slate-700">
+                  {examCountdown.formattedDate}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                {t('home.targetAndPace', {
+                  band: userProfile.targetBand.toFixed(1),
+                  mins: userProfile.dailyGoalMinutes,
+                })}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('study-plan')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl whitespace-nowrap cursor-pointer"
+            >
+              <CalendarCheck className="w-3.5 h-3.5" />
+              {t('home.studyPlanBtn')}
+            </button>
+            <button
+              type="button"
+              onClick={() => (onOpenDiagnosticWizard ? onOpenDiagnosticWizard() : onNavigate('settings'))}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl whitespace-nowrap cursor-pointer"
+            >
+              {t('home.changeDateBtn')}
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Top Dashboard XP & Level Progress Bar */}
       <section
-        aria-label="Уровень и шкала опыта"
+        aria-label={t('home.xpSectionAria')}
         className="bg-white border border-slate-200 rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 liquid-glass-interactive"
       >
         <div className="flex items-center gap-3.5 min-w-0">
@@ -361,13 +452,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-bold text-slate-900 text-sm">
-                Уровень {levelInfo.level} · {levelInfo.title}
+                {t('home.levelHeader', { level: levelInfo.level, title: levelInfo.title })}
               </span>
               <span aria-hidden="true">·</span>
               <span className="truncate">{levelInfo.subtitle}</span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-              Всего {levelInfo.totalXp} XP · До уровня {levelInfo.level + 1} осталось {levelInfo.xpRemaining} XP
+              {t('home.xpSummaryLine', {
+                total: levelInfo.totalXp,
+                next: levelInfo.level + 1,
+                remaining: levelInfo.xpRemaining,
+              })}
             </p>
           </div>
         </div>
@@ -377,7 +472,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <span className="font-semibold text-slate-700">
               {levelInfo.xpIntoLevel} / {levelInfo.xpRequiredForLevel} XP
             </span>
-            <span className="font-bold text-[#FF4B3A]">{levelInfo.progressPercent}%</span>
+            <span className="font-bold text-[var(--color-action-text)]">{levelInfo.progressPercent}%</span>
           </div>
           <div
             className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden border border-slate-200/70"
@@ -385,7 +480,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             aria-valuenow={levelInfo.progressPercent}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-label="Шкала опыта пользователя"
+            aria-label={t('home.xpBarAria')}
           >
             <div
               className="h-full bg-[#FF4B3A] rounded-full transition-all duration-300"
@@ -396,13 +491,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Quick Actions Row below Main Dashboard Header */}
-      <section aria-label="Quick Actions" className="space-y-2.5">
+      <section aria-label={t('home.quickActionsLabel')} className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Quick Actions
+            {t('home.quickActionsLabel')}
           </span>
           <span className="text-[11px] text-slate-500">
-            Быстрый переход к экзамену, черновику и зонам роста
+            {t('home.quickActionsSubtitle')}
           </span>
         </div>
 
@@ -425,12 +520,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-900 group-hover:text-blue-700 transition-colors truncate">
-                  Start Mock Test
+                  {t('home.startMockTitle')}
                 </p>
                 <p className="text-xs text-slate-500 truncate">
                   {featuredMock
-                    ? `${featuredMock.format === 'academic' ? 'Academic' : 'General'} · ${featuredMock.totalMinutes} мин`
-                    : 'Полный экзамен · 60 мин'}
+                    ? t('home.formatMinutesMeta', {
+                        format: featuredMock.format === 'academic' ? 'Academic' : 'General',
+                        mins: featuredMock.totalMinutes,
+                      })
+                    : t('home.startMockFallback')}
                 </p>
               </div>
             </div>
@@ -467,23 +565,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <p
                   className={`text-sm font-bold truncate transition-colors ${
                     latestDraftInfo
-                      ? 'text-slate-900 group-hover:text-[#FF4B3A]'
+                      ? 'text-slate-900 group-hover:text-[var(--color-action-text)]'
                       : 'text-slate-600'
                   }`}
                 >
-                  Continue Last Draft
+                  {t('home.continueDraftTitle')}
                 </p>
                 <p className="text-xs text-slate-500 truncate">
                   {latestDraftInfo
-                    ? `${latestDraftInfo.title} · ${latestDraftInfo.totalWords} сл.`
-                    : 'Активных черновиков пока нет'}
+                    ? t('home.draftWordsMeta', {
+                        title: latestDraftInfo.title,
+                        words: latestDraftInfo.totalWords,
+                      })
+                    : t('home.noActiveDrafts')}
                 </p>
               </div>
             </div>
             <ArrowRight
               className={`w-4 h-4 shrink-0 transition-all ${
                 latestDraftInfo
-                  ? 'text-slate-400 group-hover:text-[#FF4B3A] group-hover:translate-x-0.5'
+                  ? 'text-slate-400 group-hover:text-[var(--color-action-text)] group-hover:translate-x-0.5'
                   : 'text-slate-300'
               }`}
             />
@@ -506,35 +607,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <Target className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900 group-hover:text-[#FF4B3A] transition-colors truncate">
-                  View Weak Points
+                <p className="text-sm font-bold text-slate-900 group-hover:text-[var(--color-action-text)] transition-colors truncate">
+                  {t('home.viewWeakPointsTitle')}
                 </p>
                 <p className="text-xs text-slate-500 truncate">
                   {topWeakness
-                    ? `${activeErrors.length} зон роста · ${topWeakness.subRule}`
-                    : 'Журнал ошибок и аналитика'}
+                    ? t('home.weakPointsCount', {
+                        count: activeErrors.length,
+                        rule: topWeakness.subRule,
+                      })
+                    : t('home.weakPointsFallback')}
                 </p>
               </div>
             </div>
-            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#FF4B3A] group-hover:translate-x-0.5 transition-all shrink-0" />
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[var(--color-action-text)] group-hover:translate-x-0.5 transition-all shrink-0" />
           </button>
         </div>
       </section>
 
       {/* Personalized AI Diagnostic & Roadmap Strip */}
       <section
-        aria-label="Личный AI-диагноз и маршрут"
-        className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+        aria-label={t('home.diagnosticBannerAria')}
+        className="bg-slate-950 text-white rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 border border-slate-800"
       >
         <div className="space-y-2 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-400 font-semibold font-mono tabular-nums">
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <Compass className="w-3.5 h-3.5 shrink-0" />
             <span className="font-sans">
-              Ваш персональный маршрут IELTS ({planState.format === 'academic' ? 'Academic' : 'General'})
+              {t('home.routeBannerLabel', {
+                format: planState.format === 'academic' ? 'Academic' : 'General',
+              })}
             </span>
-            <span className="text-slate-400">· {daysToExam} дн. до экзамена</span>
+            <span className="text-slate-400">{t('home.routeMetaDays', { days: daysToExam })}</span>
             <span className="text-slate-400">
-              · {activeAdaptiveFocus.submissionsAnalyzed} эссе · {activeAdaptiveFocus.speakingSessionsAnalyzed} Speaking · {activeAdaptiveFocus.activeErrorsCount} ошибок
+              {t('home.routeMetaStats', {
+                essays: activeAdaptiveFocus.submissionsAnalyzed,
+                speaking: activeAdaptiveFocus.speakingSessionsAnalyzed,
+                errors: activeAdaptiveFocus.activeErrorsCount,
+              })}
             </span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold leading-snug">
@@ -543,9 +653,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
             {activeAdaptiveFocus.rationale}
             {activeAdaptiveFocus.topErrorTrends[0]
-              ? ` Приоритетный тренд: «${activeAdaptiveFocus.topErrorTrends[0].subRule}».`
+              ? ` ${t('home.priorityTrend', { rule: activeAdaptiveFocus.topErrorTrends[0].subRule })}`
               : aiAnalysis
-              ? ` Главный фокус старта: ${aiAnalysis.topPriorities[0]?.title ?? 'баланс L/R/W/S'}.`
+              ? ` ${t('home.startFocus', {
+                  title: aiAnalysis.topPriorities[0]?.title ?? t('home.balanceLRWS'),
+                })}`
               : ''}
           </p>
         </div>
@@ -558,22 +670,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 disabled:opacity-60 border border-white/15 rounded-xl whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${recalculatingFocus ? 'animate-spin' : ''}`} />
-            {recalculatingFocus ? 'Пересчёт…' : 'Пересчитать фокус'}
+            {recalculatingFocus ? t('home.recalculating') : t('home.recalcFocusBtn')}
           </button>
           <button
             type="button"
             onClick={() => onNavigate('study-plan')}
             className="px-4 py-2 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-xl whitespace-nowrap cursor-pointer"
           >
-            Открыть план и расписание
+            {t('home.openPlanScheduleBtn')}
           </button>
           {onOpenDiagnosticWizard && (
             <button
               type="button"
               onClick={onOpenDiagnosticWizard}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl whitespace-nowrap cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl whitespace-nowrap cursor-pointer"
             >
-              Переоценить уровень
+              {t('home.reassessLevelBtn')}
             </button>
           )}
         </div>
@@ -617,64 +729,70 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onNavigate={onNavigate}
       />
 
-      {/* Dismissible Hero Banner with Pastel Mesh + Centered AI Coach Mascot (matches screenshot) */}
+      {/* Dismissible Coach Banner with Architectural Split */}
       {userProfile.showHeroBanner ? (
         <section className="space-y-6">
-          <div className="relative hero-pastel-mesh liquid-glass-interactive border border-white/80 rounded-3xl px-6 py-10 sm:py-12 text-center overflow-hidden">
+          <div className="relative editorial-hero-stage rounded-2xl px-6 py-8 sm:px-9 sm:py-10 overflow-hidden">
             <button
               type="button"
               onClick={() => onUpdateProfile({ showHeroBanner: false })}
-              className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white/75 hover:bg-white/95 backdrop-blur-md border border-white/85 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <X className="w-3.5 h-3.5" />
-              Больше не показывать
+              {t('home.hideBannerBtn')}
             </button>
 
-            <h1 className="text-3xl sm:text-5xl font-bold text-slate-900 tracking-tight text-balance">
-              Знакомься с AI Coach
-            </h1>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+              <div className="lg:col-span-8 space-y-4">
+                <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-950 tracking-tight text-balance pr-16 sm:pr-0">
+                  {t('home.heroMeetTitle')}
+                </h1>
 
-            <div className="my-7 flex justify-center">
-              <CoachMascot
-                state="idle"
-                persona={userProfile.coachPersona}
-                size="lg"
-                reducedMotion={userProfile.reducedMotion}
-              />
-            </div>
+                <div className="space-y-1">
+                  <p className="text-base sm:text-lg font-bold text-slate-900">
+                    {t('home.heroReadyTitle')}
+                  </p>
+                  <p className="text-xs sm:text-sm text-slate-600 max-w-xl">
+                    {t('home.heroReadySub')}
+                  </p>
+                </div>
 
-            <p className="text-xl sm:text-2xl font-bold text-slate-900">
-              Готов, когда ты готов
-            </p>
-            <p className="mt-1.5 text-sm text-slate-600">
-              Выбери характер наставника и начинай готовиться к IELTS Writing и Speaking
-            </p>
+                <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('coach')}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[var(--color-action)] rounded-xl hover:bg-[var(--color-action-hover)] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    {t('home.talkToCoachBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('speaking')}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Mic className="w-4 h-4 text-[var(--color-action-text)]" />
+                    {t('home.speakingMockBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('mock')}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Clock className="w-4 h-4 text-blue-700" />
+                    {t('home.writingMockBtn')}
+                  </button>
+                </div>
+              </div>
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigate('coach')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#FF4B3A] rounded-xl hover:bg-[#e84232] shadow-sm transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                Поговорить с AI Coach
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('speaking')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors cursor-pointer"
-              >
-                <Mic className="w-4 h-4 text-[#FF4B3A]" />
-                Speaking Mock Test
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('mock')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:border-slate-300 transition-colors cursor-pointer"
-              >
-                <Clock className="w-4 h-4 text-blue-700" />
-                Writing Mock Test
-              </button>
+              <div className="lg:col-span-4 flex justify-center lg:justify-end">
+                <CoachMascot
+                  state="idle"
+                  persona={userProfile.coachPersona}
+                  size="lg"
+                  reducedMotion={userProfile.reducedMotion}
+                />
+              </div>
             </div>
           </div>
 
@@ -682,10 +800,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="space-y-3">
             <div className="text-center">
               <h2 className="text-2xl font-bold text-slate-900">
-                Характер AI Coach
+                {t('home.personaTitle')}
               </h2>
               <p className="text-sm text-slate-600 mt-1">
-                Твой живой ИИ-собеседник для разговорной практики и фидбэка. На реальном экзамене (Exam Mode) он всегда остаётся нейтральным экзаменатором.
+                {t('home.personaSubtitle')}
               </p>
             </div>
             <CoachPersonaFan
@@ -706,10 +824,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             />
             <div>
               <h1 className="text-xl font-bold text-slate-900">
-                IELTS Writing &amp; Speaking Lab
+                {t('home.compactBrandTitle')}
               </h1>
               <p className="text-xs text-slate-500 mt-0.5">
-                Цель: Band {userProfile.targetBand.toFixed(1)} · Streak {userProfile.streakDays} дн. · {userProfile.xp} XP
+                {t('home.compactSubtitle', {
+                  band: userProfile.targetBand.toFixed(1),
+                  days: userProfile.streakDays,
+                  xp: userProfile.xp,
+                })}
               </p>
             </div>
           </div>
@@ -719,26 +841,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onUpdateProfile({ showHeroBanner: true })}
               className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
             >
-              Показать экран AI Coach
+              {t('home.showCoachBannerBtn')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('coach')}
-              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#FF4B3A] rounded-lg hover:bg-[#e84232] cursor-pointer"
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[var(--color-action)] rounded-lg hover:bg-[var(--color-action-hover)] cursor-pointer"
             >
-              Открыть AI Coach
+              {t('home.openCoachBtn')}
             </button>
           </div>
         </section>
       )}
 
       {/* Speaking & AI Coach Section */}
-      <section aria-label="IELTS Speaking и AI Coach" className="space-y-4">
+      <section aria-label={t('home.speakingSectionAria')} className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Speaking Lab и Учебный план</h2>
+            <h2 className="text-lg font-bold text-slate-900">{t('home.speakingSectionTitle')}</h2>
             <p className="text-xs text-slate-500">
-              Реальная оценка аудиопроизношения и темпа речи, а не только текста
+              {t('home.speakingSectionSub')}
             </p>
           </div>
         </div>
@@ -763,7 +885,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-xs text-slate-500 mb-1">{action.meta}</p>
-                      <h3 className="text-base font-bold text-slate-900 group-hover:text-[#FF4B3A] transition-colors">
+                      <h3 className="text-base font-bold text-slate-900 group-hover:text-[var(--color-action-text)] transition-colors">
                         {action.title}
                       </h3>
                     </div>
@@ -776,10 +898,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-800 group-hover:text-[#FF4B3A]">
+                  <span className="text-xs font-semibold text-slate-800 group-hover:text-[var(--color-action-text)]">
                     {action.cta}
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-[#FF4B3A] transition-transform group-hover:translate-x-0.5" />
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-[var(--color-action-text)] transition-transform group-hover:translate-x-0.5" />
                 </div>
               </div>
             );
@@ -788,11 +910,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Writing Actions Grid */}
-      <section aria-label="IELTS Writing" className="space-y-4">
+      <section aria-label={t('home.writingSectionAria')} className="space-y-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">IELTS Writing</h2>
+          <h2 className="text-lg font-bold text-slate-900">{t('home.writingSectionTitle')}</h2>
           <p className="text-xs text-slate-500">
-            Минимальные точечные исправления без переписывания вашей работы за вас
+            {t('home.writingSectionSub')}
           </p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -846,20 +968,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* Latest Result (Writing or Speaking) */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive">
           <div>
-            <p className="text-xs font-medium text-slate-500">Последний результат</p>
+            <p className="text-xs font-medium text-slate-500">{t('home.latestResultTitle')}</p>
             {latestSpeaking && (!latestSubmission || latestSpeaking.createdAt >= latestSubmission.updatedAt) ? (
               <>
                 <div className="mt-2 flex items-baseline gap-2.5">
                   <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
                     Band {latestSpeaking.evaluation.speakingBand.toFixed(1)}
                   </span>
-                  <span className="text-xs text-[#FF4B3A] font-medium">
-                    Speaking · {latestSpeaking.isFullMock ? 'Full Mock' : `Part ${latestSpeaking.part ?? 1}`}
+                  <span className="text-xs text-[var(--color-action-text)] font-medium">
+                    {latestSpeaking.isFullMock
+                      ? t('home.speakingFullMockTag')
+                      : t('home.speakingPartTag', { part: latestSpeaking.part ?? 1 })}
                   </span>
                 </div>
                 <p className="mt-1.5 text-sm text-slate-700 line-clamp-2">{latestSpeaking.title}</p>
                 <p className="mt-1 text-[11px] text-slate-400">
-                  Примерный балл платформы · {new Date(latestSpeaking.createdAt).toLocaleDateString('ru-RU')}
+                  {t('home.platformEstimateDate', {
+                    date: new Date(latestSpeaking.createdAt).toLocaleDateString(intlLocale),
+                  })}
                 </p>
               </>
             ) : latestSubmission ? (
@@ -869,7 +995,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     Band {latestWritingBand?.toFixed(1) ?? '—'}
                   </span>
                   <span className="text-xs text-blue-700 font-medium">
-                    Writing · {latestSubmission.overallWritingBand !== undefined ? 'Full Mock' : 'Practice'}
+                    {latestSubmission.overallWritingBand !== undefined
+                      ? t('home.writingMockTag')
+                      : t('home.writingPracticeTag')}
                   </span>
                 </div>
                 <p className="mt-1.5 text-sm text-slate-700 line-clamp-2">
@@ -878,14 +1006,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     latestSubmission.task1?.taskTitle}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-400">
-                  Примерный балл платформы · {new Date(latestSubmission.updatedAt).toLocaleDateString('ru-RU')}
+                  {t('home.platformEstimateDate', {
+                    date: new Date(latestSubmission.updatedAt).toLocaleDateString(intlLocale),
+                  })}
                 </p>
               </>
             ) : (
               <div className="mt-2">
-                <p className="text-sm text-slate-700 font-medium">Сессий пока нет</p>
+                <p className="text-sm text-slate-700 font-medium">{t('home.noSessionsTitle')}</p>
                 <p className="text-xs text-slate-500 mt-1">
-                  Напишите первое эссе или пройдите короткое Speaking-интервью для диагностики.
+                  {t('home.noSessionsDesc')}
                 </p>
               </div>
             )}
@@ -894,9 +1024,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={() => onOpenSpeakingSession(latestSpeaking)}
-              className="mt-4 text-left text-xs font-semibold text-[#FF4B3A] hover:underline cursor-pointer"
+              className="mt-4 text-left text-xs font-semibold text-[var(--color-action-text)] hover:underline cursor-pointer"
             >
-              Открыть отчёт Speaking →
+              {t('home.openSpeakingReport')}
             </button>
           ) : latestSubmission ? (
             <button
@@ -904,7 +1034,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onOpenSubmission(latestSubmission)}
               className="mt-4 text-left text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
             >
-              Открыть отчёт Writing →
+              {t('home.openWritingReport')}
             </button>
           ) : null}
         </div>
@@ -912,35 +1042,36 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* Progress & Streak */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive">
           <div>
-            <p className="text-xs font-medium text-slate-500">Прогресс и регулярность</p>
+            <p className="text-xs font-medium text-slate-500">{t('home.progressAndConsistency')}</p>
             <div className="mt-2 grid grid-cols-3 gap-3">
               <div>
                 <p className="text-xl font-bold font-mono tabular-nums text-slate-900">
                   {submissions.length + speakingSessions.length}
                 </p>
-                <p className="text-[11px] text-slate-500">Сессий</p>
+                <p className="text-[11px] text-slate-500">{t('home.sessionsLabel')}</p>
               </div>
               <div>
                 <p className="text-xl font-bold font-mono tabular-nums text-slate-900 inline-flex items-center gap-1">
                   <Flame className="w-4 h-4 text-[#FF4B3A]" />
                   {userProfile.streakDays}
                 </p>
-                <p className="text-[11px] text-slate-500">Streak дн.</p>
+                <p className="text-[11px] text-slate-500">{t('home.streakDaysShort')}</p>
               </div>
               <div>
                 <p className="text-xl font-bold font-mono tabular-nums text-slate-900">
                   {activeErrors.length}
                 </p>
-                <p className="text-[11px] text-slate-500">Зон роста</p>
+                <p className="text-[11px] text-slate-500">{t('home.growthZonesLabel')}</p>
               </div>
             </div>
             {topWeakness ? (
               <p className="mt-3 text-xs text-slate-600">
-                Фокус сейчас: <span className="font-semibold text-slate-900">{topWeakness.subRule}</span> ({topWeakness.normalizedPer1000Words} / 1000 сл.)
+                {t('home.focusNow')} <span className="font-semibold text-slate-900">{topWeakness.subRule}</span>{' '}
+                {t('home.per1000Words', { rate: topWeakness.normalizedPer1000Words })}
               </p>
             ) : (
               <p className="mt-3 text-xs text-slate-500">
-                Учебный журнал автоматически выделяет повторяющиеся шаблоны ошибок.
+                {t('home.journalAutoHint')}
               </p>
             )}
           </div>
@@ -949,20 +1080,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={() => onNavigate('progress')}
             className="mt-4 text-left text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
           >
-            Журнал ошибок и аналитика →
+            {t('home.openJournalLink')}
           </button>
         </div>
 
         {/* Recommended Practice */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between liquid-glass-interactive">
           <div>
-            <p className="text-xs font-medium text-slate-500">Рекомендованная задача</p>
+            <p className="text-xs font-medium text-slate-500">{t('home.recommendedTaskTitle')}</p>
             {recommendedTask ? (
               <>
                 <p className="mt-2 text-sm font-bold text-slate-900">{recommendedTask.title}</p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {recommendedTask.format === 'academic' ? 'Academic' : 'General Training'} · Task{' '}
-                  {recommendedTask.taskNumber} · {recommendedTask.taskType}
+                  {t('home.taskFormatMeta', {
+                    format: recommendedTask.format === 'academic' ? 'Academic' : 'General Training',
+                    num: recommendedTask.taskNumber,
+                    type: recommendedTask.taskType,
+                  })}
                 </p>
                 <p className="mt-2 text-xs text-slate-600 line-clamp-2">{recommendedTask.promptText}</p>
               </>
@@ -974,7 +1108,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={() => onStartTask(recommendedTask)}
               className="mt-4 text-left text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
             >
-              Перейти к заданию →
+              {t('home.goToTaskLink')}
             </button>
           )}
         </div>

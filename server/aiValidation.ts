@@ -26,10 +26,56 @@ export function cleanModelJsonText(raw: string): string {
 
 const bandNumberSchema = z.number().finite().min(0).max(9);
 
+const cappedEvidenceQuotesSchema = z.preprocess(
+  (val) =>
+    Array.isArray(val)
+      ? val
+          .map((item) => (typeof item === 'string' ? item.trim() : ''))
+          .filter(Boolean)
+          .slice(0, 3)
+      : val,
+  z.array(z.string().trim().min(1)).min(1).max(3)
+);
+
+const normalizedContinuityScoreSchema = z.preprocess(
+  (val) => {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 1 && val <= 100) {
+      return Number((val / 100).toFixed(2));
+    }
+    return val;
+  },
+  z.number().finite().min(0).max(1)
+);
+
+const normalizedAnnotationSeveritySchema = z.preprocess(
+  (val) => {
+    if (typeof val !== 'string') return val;
+    const lower = val.trim().toLowerCase();
+    if (lower === 'error' || lower === 'major' || lower === 'critical' || lower === 'high') {
+      return 'error';
+    }
+    if (lower === 'suggestion' || lower === 'warning' || lower === 'minor' || lower === 'info' || lower === 'tip' || lower === 'style') {
+      return 'suggestion';
+    }
+    return lower;
+  },
+  z.enum(['error', 'suggestion'])
+);
+
+const normalizedConfidenceSchema = z.preprocess(
+  (val) => {
+    if (typeof val !== 'string') return val;
+    const lower = val.trim().toLowerCase();
+    if (lower === 'high' || lower === 'medium' || lower === 'low') return lower;
+    return 'medium';
+  },
+  z.enum(['high', 'medium', 'low'])
+);
+
 export const writingCriterionZodSchema = z.object({
   name: z.string().trim().min(2),
   band: bandNumberSchema,
-  evidenceQuotes: z.array(z.string().trim().min(1)).min(1).max(3),
+  evidenceQuotes: cappedEvidenceQuotesSchema,
   matchedDescriptorPhrases: z.array(z.string().trim().min(1)).default([]),
   whyNotHigherBand: z.string().trim().min(5),
   explanation: z.string().trim().min(10),
@@ -50,8 +96,8 @@ export const writingAnnotationZodSchema = z.object({
   correction: z.string().trim().min(1),
   category: z.string().trim().min(1),
   subRule: z.string().trim().min(1),
-  severity: z.enum(['error', 'suggestion']),
-  confidence: z.enum(['high', 'medium', 'low']),
+  severity: normalizedAnnotationSeveritySchema,
+  confidence: normalizedConfidenceSchema,
   explanation: z.string().trim().min(1),
   whyIncorrect: z.string().trim().optional(),
   grammarContext: z.string().trim().optional(),
@@ -93,7 +139,7 @@ export const writingEvaluationZodSchema = z.object({
         fromRole: z.string().trim().min(1),
         toRole: z.string().trim().min(1),
         linkType: z.string().trim().min(1),
-        continuityScore: z.number().finite().min(0).max(1),
+        continuityScore: normalizedContinuityScoreSchema,
         discourseMarkersUsed: z.array(z.string()),
         bridgingConcepts: z.array(z.string()),
         critique: z.string().trim().min(1),
@@ -172,12 +218,24 @@ export const speakingTurnZodSchema = z.object({
 export const speakingCriterionZodSchema = z.object({
   name: z.string().trim().min(2),
   band: bandNumberSchema,
-  evidenceQuotes: z.array(z.string().trim().min(1)).min(1).max(3),
+  evidenceQuotes: cappedEvidenceQuotesSchema,
   whyNotHigherBand: z.string().trim().min(5),
   explanation: z.string().trim().min(10),
   strengths: z.array(z.string().trim().min(1)).default([]),
   weaknesses: z.array(z.string().trim().min(1)).min(1),
   nextBandSteps: z.array(z.string().trim().min(1)).min(1),
+});
+
+export const speakingImprovedTurnZodSchema = z.object({
+  part: z.number().int().min(1).max(3).optional(),
+  questionText: z.string().trim().min(1),
+  improvedTranscript: z.string().trim().min(5),
+});
+
+export const speakingImprovedZodSchema = z.object({
+  improvedAnswer: z.string().trim().min(10),
+  improvedAnswerNotes: z.string().trim().min(5),
+  improvedTurns: z.array(speakingImprovedTurnZodSchema).optional().default([]),
 });
 
 export const speakingEvaluationZodSchema = z.object({
@@ -190,6 +248,9 @@ export const speakingEvaluationZodSchema = z.object({
   nextRecommendedExercise: z.string().trim().min(3),
   coachObservation: z.string().optional(),
   uncertaintyNote: z.string().optional(),
+  improvedAnswer: z.string().trim().optional(),
+  improvedAnswerNotes: z.string().trim().optional(),
+  improvedTurns: z.array(speakingImprovedTurnZodSchema).optional(),
   criteria: z.array(speakingCriterionZodSchema).length(4),
 });
 

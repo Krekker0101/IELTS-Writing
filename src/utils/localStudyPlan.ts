@@ -8,6 +8,7 @@ import type {
   UserStudyPlanState,
 } from '../types/ielts';
 import type { AppRoute } from '../components/SidebarNav';
+import i18n, { getIntlLocale, getUiLanguage } from '../i18n';
 
 export type SkillKey = 'listening' | 'reading' | 'writing' | 'speaking';
 
@@ -127,7 +128,7 @@ export function buildStudyPlanStateFromProfile(
   if (existing) {
     return {
       ...existing,
-      learnerName: existing.learnerName || userProfile.name || 'Кандидат IELTS',
+      learnerName: existing.learnerName || userProfile.name || String(i18n.t('home.candidateDefault')),
       format: existing.format || userProfile.format || 'academic',
       currentBand: existing.currentBand || userProfile.currentBand || 6.0,
       targetBand: existing.targetBand || userProfile.targetBand || 7.5,
@@ -176,7 +177,7 @@ export function buildStudyPlanStateFromProfile(
       : toIsoDateLocal(addDays(new Date(), 30));
 
   return {
-    learnerName: userProfile.name || 'Кандидат IELTS',
+    learnerName: userProfile.name || String(i18n.t('home.candidateDefault')),
     format: userProfile.format || 'academic',
     currentBand: baseBand,
     targetBand: target,
@@ -225,7 +226,7 @@ export function createDefaultLocalPlan(seed?: {
   return {
     deviceId: generateLocalDeviceId(),
     registeredAt: new Date().toISOString(),
-    learnerName: seed?.learnerName?.trim() || 'Кандидат IELTS',
+    learnerName: seed?.learnerName?.trim() || String(i18n.t('home.candidateDefault')),
     format: seed?.format ?? 'academic',
     currentBand: baseBand,
     targetBand: target,
@@ -355,245 +356,79 @@ interface DrillTemplate {
   siteRouteLabel?: string;
 }
 
-const LISTENING_DRILLS: DrillTemplate[] = [
-  {
-    title: 'Section 1–2 · Детали, числа и дистракторы',
-    details: 'Пройдите Part 1 и Part 2 официального теста. Выпишите все исправления дикторов (номера, даты, имена по буквам) и карты/планы.',
-    tip: 'Обращайте внимание на слова-сигналы смены ответа: "actually", "sorry, I meant", "originally".',
-    resourceHint: 'Cambridge IELTS 15–19 · Listening Part 1–2 (15–20 мин)',
-  },
-  {
-    title: 'Section 3 · Академический диалог и MCQ',
-    details: 'Сделайте Part 3 с вопросами Multiple Choice и Matching. После проверки переслушайте фрагменты с ошибками, читая аудиоскрипт.',
-    tip: 'В Part 3 часто соглашаются не сразу: отслеживайте финальное решение обоих студентов.',
-    resourceHint: 'Cambridge IELTS · Part 3 + разбор транскрипта',
-  },
-  {
-    title: 'Section 4 · Лекция и Note Completion',
-    details: 'Выполните Part 4 без пауз. За 30 сек до начала подчеркните тип пропущенного слова (сущ., глагол, число) и слова-маяки.',
-    tip: 'Следите за единственным/множественным числом и ограничением "ONE WORD ONLY".',
-    resourceHint: 'Cambridge IELTS · Part 4 (10 вопросов подряд)',
-  },
-  {
-    title: 'Shadowing + Орфография ловушек',
-    details: 'Возьмите сложный отрывок на 3 минуты, повторяйте за диктором с темпом и интонацией, затем проверьте 15 частых слов по орфографии.',
-    tip: 'Потеря "-s" или опечатка в слове автоматически обнуляет балл за вопрос.',
-    resourceHint: 'BBC 6 Minute English / TED-Ed + диктант',
-  },
-  {
-    title: 'Контрольный Listening на скорость (1.0x)',
-    details: 'Решите полный блок из 4 секций в экзаменационном режиме без перерывов и проверьте итоговое количество из 40.',
-    tip: 'Если пропустили вопрос — мгновенно переходите к следующему, не теряйте всю цепочку.',
-    resourceHint: 'Полный тест Listening (30 мин + 2 мин проверка)',
-  },
-];
-
-function getReadingDrills(format: IeltsFormat): DrillTemplate[] {
-  if (format === 'general') {
-    return [
-      {
-        title: 'GT Section 1–2 · Сканирование и объявления',
-        details: 'Пройдите Section 1 и 2 General Training (расписания, инструкции, контракты) строго за 20 минут без словаря.',
-        tip: 'В GT критична скорость на первых двух секциях, чтобы оставить 25+ минут на Section 3.',
-        resourceHint: 'Cambridge IELTS General Training · Sections 1–2',
-      },
-      {
-        title: 'True / False / Not Given без домыслов',
-        details: 'Отработайте 2 блока T/F/NG. Для каждого "Not Given" подчеркните в тексте точку, где информации физически нет.',
-        tip: 'Разделяйте "противоречит тексту (False)" и "в тексте этого не сказано (Not Given)".',
-        resourceHint: 'IELTS Liz / Cambridge GT Reading T/F/NG',
-      },
-      {
-        title: 'Matching Headings и основная мысль абзаца',
-        details: 'Выполните подбор заголовков: читайте 1–2 и последнее предложение абзаца, сформулируйте тему своими словами до взгляда на список.',
-        tip: 'Не выбирайте заголовок только по совпадению одного редкого слова.',
-        resourceHint: 'Cambridge GT · Section 3 Long Passage',
-      },
-      {
-        title: 'Перефразы и таблица синонимов',
-        details: 'Выпишите из выполненного текста 10 пар «слово в вопросе ↔ перефраз в тексте» и закрепите академическую лексику в TOEFL World.',
-        tip: 'Почти 90% верных ответов опираются на синоним или переформулировку.',
-        resourceHint: 'Словарь синонимов + TOEFL 1,800 на сайте',
-        siteRoute: 'toefl-games',
-        siteRouteLabel: 'Учить лексику',
-      },
-      {
-        title: 'Тайминг-спринт General Reading (20/20 мин)',
-        details: 'Прорешайте сложный пассаж Section 3 на время (ровно 20 минут) с обязательным переносом ответов.',
-        tip: 'Цель на Band 7.0+ в GT — от 34 из 40 верных ответов.',
-        resourceHint: 'Таймер 20 мин · Cambridge GT Section 3',
-      },
-    ];
-  }
-
-  return [
-    {
-      title: 'True / False / Not Given и Yes / No / Not Given',
-      details: 'Сделайте 1 научный пассаж с акцентом на T/F/NG и Y/N/NG. К каждому ответу выпишите точную цитату-доказательство.',
-      tip: 'Слова-ограничители (only, always, mainly, never) чаще всего определяют грань между True и False.',
-      resourceHint: 'Cambridge Academic · Passage 1–2 (20 мин)',
-    },
-    {
-      title: 'Matching Headings & Matching Information',
-      details: 'Отработайте самые времязатратные задания Reading: сначала Summary/Details, затем Headings по главной идее абзацев.',
-      tip: 'Зачеркивайте использованные заголовки сразу и пропускайте спорный абзац до конца блока.',
-      resourceHint: 'Cambridge Academic · Passage 2 (20 мин)',
-    },
-    {
-      title: 'Summary Completion & академическая лексика',
-      details: 'Решите блок на заполнение пропусков и потренируйте 15–20 академических слов в TOEFL Game World для быстрого узнавания перефразов.',
-      tip: 'Слово из текста вписывается ровно так, как оно стоит в оригинале, без изменения под формат.',
-      resourceHint: 'Cambridge Summary + TOEFL 1,800 на сайте',
-      siteRoute: 'toefl-games',
-      siteRouteLabel: 'Открыть слова',
-    },
-    {
-      title: 'Анализ ловушек и карта перефразов',
-      details: 'Разберите вчерашние ошибки: выпишите 10–12 связок «формулировка вопроса ↔ научный перефраз в тексте».',
-      tip: 'Разбор ошибок даёт больший рост балла, чем бездумное решение 3 тестов подряд.',
-      resourceHint: 'Личный список ошибок Reading + журнал',
-    },
-    {
-      title: 'Тайминг-спринт Academic Passage 3',
-      details: 'Пройдите самый сложный Passage 3 за 20 минут с жёсткой отсечкой времени и подсчётом точности.',
-      tip: 'На Band 7.0 Academic нужно минимум 30/40, на Band 7.5 — 33/40.',
-      resourceHint: 'Таймер 20 мин · Cambridge Academic Passage 3',
-    },
-  ];
+function trLocal(key: string, lng: string, opts?: Record<string, unknown>): string {
+  return String(i18n.t(key, { lng, ...opts }));
 }
 
-function getWritingDrills(format: IeltsFormat): DrillTemplate[] {
-  if (format === 'general') {
-    return [
-      {
-        title: 'GT Task 1 · Formal / Semi-formal Letter',
-        details: 'Напишите письмо на 160–180 слов за 20 минут, полностью раскрыв все 3 bullet points и выдержав деловой тон.',
-        tip: 'Проверьте верное обращение и концовку: Dear Sir/Madam → Yours faithfully.',
-        resourceHint: 'Тренажёр Task 1 прямо на сайте',
-        siteRoute: 'practice1',
-        siteRouteLabel: 'Открыть Task 1',
-      },
-      {
-        title: 'Task 2 · Планирование и Opinion / Discussion',
-        details: '5 минут составьте план с 2 чёткими аргументами, затем напишите эссе 260–280 слов и отправьте на проверку ИИ.',
-        tip: 'Один абзац body = одна центральная идея + конкретный пример.',
-        resourceHint: 'Тренажёр Task 2 прямо на сайте',
-        siteRoute: 'practice2',
-        siteRouteLabel: 'Открыть Task 2',
-      },
-      {
-        title: 'GT Task 1 · Informal Letter + идиомы',
-        details: 'Потренируйте дружеское письмо (приглашение, извинение или совет) с естественными разговорными переходами и фразовыми глаголами.',
-        tip: 'Избегайте канцеляризмов ("Hereby I inform you") в письме другу.',
-        resourceHint: 'Тренажёр Task 1 прямо на сайте',
-        siteRoute: 'practice1',
-        siteRouteLabel: 'Открыть Task 1',
-      },
-      {
-        title: 'Разбор ошибок и Improve My Writing',
-        details: 'Откройте журнал ошибок: отработайте повторяющиеся грамматические паттерны (артикли, предлоги, времена) и сложные конструкции.',
-        tip: 'Сделайте самостоятельную правку прошлого эссе без автоподсказок.',
-        resourceHint: 'Журнал ошибок и прогресс на сайте',
-        siteRoute: 'progress',
-        siteRouteLabel: 'Открыть журнал',
-      },
-      {
-        title: 'Task 2 · Problem/Solution или Two-Part Essay',
-        details: 'Напишите эссе под таймер 40 минут, уделив 4 минуты финальной вычитке пунктуации и согласования подлежащего со сказуемым.',
-        tip: 'Ответьте на обе части вопроса в равном объёме.',
-        resourceHint: 'Тренажёр Task 2 прямо на сайте',
-        siteRoute: 'practice2',
-        siteRouteLabel: 'Открыть Task 2',
-      },
-    ];
-  }
-
-  return [
-    {
-      title: 'Academic Task 1 · Динамика и Overview (Графики)',
-      details: 'Напишите описание линейного графика или столбчатой диаграммы за 20 минут. Сразу после вступления дайте сильный Overview без цифр.',
-      tip: 'Показывайте сравнения (twice as high, marginally lower), а не перечисляйте каждую точку.',
-      resourceHint: 'Тренажёр Task 1 прямо на сайте',
-      siteRoute: 'practice1',
-      siteRouteLabel: 'Открыть Task 1',
-    },
-    {
-      title: 'Task 2 · Opinion / Discuss Both Views (4 абзаца)',
-      details: 'За 40 минут напишите эссе 260–290 слов с чёткой позицией во вступлении, PEEL-абзацами и выводом без новых идей.',
-      tip: 'Task 2 весит 67% итогового балла Writing — соблюдайте структуру и логические связки.',
-      resourceHint: 'Тренажёр Task 2 прямо на сайте',
-      siteRoute: 'practice2',
-      siteRouteLabel: 'Открыть Task 2',
-    },
-    {
-      title: 'Academic Task 1 · Карты (Maps) или Процессы',
-      details: 'Отработайте пассивный залог для процессов и пространственные предлоги/изменения (demolished, replaced by, adjacent to) для карт.',
-      tip: 'Для процессов обязательно укажите количество шагов и начало/финал в Overview.',
-      resourceHint: 'Тренажёр Task 1 прямо на сайте',
-      siteRoute: 'practice1',
-      siteRouteLabel: 'Открыть Task 1',
-    },
-    {
-      title: 'Грамматика C1 и работа над ошибками',
-      details: 'Откройте журнал ошибок и выполните 2–3 микро-упражнения на ваши слабые правила + перепишите 3 предложения из прошлого эссе.',
-      tip: 'Сочетайте простые точные фразы с complex sentences и passive voice.',
-      resourceHint: 'Журнал ошибок на сайте',
-      siteRoute: 'progress',
-      siteRouteLabel: 'Открыть журнал',
-    },
-    {
-      title: 'Task 2 · Advantages/Disadvantages или Problem/Solution',
-      details: 'Напишите полное эссе с самопроверкой: удалите повторы слов, замените простые глаголы на точные академические коллокации.',
-      tip: 'Оставляйте 4–5 минут в конце на проверку артиклей и окончаний -s/-ed.',
-      resourceHint: 'Тренажёр Task 2 прямо на сайте',
-      siteRoute: 'practice2',
-      siteRouteLabel: 'Открыть Task 2',
-    },
-  ];
+function getListeningDrills(lng: string): DrillTemplate[] {
+  const list = i18n.t('studyPlan.localDrills.listening', { lng, returnObjects: true }) as Array<{
+    title: string;
+    details: string;
+    tip: string;
+    resourceHint: string;
+  }>;
+  return Array.isArray(list) ? list : [];
 }
 
-const SPEAKING_DRILLS: DrillTemplate[] = [
-  {
-    title: 'Part 1 · Естественные ответы на 2–3 предложения',
-    details: 'Ответьте на 6–8 бытовых вопросов (дом, учёба, привычки) по формуле: Прямой ответ → Причина → Мини-пример.',
-    tip: 'Не заучивайте монологи — звучите живо и уверенно с первых секунд.',
-    resourceHint: 'Speaking Lab или живой AI Coach на сайте',
-    siteRoute: 'speaking',
-    siteRouteLabel: 'Открыть Speaking',
-  },
-  {
-    title: 'Part 2 · Cue Card (1 мин план + 2 мин монолог)',
-    details: 'Засеките ровно 1 минуту на ключевые слова (Who/When/Details/Feelings) и говорите без остановки полные 2 минуты.',
-    tip: 'Рассказывайте реальную или знакомую историю — так речь течёт быстрее и естественнее.',
-    resourceHint: 'Speaking Lab · Cue Card на сайте',
-    siteRoute: 'speaking',
-    siteRouteLabel: 'Тренировать Part 2',
-  },
-  {
-    title: 'AI Coach · Живой диалог без пауз',
-    details: 'Поговорите с голосовым AI Coach 10–15 минут в свободном режиме, отрабатывая связки (To be honest, Having said that, From my perspective).',
-    tip: 'Если забыли слово — перефразируйте его простым способом вместо длинной паузы.',
-    resourceHint: 'Живой голосовой тренажёр на сайте',
-    siteRoute: 'coach',
-    siteRouteLabel: 'Открыть AI Coach',
-  },
-  {
-    title: 'Part 3 · Абстрактные вопросы и аргументация',
-    details: 'Потренируйте развёрнутые ответы о трендах, обществе и будущем: тезис → контраст → гипотеза (If governments invested...).',
-    tip: 'Part 3 проверяет гибкость грамматики и лексики на сложные темы.',
-    resourceHint: 'Speaking Lab · Part 3 на сайте',
-    siteRoute: 'speaking',
-    siteRouteLabel: 'Открыть Part 3',
-  },
-  {
-    title: 'Pronunciation & Fluency · Разбор речи',
-    details: 'Запишите 1 короткий ответ и прослушайте себя (или пройдите оценку в Speaking Lab): проверьте интонацию, ударения и окончания.',
-    tip: 'Чёткая интонация и логические паузы ценятся выше, чем «акцент носителя».',
-    resourceHint: 'Speaking Lab · Диагностика речи',
-    siteRoute: 'speaking',
-    siteRouteLabel: 'Открыть Speaking',
-  },
-];
+function getReadingDrills(format: IeltsFormat, lng: string): DrillTemplate[] {
+  const key = format === 'general' ? 'studyPlan.localDrills.readingGeneral' : 'studyPlan.localDrills.readingAcademic';
+  const list = i18n.t(key, { lng, returnObjects: true }) as Array<{
+    title: string;
+    details: string;
+    tip: string;
+    resourceHint: string;
+    cta?: string;
+  }>;
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => ({
+    title: item.title,
+    details: item.details,
+    tip: item.tip,
+    resourceHint: item.resourceHint,
+    ...(item.cta ? { siteRoute: 'toefl-games' as AppRoute, siteRouteLabel: item.cta } : {}),
+  }));
+}
+
+function getWritingDrills(format: IeltsFormat, lng: string): DrillTemplate[] {
+  const key = format === 'general' ? 'studyPlan.localDrills.writingGeneral' : 'studyPlan.localDrills.writingAcademic';
+  const routes: AppRoute[] = ['practice1', 'practice2', 'practice1', 'progress', 'practice2'];
+  const list = i18n.t(key, { lng, returnObjects: true }) as Array<{
+    title: string;
+    details: string;
+    tip: string;
+    resourceHint: string;
+    cta?: string;
+  }>;
+  if (!Array.isArray(list)) return [];
+  return list.map((item, idx) => ({
+    title: item.title,
+    details: item.details,
+    tip: item.tip,
+    resourceHint: item.resourceHint,
+    siteRoute: routes[idx] ?? 'practice2',
+    siteRouteLabel: item.cta,
+  }));
+}
+
+function getSpeakingDrills(lng: string): DrillTemplate[] {
+  const routes: AppRoute[] = ['speaking', 'speaking', 'coach', 'speaking', 'speaking'];
+  const list = i18n.t('studyPlan.localDrills.speaking', { lng, returnObjects: true }) as Array<{
+    title: string;
+    details: string;
+    tip: string;
+    resourceHint: string;
+    cta?: string;
+  }>;
+  if (!Array.isArray(list)) return [];
+  return list.map((item, idx) => ({
+    title: item.title,
+    details: item.details,
+    tip: item.tip,
+    resourceHint: item.resourceHint,
+    siteRoute: routes[idx] ?? 'speaking',
+    siteRouteLabel: item.cta,
+  }));
+}
 
 export function allocateDailyMinutes(
   totalMinutes: number,
@@ -626,34 +461,45 @@ export function allocateDailyMinutes(
 function getPhaseLabelForOffset(
   offset: number,
   plan: StudyPlanInput,
-  isMockDay: boolean
+  isMockDay: boolean,
+  lng: string
 ): string {
-  if (isMockDay) return 'Контрольный срез';
+  if (isMockDay) return trLocal('studyPlan.phaseMock', lng);
   const phases = plan.aiAnalysis?.personalizedPhases;
   if (phases && phases.length > 0) {
     let acc = 0;
     for (const ph of phases) {
       acc += Math.max(1, ph.durationDays);
       if (offset < acc) {
-        return `Фаза ${ph.phaseNumber} · ${ph.title.replace(/^Фаза\s*\d+\s*[·:-]?\s*/i, '').slice(0, 28)}`;
+        return trLocal('studyPlan.phaseNum', lng, {
+          num: ph.phaseNumber,
+          title: ph.title.replace(/^(?:Фаза|Phase)\s*\d+\s*[·:-]?\s*/i, '').slice(0, 28),
+        });
       }
     }
   }
-  return 'Активная подготовка';
+  return trLocal('studyPlan.phaseActive', lng);
 }
 
 export function buildFourSkillSchedule(
   plan: StudyPlanInput,
   maxDaysLimit = 90
 ): FourSkillScheduledDay[] {
+  const lng = getUiLanguage();
+  const intlLocale = getIntlLocale(lng);
+  const sp = (k: string, opts?: Record<string, unknown>) =>
+    trLocal(`studyPlan.localDrills.special.${k}`, lng, opts);
+
   const now = new Date();
   const totalDaysToExam = daysBetweenToday(plan.examDate);
   const taperDays = plan.taperDaysBeforeExam === 3 ? 3 : 2;
   const activeDaysTotal = Math.max(1, totalDaysToExam - taperDays);
   const displayLimit = Math.min(totalDaysToExam, maxDaysLimit);
 
-  const readingDrills = getReadingDrills(plan.format);
-  const writingDrills = getWritingDrills(plan.format);
+  const listeningDrills = getListeningDrills(lng);
+  const readingDrills = getReadingDrills(plan.format, lng);
+  const writingDrills = getWritingDrills(plan.format, lng);
+  const speakingDrills = getSpeakingDrills(lng);
   const bandGap = Math.max(0, plan.targetBand - plan.currentBand);
 
   const adaptiveFocus = plan.adaptiveFocus;
@@ -725,12 +571,12 @@ export function buildFourSkillSchedule(
     const dateObj = addDays(now, offset);
     const isoDate = toIsoDateLocal(dateObj);
     const weekdayName = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
-    const weekdayShortRu = dateObj.toLocaleDateString('ru-RU', { weekday: 'short' });
-    const dateLabel = dateObj.toLocaleDateString('ru-RU', {
+    const weekdayShortRu = dateObj.toLocaleDateString(intlLocale, { weekday: 'short' });
+    const dateLabel = dateObj.toLocaleDateString(intlLocale, {
       day: '2-digit',
       month: 'short',
     });
-    const fullDateLabel = dateObj.toLocaleDateString('ru-RU', {
+    const fullDateLabel = dateObj.toLocaleDateString(intlLocale, {
       day: 'numeric',
       month: 'long',
       weekday: 'long',
@@ -767,33 +613,30 @@ export function buildFourSkillSchedule(
     if (daysRemaining === 0) {
       const skills: Record<SkillKey, SkillRoutineItem> = {
         listening: makeItem('listening', 'Listening', 'L', 5, {
-          title: 'Фокус на первые 2 минуты аудио',
-          details: 'Сразу читайте вопросы вперёд на 10–15 сек и ловите переключение дикторов. Не зацикливайтесь на пропуске.',
-          tip: 'Спокойное дыхание и чёткое написание дат/имён.',
-          resourceHint: 'Экзамен · 40 вопросов',
+          title: sp('examListeningTitle'),
+          details: sp('examListeningDetails'),
+          tip: sp('examListeningTip'),
+          resourceHint: sp('examListeningHint'),
         }),
         reading: makeItem('reading', 'Reading', 'R', 5, {
-          title: 'Жёсткий тайминг 20 / 20 / 20 минут',
-          details: 'Не тратьте больше 20 минут на один пассаж. Отмечайте ключевые слова и переносите ответы сразу.',
-          tip: 'Ищите синонимы, а не буквальное совпадение.',
-          resourceHint: 'Экзамен · 3 секции (60 мин)',
+          title: sp('examReadingTitle'),
+          details: sp('examReadingDetails'),
+          tip: sp('examReadingTip'),
+          resourceHint: sp('examReadingHint'),
         }),
         writing: makeItem('writing', 'Writing', 'W', 5, {
-          title: 'План 4 минуты + Task 2 приоритет',
-          details:
-            plan.format === 'academic'
-              ? 'Task 1 (20 мин): чёткий Overview без воды. Task 2 (40 мин): 4 абзаца, ясная позиция, 3 мин вычитка.'
-              : 'Task 1 (20 мин): верный тон письма + все 3 пункта. Task 2 (40 мин): 4 абзаца, аргументы и 3 мин вычитка.',
-          tip: 'Качество и логика важнее сложных зазубренных фраз.',
-          resourceHint: 'Экзамен · Writing 60 мин',
+          title: sp('examWritingTitle'),
+          details: sp(plan.format === 'academic' ? 'examWritingDetailsAc' : 'examWritingDetailsGt'),
+          tip: sp('examWritingTip'),
+          resourceHint: sp('examWritingHint'),
         }),
         speaking: makeItem('speaking', 'Speaking', 'S', 5, {
-          title: 'Утренний разогрев 5 минут вслух',
-          details: 'Перед входом проговорите 3–4 фразы на английском с AI Coach, чтобы переключить артикуляцию без стресса.',
-          tip: 'Говорите ровно, с интонацией и естественными паузами.',
-          resourceHint: 'Быстрая разминка на сайте',
+          title: sp('examSpeakingTitle'),
+          details: sp('examSpeakingDetails'),
+          tip: sp('examSpeakingTip'),
+          resourceHint: sp('examSpeakingHint'),
           siteRoute: 'coach',
-          siteRouteLabel: 'Разогреться',
+          siteRouteLabel: sp('examSpeakingCta'),
         }),
       };
 
@@ -807,7 +650,7 @@ export function buildFourSkillSchedule(
         weekdayName,
         weekdayShortRu,
         phase: 'exam',
-        phaseLabel: 'День экзамена',
+        phaseLabel: trLocal('studyPlan.phaseExam', lng),
         isRestDay: false,
         isMockDay: true,
         totalMinutes: 20,
@@ -818,52 +661,38 @@ export function buildFourSkillSchedule(
       continue;
     }
 
-    // 2. PRE-EXAM TAPER DAYS (2 or 3 days before exam)
+    // 2. PRE-EXAM TAPER DAYS
     if (daysRemaining <= taperDays) {
       const taperStep = taperDays - daysRemaining + 1;
       const isLastDayBeforeExam = daysRemaining === 1;
       const skills: Record<SkillKey, SkillRoutineItem> = {
         listening: makeItem('listening', 'Listening', 'L', 10, {
-          title: isLastDayBeforeExam
-            ? 'Лёгкое прослушивание без тестов'
-            : 'Проверка частых ошибок Listening (орфография)',
-          details: isLastDayBeforeExam
-            ? 'Послушайте 10 минут спокойный английский подкаст (BBC / TED), чтобы ухо было привычно к речи.'
-            : 'Посмотрите свой список прошлых ошибок из Section 1 и 4: числа, множественное число, опечатки.',
-          tip: 'Никакого переутомления за 1–2 дня до теста.',
-          resourceHint: 'Лёгкий буферный режим',
+          title: sp(isLastDayBeforeExam ? 'taperListeningLast' : 'taperListeningPrev'),
+          details: sp(isLastDayBeforeExam ? 'taperListeningLastDet' : 'taperListeningPrevDet'),
+          tip: sp('taperListeningTip'),
+          resourceHint: sp('taperListeningHint'),
         }),
         reading: makeItem('reading', 'Reading', 'R', 10, {
-          title: isLastDayBeforeExam
-            ? 'Свободное чтение 1 короткой статьи'
-            : 'Повтор стратегии T/F/NG и Headings (без таймера)',
-          details: isLastDayBeforeExam
-            ? 'Прочитайте 1 небольшую статью для комфорта глаз. Без проверки на баллы.'
-            : 'Просмотрите 5–6 разобранных ранее вопросов T/F/NG, чтобы освежить логику отбора.',
-          tip: 'Свежая голова на экзамене даёт +0.5 к концентрации.',
-          resourceHint: 'Лёгкое повторение стратегии',
+          title: sp(isLastDayBeforeExam ? 'taperReadingLast' : 'taperReadingPrev'),
+          details: sp(isLastDayBeforeExam ? 'taperReadingLastDet' : 'taperReadingPrevDet'),
+          tip: sp('taperReadingTip'),
+          resourceHint: sp('taperReadingHint'),
         }),
         writing: makeItem('writing', 'Writing', 'W', 10, {
-          title:
-            taperStep === 1
-              ? 'Повтор журнала ошибок и связок'
-              : 'Просмотр 2 своих лучших эссе и плана на 5 мин',
-          details:
-            taperStep === 1
-              ? 'Откройте журнал ошибок и пробегитесь по топ-5 частых грамматических мелочей.'
-              : 'Перечитайте удачные вступления и Overview, проверьте список универсальных связок.',
-          tip: 'Не пишите тяжёлые Mock-эссе накануне экзамена.',
-          resourceHint: 'Журнал ошибок на сайте',
+          title: sp(taperStep === 1 ? 'taperWritingTitle1' : 'taperWritingTitle2'),
+          details: sp(taperStep === 1 ? 'taperWritingDet1' : 'taperWritingDet2'),
+          tip: sp('taperWritingTip'),
+          resourceHint: sp('taperWritingHint'),
           siteRoute: 'progress',
-          siteRouteLabel: 'Открыть журнал',
+          siteRouteLabel: sp('taperWritingCta'),
         }),
         speaking: makeItem('speaking', 'Speaking', 'S', 10, {
-          title: 'Спокойный диалог с AI Coach (5–10 мин)',
-          details: 'Короткая дружелюбная беседа для поддержания лёгкости речи и уверенности перед днём экзамена.',
-          tip: 'После тренировки обязательно отдохните и выспитесь.',
-          resourceHint: 'AI Coach на сайте',
+          title: sp('taperSpeakingTitle'),
+          details: sp('taperSpeakingDet'),
+          tip: sp('taperSpeakingTip'),
+          resourceHint: sp('taperSpeakingHint'),
           siteRoute: 'coach',
-          siteRouteLabel: 'Открыть AI Coach',
+          siteRouteLabel: sp('taperSpeakingCta'),
         }),
       };
 
@@ -877,7 +706,7 @@ export function buildFourSkillSchedule(
         weekdayName,
         weekdayShortRu,
         phase: 'taper',
-        phaseLabel: `Буфер · за ${daysRemaining} дн.`,
+        phaseLabel: trLocal('studyPlan.phaseTaper', lng, { days: daysRemaining }),
         isRestDay: false,
         isMockDay: false,
         totalMinutes: 40,
@@ -892,32 +721,32 @@ export function buildFourSkillSchedule(
     if (isRestDay) {
       const skills: Record<SkillKey, SkillRoutineItem> = {
         listening: makeItem('listening', 'Listening', 'L', 10, {
-          title: 'Фоновый английский в удовольствие',
-          details: 'Посмотрите короткое видео на YouTube или послушайте подкаст по интересам без субтитров.',
-          tip: 'Пассивное погружение удерживает слух в тонусе без усталости.',
-          resourceHint: '10 мин · Любимый контент на EN',
+          title: sp('restListeningTitle'),
+          details: sp('restListeningDet'),
+          tip: sp('restListeningTip'),
+          resourceHint: sp('restListeningHint'),
         }),
         reading: makeItem('reading', 'Reading', 'R', 5, {
-          title: 'Лёгкое чтение 1 новости или поста',
-          details: 'Прочитайте одну интересную заметку на английском (BBC, The Guardian, Medium) без словаря.',
-          tip: 'Тренируйте привычку понимать общий смысл с первого прочтения.',
-          resourceHint: '5 мин · Свободное чтение',
+          title: sp('restReadingTitle'),
+          details: sp('restReadingDet'),
+          tip: sp('restReadingTip'),
+          resourceHint: sp('restReadingHint'),
         }),
         writing: makeItem('writing', 'Writing', 'W', 5, {
-          title: '3–4 предложения в дневник или журнал',
-          details: 'Запишите пару мыслей о прошедшей неделе, используя 2 новых слова из вашего журнала.',
-          tip: 'В день отдыха не пишем тесты и эссе на время.',
-          resourceHint: 'Журнал ошибок / заметка дня',
+          title: sp('restWritingTitle'),
+          details: sp('restWritingDet'),
+          tip: sp('restWritingTip'),
+          resourceHint: sp('restWritingHint'),
           siteRoute: 'progress',
-          siteRouteLabel: 'Повторить слова',
+          siteRouteLabel: sp('restWritingCta'),
         }),
         speaking: makeItem('speaking', 'Speaking', 'S', 5, {
-          title: '5-минутный лёгкий разговор с AI Coach',
-          details: 'Короткий диалог без оценок и экзаменационного давления — просто чтобы не выпадать из ритма.',
-          tip: 'Отдых — важная часть закрепления памяти.',
-          resourceHint: 'AI Coach на сайте',
+          title: sp('restSpeakingTitle'),
+          details: sp('restSpeakingDet'),
+          tip: sp('restSpeakingTip'),
+          resourceHint: sp('restSpeakingHint'),
           siteRoute: 'coach',
-          siteRouteLabel: 'Поговорить 5 мин',
+          siteRouteLabel: sp('restSpeakingCta'),
         }),
       };
 
@@ -932,7 +761,7 @@ export function buildFourSkillSchedule(
         weekdayName,
         weekdayShortRu,
         phase: 'active',
-        phaseLabel: 'День отдыха',
+        phaseLabel: trLocal('studyPlan.phaseRest', lng),
         isRestDay: true,
         isMockDay: false,
         totalMinutes: 25,
@@ -943,42 +772,38 @@ export function buildFourSkillSchedule(
       continue;
     }
 
-    // 4. ACTIVE TRAINING DAY (Full 4-skill routine using personalized AI minute split)
+    // 4. ACTIVE TRAINING DAY
     const alloc = computeAllocForPlan();
     const isMockDay = offset > 0 && (offset + 1) % 7 === 0 && plan.dailyGoalMinutes >= 60;
 
     const lDrill = isMockDay
-      ? LISTENING_DRILLS[4]
-      : LISTENING_DRILLS[offset % (LISTENING_DRILLS.length - 1)];
+      ? listeningDrills[4]
+      : listeningDrills[offset % Math.max(1, listeningDrills.length - 1)];
 
     let rDrill = isMockDay
       ? readingDrills[4]
-      : readingDrills[offset % (readingDrills.length - 1)];
+      : readingDrills[offset % Math.max(1, readingDrills.length - 1)];
     let wDrill: DrillTemplate = isMockDay
       ? {
-          title: 'Контрольный Writing Mock (Task 1 + Task 2)',
-          details:
-            plan.format === 'academic'
-              ? 'Пройдите полный Writing Mock на сайте с общим таймером 60 мин (график + эссе) и проверьте итоговый Band.'
-              : 'Пройдите полный General Writing Mock на сайте (письмо + эссе) в реальном тайминге 60 минут.',
-          tip: 'Соблюдайте лимит 20 мин на Task 1 и 40 мин на Task 2.',
-          resourceHint: 'Writing Mock прямо на сайте',
+          title: sp('mockWritingTitle'),
+          details: sp(plan.format === 'academic' ? 'mockWritingDetAc' : 'mockWritingDetGt'),
+          tip: sp('mockWritingTip'),
+          resourceHint: sp('mockWritingHint'),
           siteRoute: 'mock' as AppRoute,
-          siteRouteLabel: 'Запустить Mock',
+          siteRouteLabel: sp('mockWritingCta'),
         }
-      : writingDrills[offset % writingDrills.length];
+      : writingDrills[offset % Math.max(1, writingDrills.length)];
     let sDrill: DrillTemplate = isMockDay
       ? {
-          title: 'Полное Speaking-интервью (Parts 1–3)',
-          details: 'Пройдите полный Speaking Mock Test на сайте от знакомства до Part 3 с диагностикой Fluency и Pronunciation.',
-          tip: 'Зафиксируйте средний балл и сравните с прошлым замером.',
-          resourceHint: 'Speaking Lab · Full Mock на сайте',
+          title: sp('mockSpeakingTitle'),
+          details: sp('mockSpeakingDet'),
+          tip: sp('mockSpeakingTip'),
+          resourceHint: sp('mockSpeakingHint'),
           siteRoute: 'speaking' as AppRoute,
-          siteRouteLabel: 'Пройти Mock',
+          siteRouteLabel: sp('mockSpeakingCta'),
         }
-      : SPEAKING_DRILLS[offset % SPEAKING_DRILLS.length];
+      : speakingDrills[offset % Math.max(1, speakingDrills.length)];
 
-    // Dynamically personalize today's & even-day drills using adaptiveFocus error trends and criterion diagnostics
     if (!isMockDay && adaptiveFocus && (offset === 0 || offset % 2 === 0)) {
       const topErr = adaptiveFocus.topErrorTrends?.[0];
       const adaptiveWriting = adaptiveFocus.priorityTodayDrills?.find((d) => d.skill === 'writing');
@@ -986,12 +811,12 @@ export function buildFourSkillSchedule(
 
       if (offset === 0 && topErr && (topErr.category === 'Vocabulary' || topErr.category === 'Collocations')) {
         rDrill = {
-          title: `Лексический фокус: ${topErr.subRule}`,
-          details: `Закрепите точные коллокации и перефразы (${topErr.occurrences} повторов в работах) через TOEFL Game World.`,
-          tip: 'Переносите минимум 3 новых академических коллокации в следующее эссе.',
-          resourceHint: 'Адаптивный фокус по журналу ошибок',
+          title: sp('adaptiveLexisTitle', { rule: topErr.subRule }),
+          details: sp('adaptiveLexisDet', { count: topErr.occurrences }),
+          tip: sp('adaptiveLexisTip'),
+          resourceHint: sp('adaptiveLexisHint'),
           siteRoute: (topErr.recommendedRoute as AppRoute) || 'toefl-games',
-          siteRouteLabel: 'Открыть словарь',
+          siteRouteLabel: sp('adaptiveLexisCta'),
         };
       }
       if (adaptiveWriting && offset === 0) {
@@ -999,21 +824,24 @@ export function buildFourSkillSchedule(
           title: adaptiveWriting.title,
           details: adaptiveWriting.details,
           tip: topErr
-            ? `Особое внимание к правилу «${topErr.subRule}» (${topErr.normalizedPer1000Words}/1000 слов).`
-            : 'Фокус автоматически подобран по вашим последним оценкам Writing.',
-          resourceHint: 'Адаптивный фокус дня',
+            ? sp('adaptiveWritingTipRule', {
+                rule: topErr.subRule,
+                per1000: topErr.normalizedPer1000Words,
+              })
+            : sp('adaptiveWritingTipDefault'),
+          resourceHint: sp('adaptiveDayHint'),
           siteRoute: (adaptiveWriting.targetRoute as AppRoute) || 'practice2',
-          siteRouteLabel: 'Открыть практику',
+          siteRouteLabel: sp('adaptiveWritingCta'),
         };
       }
       if (adaptiveSpeaking && offset === 0) {
         sDrill = {
           title: adaptiveSpeaking.title,
           details: adaptiveSpeaking.details,
-          tip: 'Сравнивайте темп и уверенность речи с предыдущими сессиями Speaking.',
-          resourceHint: 'Адаптивный фокус дня',
+          tip: sp('adaptiveSpeakingTip'),
+          resourceHint: sp('adaptiveDayHint'),
           siteRoute: (adaptiveSpeaking.targetRoute as AppRoute) || 'speaking',
-          siteRouteLabel: 'Открыть Speaking',
+          siteRouteLabel: sp('adaptiveSpeakingCta'),
         };
       }
     }
@@ -1037,7 +865,7 @@ export function buildFourSkillSchedule(
       weekdayName,
       weekdayShortRu,
       phase: 'active',
-      phaseLabel: getPhaseLabelForOffset(offset, plan, isMockDay),
+      phaseLabel: getPhaseLabelForOffset(offset, plan, isMockDay, lng),
       isRestDay: false,
       isMockDay,
       totalMinutes: alloc.listening + alloc.reading + alloc.writing + alloc.speaking,

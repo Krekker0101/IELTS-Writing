@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRight,
   BookOpen,
@@ -22,28 +23,11 @@ import type {
 
 const ENGINE_SELECTOR_OPTIONS: Array<{
   id: AssessmentEngineMode;
-  label: string;
-  shortDesc: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  {
-    id: 'internal',
-    label: 'Internal Examiner',
-    shortDesc: 'Офлайн NLP и правила',
-    icon: Cpu,
-  },
-  {
-    id: 'external',
-    label: 'External AI',
-    shortDesc: 'Серверная модель Gemini',
-    icon: Sparkles,
-  },
-  {
-    id: 'compare',
-    label: 'Compare Both',
-    shortDesc: 'Оба движка рядом (VIP)',
-    icon: Scale,
-  },
+  { id: 'internal', icon: Cpu },
+  { id: 'external', icon: Sparkles },
+  { id: 'compare', icon: Scale },
 ];
 
 interface EngineSelectorStripProps {
@@ -58,46 +42,47 @@ const EngineSelectorStrip: React.FC<EngineSelectorStripProps> = ({
   onChange,
   hasVipAccess = true,
   onOpenPricing,
-}) => (
-  <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 liquid-glass-interactive">
-    <div>
-      <p className="text-xs font-semibold text-slate-900">Режим оценивания работы</p>
-      <p className="text-[11px] text-slate-500 mt-0.5">
-        Можно переключить прямо в редакторе без потери текста.
-      </p>
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 liquid-glass-interactive">
+      <div>
+        <p className="text-xs font-semibold text-slate-900">{t('library.engineStripTitle')}</p>
+        <p className="text-[11px] text-slate-500 mt-0.5">{t('library.engineStripDesc')}</p>
+      </div>
+      <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start sm:self-auto">
+        {ENGINE_SELECTOR_OPTIONS.map((opt) => {
+          const Icon = opt.icon;
+          const active = value === opt.id;
+          const locked = opt.id === 'compare' && !hasVipAccess;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                if (locked) {
+                  onOpenPricing?.();
+                  return;
+                }
+                onChange(opt.id);
+              }}
+              title={t(`library.engineOptions.${opt.id}.shortDesc`)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                active
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
+              {t(`library.engineOptions.${opt.id}.label`)}
+              {locked && <Crown className="w-3 h-3 text-amber-700" />}
+            </button>
+          );
+        })}
+      </div>
     </div>
-    <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start sm:self-auto">
-      {ENGINE_SELECTOR_OPTIONS.map((opt) => {
-        const Icon = opt.icon;
-        const active = value === opt.id;
-        const locked = opt.id === 'compare' && !hasVipAccess;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => {
-              if (locked) {
-                onOpenPricing?.();
-                return;
-              }
-              onChange(opt.id);
-            }}
-            title={opt.shortDesc}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              active
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Icon className={`w-3.5 h-3.5 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
-            {opt.label}
-            {locked && <Crown className="w-3 h-3 text-[#FF4B3A]" />}
-          </button>
-        );
-      })}
-    </div>
-  </div>
-);
+  );
+};
 
 interface MockTestListViewProps {
   mockTests: MockTest[];
@@ -122,6 +107,7 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
   onOpenPricing,
   onStartMock,
 }) => {
+  const { t } = useTranslation();
   const [formatFilter, setFormatFilter] = useState<'all' | IeltsFormat>('all');
   const [engineMode, setEngineMode] = useState<AssessmentEngineMode>(
     !hasVipAccess && defaultEngineMode === 'compare' ? 'internal' : defaultEngineMode
@@ -137,30 +123,29 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
   );
 
   return (
-    <div className="max-w-[1240px] mx-auto px-6 py-10 space-y-8">
+    <div className="max-w-[1240px] mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-8">
       <div
         data-onboarding="mock-test-list-view"
         className="flex flex-col md:flex-row md:items-end justify-between gap-4 rounded-2xl p-2 -m-2"
       >
         <div>
           <p className="text-xs font-medium text-slate-500">
-            60 минут · Task 1 (150+ слов) + Task 2 (250+ слов, двойной вес)
+            {t('library.mockKicker')}
           </p>
           <h1 className="text-3xl font-semibold text-slate-900 mt-1">
-            Полноценные Writing Mock Tests
+            {t('library.mockTitle')}
           </h1>
           <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-            Полный модуль IELTS Writing состоит из двух обязательных заданий (Task 1 и Task 2) с общим
-            временем 60 минут и возможностью свободно переключаться между заданиями.
+            {t('library.mockSubtitle')}
           </p>
         </div>
 
         <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
           {(
             [
-              { id: 'all', label: 'Все форматы' },
-              { id: 'academic', label: 'Academic' },
-              { id: 'general', label: 'General Training' },
+              { id: 'all', label: t('library.formatAll') },
+              { id: 'academic', label: t('library.formatAcademic') },
+              { id: 'general', label: t('library.formatGeneral') },
             ] as const
           ).map((tab) => (
             <button
@@ -189,10 +174,10 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
           />
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3 liquid-glass-interactive shrink-0">
-          <span className="text-xs font-semibold text-slate-900 whitespace-nowrap">Timer Mode</span>
+          <span className="text-xs font-semibold text-slate-900 whitespace-nowrap">{t('library.timerModeLabel')}</span>
           <div
             role="group"
-            aria-label="Mock Test Timer Mode"
+            aria-label={t('library.timerModeAria')}
             className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
           >
             <button
@@ -205,7 +190,7 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Timed (60 мин)
+              {t('library.timedOption')}
             </button>
             <button
               type="button"
@@ -217,7 +202,7 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Untimed
+              {t('library.untimedOption')}
             </button>
           </div>
         </div>
@@ -225,8 +210,8 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filtered.map((mock) => {
-          const t1 = tasks.find((t) => t.id === mock.task1Id);
-          const t2 = tasks.find((t) => t.id === mock.task2Id);
+          const t1 = tasks.find((tk) => tk.id === mock.task1Id);
+          const t2 = tasks.find((tk) => tk.id === mock.task2Id);
           return (
             <div
               key={mock.id}
@@ -234,8 +219,8 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
             >
               <div>
                 <p className="text-xs text-slate-500">
-                  {mock.format === 'academic' ? 'IELTS Academic' : 'IELTS General Training'} ·{' '}
-                  {mock.difficulty} · {timerMode === 'timed' ? `${mock.totalMinutes} мин` : 'Untimed'}
+                  {mock.format === 'academic' ? t('library.formatAcademicFull') : t('library.formatGeneralFull')} ·{' '}
+                  {mock.difficulty} · {timerMode === 'timed' ? t('library.minsShort', { mins: mock.totalMinutes }) : t('library.untimedLabel')}
                 </p>
                 <h2 className="text-lg font-semibold text-slate-900 mt-2">
                   {mock.title}
@@ -247,15 +232,15 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
                 <div className="mt-5 pt-4 border-t border-slate-100 space-y-2.5 text-xs">
                   <div>
                     <span className="font-semibold text-slate-800">
-                      Task 1 ({t1?.taskType ?? '—'} · 150+ сл.):{' '}
+                      Task 1 ({t1?.taskType ?? '—'} · {t('library.wordsMinPlus', { count: 150 })}):{' '}
                     </span>
-                    <span className="text-slate-600">{t1?.title ?? 'Задание не найдено'}</span>
+                    <span className="text-slate-600">{t1?.title ?? t('library.taskNotFound')}</span>
                   </div>
                   <div>
                     <span className="font-semibold text-slate-800">
-                      Task 2 ({t2?.taskType ?? '—'} · 250+ сл.):{' '}
+                      Task 2 ({t2?.taskType ?? '—'} · {t('library.wordsMinPlus', { count: 250 })}):{' '}
                     </span>
-                    <span className="text-slate-600">{t2?.title ?? 'Задание не найдено'}</span>
+                    <span className="text-slate-600">{t2?.title ?? t('library.taskNotFound')}</span>
                   </div>
                 </div>
               </div>
@@ -269,8 +254,8 @@ export const MockTestListView: React.FC<MockTestListViewProps> = ({
                 className="mt-6 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap"
               >
                 {timerMode === 'timed'
-                  ? `Начать экзамен (${mock.totalMinutes} мин)`
-                  : 'Начать Mock Test (Untimed)'}
+                  ? t('library.startExamTimed', { mins: mock.totalMinutes })
+                  : t('library.startExamUntimed')}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -305,6 +290,7 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
   onOpenPricing,
   onStartTask,
 }) => {
+  const { t } = useTranslation();
   const [format, setFormat] = useState<IeltsFormat>('academic');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [mode, setMode] = useState<PracticeMode>('practice');
@@ -317,20 +303,20 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
   const minWords = taskNumber === 1 ? 150 : 250;
 
   const availableTasks = useMemo(
-    () => tasks.filter((t) => t.taskNumber === taskNumber && t.format === format),
+    () => tasks.filter((tk) => tk.taskNumber === taskNumber && tk.format === format),
     [tasks, taskNumber, format]
   );
 
   const taskTypes = useMemo(() => {
     const set = new Set<string>();
-    availableTasks.forEach((t) => set.add(t.taskType));
+    availableTasks.forEach((tk) => set.add(tk.taskType));
     return ['all', ...Array.from(set)];
   }, [availableTasks]);
 
   const filteredTasks = useMemo(
     () =>
-      availableTasks.filter((t) =>
-        typeFilter === 'all' ? true : t.taskType === typeFilter
+      availableTasks.filter((tk) =>
+        typeFilter === 'all' ? true : tk.taskType === typeFilter
       ),
     [availableTasks, typeFilter]
   );
@@ -345,21 +331,19 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
   };
 
   return (
-    <div className="max-w-[1240px] mx-auto px-6 py-10 space-y-8">
+    <div className="max-w-[1240px] mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-8">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            {taskNumber === 1
-              ? `Academic & General Training · Минимум ${minWords} слов · Рекомендуемое время 20 мин`
-              : `Academic & General Training · Минимум ${minWords} слов · Рекомендуемое время 40 мин`}
+            {t('library.practiceKicker', { minWords, mins: defaultMinutes })}
           </p>
           <h1 className="text-3xl font-semibold text-slate-900 mt-1">
-            Отдельная практика Task {taskNumber}
+            {t('library.practiceTitle', { num: taskNumber })}
           </h1>
           <p className="text-sm text-slate-600 mt-2 max-w-2xl">
             {taskNumber === 1
-              ? 'Отрабатывайте описание графиков, карт, процессов (Academic, от 150 слов) или написание писем разных регистров (General Training, от 150 слов).'
-              : 'Тренируйте структуру, аргументацию, логическую связность и точность формулировок во всех типах эссе (от 250 слов).'}
+              ? t('library.practiceSubtitle1')
+              : t('library.practiceSubtitle2')}
           </p>
         </div>
 
@@ -377,7 +361,7 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            IELTS Academic
+            {t('library.formatAcademicFull')}
           </button>
           <button
             type="button"
@@ -391,7 +375,7 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            General Training
+            {t('library.formatGeneral')}
           </button>
         </div>
       </div>
@@ -403,20 +387,20 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
             [
               {
                 id: 'exam' as PracticeMode,
-                title: 'Exam Mode',
-                desc: 'Без подсказок, строгий таймер',
+                title: t('library.modeExam'),
+                desc: t('library.modeExamDesc'),
                 icon: ShieldCheck,
               },
               {
                 id: 'practice' as PracticeMode,
-                title: 'Practice Mode',
-                desc: 'Свободный темп и управление таймером',
+                title: t('library.modePractice'),
+                desc: t('library.modePracticeDesc'),
                 icon: Clock,
               },
               {
                 id: 'learning' as PracticeMode,
-                title: 'Learning Mode',
-                desc: 'Учебные подсказки и план',
+                title: t('library.modeLearning'),
+                desc: t('library.modeLearningDesc'),
                 icon: Compass,
               },
             ] as const
@@ -454,7 +438,7 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
               onChange={(e) => setTimerEnabled(e.target.checked)}
               className="w-4 h-4 accent-blue-700 rounded cursor-pointer"
             />
-            <span className="whitespace-nowrap">Таймер {defaultMinutes} мин</span>
+            <span className="whitespace-nowrap">{t('library.timerCheckbox', { mins: defaultMinutes })}</span>
           </label>
         </div>
       </div>
@@ -479,7 +463,7 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
                 : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
             }`}
           >
-            {type === 'all' ? 'Все типы заданий' : type}
+            {type === 'all' ? t('library.allTaskTypes') : type}
           </button>
         ))}
       </div>
@@ -489,10 +473,10 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center liquid-glass-interactive">
           <BookOpen className="w-7 h-7 text-slate-400 mx-auto mb-2" />
           <p className="text-sm font-medium text-slate-800">
-            Для выбранного фильтра заданий пока нет
+            {t('library.noTasksTitle')}
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            Попробуйте другой тип задания или добавьте собственную тему в разделе «Мои темы».
+            {t('library.noTasksDesc')}
           </p>
         </div>
       ) : (
@@ -504,8 +488,8 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
             >
               <div>
                 <p className="text-xs text-slate-500">
-                  {task.format === 'academic' ? 'Academic' : 'General Training'} · {task.taskType} ·{' '}
-                  {task.difficulty} · от {minWords} слов
+                  {task.format === 'academic' ? t('library.formatAcademic') : t('library.formatGeneral')} · {task.taskType} ·{' '}
+                  {task.difficulty} · {t('library.minWordsShort', { minWords })}
                 </p>
                 <h2 className="text-lg font-semibold text-slate-900 mt-1.5">
                   {task.title}
@@ -522,7 +506,7 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
 
               <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-4">
                 <span className="text-xs text-slate-500 font-mono tabular-nums">
-                  {timerEnabled ? `${defaultMinutes} мин` : 'Без таймера'} · {mode}
+                  {timerEnabled ? t('library.minsShort', { mins: defaultMinutes }) : t('library.noTimerLabel')} · {mode}
                 </span>
                 <button
                   type="button"
@@ -531,7 +515,7 @@ export const TaskPracticeListView: React.FC<TaskPracticeListViewProps> = ({
                   }
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Начать практику
+                  {t('library.startPracticeBtn')}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>

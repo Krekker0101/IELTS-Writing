@@ -11,6 +11,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { DraftEntry, VocabularyFlashcard } from '../types/ielts';
 import { useAIStatus } from '../contexts/AIStatusContext';
 import { authorizedFetch } from '../utils/apiFetch';
@@ -53,6 +54,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
   hasVipAccess = true,
   onOpenPricing,
 }) => {
+  const { t } = useTranslation();
   const { beginProcessing, endProcessing } = useAIStatus();
 
   const [autoExtract, setAutoExtract] = useState<boolean>(() => {
@@ -143,7 +145,10 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
       }
 
       beginProcessing(
-        `Vocabulary Builder: анализ ${scan.sources.length} черн. (${scan.totalWords} сл.)`,
+        t('vocabBuilder.processingMsg', {
+          drafts: scan.sources.length,
+          words: scan.totalWords,
+        }),
         35
       );
 
@@ -167,7 +172,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
             onOpenPricing?.();
             return;
           }
-          throw new Error(data.error || 'Не удалось извлечь лексику из черновиков.');
+          throw new Error(data.error || t('vocabBuilder.extractFailErr'));
         }
 
         try {
@@ -188,12 +193,12 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
         if (added > 0) {
           setStatusMessage({
             ok: true,
-            text: `Добавлено новых карточек из черновиков: ${added} (с определениями и примерами использования).`,
+            text: t('vocabBuilder.addedSuccess', { count: added }),
           });
         } else if (!triggeredAutomatically) {
           setStatusMessage({
             ok: true,
-            text: 'Все ключевые сложные слова из текущих черновиков уже добавлены в вашу колоду.',
+            text: t('vocabBuilder.allAlreadyAdded'),
           });
         }
       } catch (err) {
@@ -203,7 +208,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
           text:
             err instanceof Error
               ? err.message
-              : 'Ошибка при автоматическом извлечении лексики.',
+              : t('vocabBuilder.extractGenericErr'),
         });
       } finally {
         endProcessing();
@@ -213,6 +218,8 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
       }
     },
     [
+      hasVipAccess,
+      onOpenPricing,
       isExtracting,
       scan.totalWords,
       scan.sources.length,
@@ -221,6 +228,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
       beginProcessing,
       endProcessing,
       onFlashcardsUpdated,
+      t,
     ]
   );
 
@@ -287,12 +295,12 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
         flashcards?: VocabularyFlashcard[];
         error?: string;
       };
-      if (!res.ok) throw new Error(data.error || 'Не удалось обновить карточку.');
+      if (!res.ok) throw new Error(data.error || t('vocabBuilder.updateCardErr'));
       if (data.flashcards) onFlashcardsUpdated(data.flashcards);
     } catch (err) {
       setStatusMessage({
         ok: false,
-        text: err instanceof Error ? err.message : 'Ошибка обновления карточки.',
+        text: err instanceof Error ? err.message : t('vocabBuilder.updateCardGenericErr'),
       });
     } finally {
       setBusyCardId(null);
@@ -307,7 +315,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
         flashcards?: VocabularyFlashcard[];
         error?: string;
       };
-      if (!res.ok) throw new Error(data.error || 'Не удалось удалить карточку.');
+      if (!res.ok) throw new Error(data.error || t('vocabBuilder.deleteCardErr'));
       if (data.flashcards) {
         onFlashcardsUpdated(data.flashcards);
         setIsFlipped(false);
@@ -315,7 +323,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
     } catch (err) {
       setStatusMessage({
         ok: false,
-        text: err instanceof Error ? err.message : 'Ошибка удаления карточки.',
+        text: err instanceof Error ? err.message : t('vocabBuilder.deleteCardGenericErr'),
       });
     } finally {
       setBusyCardId(null);
@@ -347,16 +355,19 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
             <BookOpen className="w-4 h-4 text-blue-700 shrink-0" />
-            <span>Vocabulary Builder · Черновики Writing Workspace</span>
+            <span>{t('vocabBuilder.kicker')}</span>
             <span className="font-mono tabular-nums text-slate-500">
-              · {scan.sources.length} черн. / {scan.totalWords} сл.
+              {t('vocabBuilder.statsMeta', {
+                drafts: scan.sources.length,
+                words: scan.totalWords,
+              })}
             </span>
           </div>
           <h2 className={`${compact ? 'text-base' : 'text-lg'} font-semibold text-slate-900`}>
-            Конструктор лексики из ваших черновиков
+            {t('vocabBuilder.title')}
           </h2>
           <p className="text-xs text-slate-600 max-w-2xl">
-            Автоматически находит новые и сложные академические слова в черновиках Writing и превращает их в карточки с определениями и примерами Band 8.
+            {t('vocabBuilder.subtitle')}
           </p>
         </div>
 
@@ -369,7 +380,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                 onChange={handleToggleAutoExtract}
                 className="accent-blue-700 cursor-pointer"
               />
-              <span>Авто-извлечение</span>
+              <span>{t('vocabBuilder.autoExtractToggle')}</span>
             </label>
           )}
 
@@ -385,10 +396,10 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
               <Sparkles className="w-3.5 h-3.5" />
             )}
             {!hasVipAccess
-              ? 'Открыть ИИ-извлечение (VIP)'
+              ? t('vocabBuilder.openVipBtn')
               : isExtracting
-              ? 'Анализируем черновики…'
-              : 'Извлечь из черновиков'}
+              ? t('vocabBuilder.analyzingBtn')
+              : t('vocabBuilder.extractBtn')}
           </button>
         </div>
       </div>
@@ -396,8 +407,8 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
       {!hasVipAccess && (
         <VipUpgradePrompt
           compact
-          featureTitle="ИИ-конструктор словаря из черновиков (VIP)"
-          featureDescription="Автоматическое извлечение сложных C1–C2 слов из ваших черновиков с переводами и примерами Band 8 доступно по VIP-подписке."
+          featureTitle={t('vocabBuilder.vipPromptTitle')}
+          featureDescription={t('vocabBuilder.vipPromptDesc')}
           onOpenPricing={() => onOpenPricing?.()}
         />
       )}
@@ -408,12 +419,12 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
               <FileEdit className="w-3.5 h-3.5 text-amber-700" />
-              Обнаруженная сложная лексика в черновиках
+              {t('vocabBuilder.detectedTitle')}
             </span>
             <span className="font-mono tabular-nums text-slate-500">
               {scan.candidates.length > 0
-                ? `Найдено новых кандидатов: ${scan.candidates.length}`
-                : 'Новые сложные слова ещё не найдены'}
+                ? t('vocabBuilder.candidatesCount', { count: scan.candidates.length })
+                : t('vocabBuilder.noCandidatesYet')}
             </span>
           </div>
 
@@ -445,8 +456,8 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
           ) : (
             <p className="text-xs text-slate-500">
               {scan.totalWords < 20
-                ? 'Продолжайте писать эссе — при объёме от 20 слов конструктор автоматически выделит сложные слова и академические выражения.'
-                : 'Все распознанные сложные слова из черновиков уже сохранены, либо можно нажать «Извлечь из черновиков» для подбора новых C1–C2 альтернатив по теме вашего текста.'}
+                ? t('vocabBuilder.need20WordsHint')
+                : t('vocabBuilder.allSavedHint')}
             </p>
           )}
         </div>
@@ -472,15 +483,17 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
               [
                 {
                   id: 'drafts',
-                  label: `Из черновиков (${draftFlashcards.length})`,
+                  label: t('vocabBuilder.tabDrafts', { count: draftFlashcards.length }),
                 },
                 {
                   id: 'to_review',
-                  label: `Повторить (${Math.max(0, draftFlashcards.length - reviewedCount)})`,
+                  label: t('vocabBuilder.tabReview', {
+                    count: Math.max(0, draftFlashcards.length - reviewedCount),
+                  }),
                 },
                 {
                   id: 'all_writing',
-                  label: `Все карточки Writing (${writingFlashcards.length})`,
+                  label: t('vocabBuilder.tabAllWriting', { count: writingFlashcards.length }),
                 },
               ] as const
             ).map((tab) => (
@@ -505,7 +518,10 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
 
           {activeDeck.length > 0 && (
             <span className="text-xs font-mono tabular-nums text-slate-500">
-              Карточка {safeIndex + 1} из {activeDeck.length}
+              {t('vocabBuilder.cardCounter', {
+                current: safeIndex + 1,
+                total: activeDeck.length,
+              })}
             </span>
           )}
         </div>
@@ -516,10 +532,10 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
         <div className="py-8 px-4 text-center border border-dashed border-slate-200 rounded-xl space-y-2.5">
           <Layers className="w-6 h-6 text-slate-400 mx-auto" />
           <p className="text-sm font-medium text-slate-800">
-            Активных черновиков Writing Workspace пока нет
+            {t('vocabBuilder.emptyNoDraftsTitle')}
           </p>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Начните любое задание Task 1 или Task 2, и Vocabulary Builder автоматически соберёт сложную лексику из вашего текста в карточки с определениями и примерами.
+            {t('vocabBuilder.emptyNoDraftsDesc')}
           </p>
           {onStartWriting && (
             <button
@@ -527,7 +543,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
               onClick={onStartWriting}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
             >
-              Открыть задание Writing
+              {t('vocabBuilder.openWritingBtn')}
             </button>
           )}
         </div>
@@ -536,13 +552,13 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
           <Layers className="w-6 h-6 text-slate-400 mx-auto" />
           <p className="text-sm font-medium text-slate-800">
             {isExtracting
-              ? 'Формируем карточки с определениями и примерами…'
+              ? t('vocabBuilder.emptyFilteredGenerating')
               : filter === 'to_review'
-              ? 'Все карточки из черновиков уже отмечены как изученные!'
-              : 'Карточек из черновиков пока нет'}
+              ? t('vocabBuilder.emptyFilteredDone')
+              : t('vocabBuilder.emptyFilteredNone')}
           </p>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Нажмите «Извлечь из черновиков», чтобы создать персональные карточки для обнаруженных слов.
+            {t('vocabBuilder.emptyFilteredHint')}
           </p>
         </div>
       ) : (
@@ -568,7 +584,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                         goNext();
                       }
                     }}
-                    aria-label={`Карточка ${currentCard.term}. Нажмите, чтобы перевернуть`}
+                    aria-label={t('vocabBuilder.cardAria', { term: currentCard.term })}
                     className={`flip-card-inner ${
                       compact ? 'min-h-[240px]' : 'min-h-[270px]'
                     } cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 rounded-2xl ${
@@ -585,14 +601,16 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                     >
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
                         <span className="font-medium text-blue-700">
-                          {currentCard.sourceCategory || 'Draft Vocabulary'}
+                          {currentCard.sourceCategory || t('vocabBuilder.defaultCategory')}
                         </span>
                         <span
                           className={`font-semibold ${
                             currentCard.mastered ? 'text-emerald-700' : 'text-slate-500'
                           }`}
                         >
-                          {currentCard.mastered ? 'Изучено' : 'К повторению'}
+                          {currentCard.mastered
+                            ? t('vocabBuilder.statusMastered')
+                            : t('vocabBuilder.statusReview')}
                         </span>
                       </div>
 
@@ -602,7 +620,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                         </p>
                         {currentCard.originalMistake && (
                           <p className="text-xs text-slate-600">
-                            Вместо:{' '}
+                            {t('vocabBuilder.insteadOf')}{' '}
                             <span className="line-through text-red-700 font-medium">
                               {currentCard.originalMistake}
                             </span>
@@ -612,7 +630,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
 
                       <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500">
                         <RotateCw className="w-3.5 h-3.5" />
-                        <span>Нажмите, чтобы увидеть определение и пример</span>
+                        <span>{t('vocabBuilder.flipToDefHint')}</span>
                       </div>
                     </div>
 
@@ -625,14 +643,14 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
                         <span className="font-semibold text-white">{currentCard.term}</span>
                         <span className="font-mono tabular-nums">
-                          Повторений: {currentCard.reviewCount}
+                          {t('vocabBuilder.reviewsCount', { count: currentCard.reviewCount })}
                         </span>
                       </div>
 
                       <div className="space-y-3 my-auto py-2">
                         <div>
                           <p className="text-[11px] font-semibold text-slate-400">
-                            Определение и значение
+                            {t('vocabBuilder.defHeading')}
                           </p>
                           <p className="text-sm sm:text-base font-semibold text-white mt-0.5 leading-snug">
                             {currentCard.translationOrMeaning}
@@ -641,7 +659,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
 
                         <div className="pt-2 border-t border-white/10">
                           <p className="text-[11px] font-semibold text-slate-400">
-                            Пример использования (IELTS Band 8)
+                            {t('vocabBuilder.exampleHeading')}
                           </p>
                           <p className="text-xs sm:text-sm text-emerald-200 mt-0.5 leading-relaxed">
                             «{currentCard.exampleSentence}»
@@ -659,7 +677,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
 
                       <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 pt-1">
                         <RotateCw className="w-3.5 h-3.5" />
-                        <span>Нажмите, чтобы перевернуть обратно</span>
+                        <span>{t('vocabBuilder.flipToFrontHint')}</span>
                       </div>
                     </div>
                   </div>
@@ -675,7 +693,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
-                      Назад
+                      {t('vocabBuilder.btnPrev')}
                     </button>
                     <button
                       type="button"
@@ -683,7 +701,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
-                      Перевернуть
+                      {t('vocabBuilder.btnFlip')}
                     </button>
                     <button
                       type="button"
@@ -691,7 +709,7 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                       disabled={activeDeck.length <= 1}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                     >
-                      Вперёд
+                      {t('vocabBuilder.btnNext')}
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -708,15 +726,17 @@ export const VocabularyBuilder: React.FC<VocabularyBuilderProps> = ({
                       }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      {currentCard.mastered ? 'На повторение' : 'Знаю слово'}
+                      {currentCard.mastered
+                        ? t('vocabBuilder.btnToReview')
+                        : t('vocabBuilder.btnKnowWord')}
                     </button>
 
                     <button
                       type="button"
                       disabled={busyCardId === currentCard.id}
                       onClick={() => void handleDeleteCard(currentCard.id)}
-                      aria-label="Удалить карточку"
-                      title="Удалить карточку"
+                      aria-label={t('vocabBuilder.deleteCardAria')}
+                      title={t('vocabBuilder.deleteCardAria')}
                       className="p-1.5 text-slate-400 hover:text-red-700 bg-white border border-slate-200 rounded-lg hover:border-red-200 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />

@@ -1,13 +1,16 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  funnelEvents,
   paymentCheckouts,
   promoCodes,
   promoRedemptions,
   staffAssignments,
+  studyPlans,
   subscriptions,
   subscriptionsLog,
+  userDiagnostics,
   users,
 } from './schema.ts';
 import {
@@ -17,14 +20,18 @@ import {
   markIdentityToolkitBlocked,
 } from '../lib/firebase-admin.ts';
 import type {
+  AdminFunnelAnalyticsResponse,
+  AdminFunnelStageRow,
   AdminPromoCodesResponse,
   AdminUserRow,
   AdminUsersAnalyticsResponse,
+  FunnelEventName,
   PromoCodeRow,
   PromoRedemptionResult,
   StaffAssignmentRow,
   SubscriptionPlanId,
   SubscriptionSource,
+  TrialCheckResult,
   UserAccessState,
   UserEntitlements,
 } from '../types/ielts.ts';
@@ -471,6 +478,7 @@ export function resolveUserAccess(
       giftNote: user.giftNote ?? null,
     },
     entitlements,
+    trialCheckUsed: user.trialCheckUsed === true,
   };
 }
 
@@ -637,6 +645,13 @@ export async function getOrCreateUser(params: {
         }
       }
 
+      const existingBefore = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.uid, params.uid))
+        .limit(1);
+      const isNewAccount = existingBefore.length === 0;
+
       const result = await tx
         .insert(users)
         .values({
@@ -664,13 +679,26 @@ export async function getOrCreateUser(params: {
         })
         .returning();
 
-      if (result[0]) return result[0];
-
-      const fallback = await tx.select().from(users).where(eq(users.uid, params.uid)).limit(1);
-      if (!fallback[0]) {
+      const resolvedUser =
+        result[0] ??
+        (await tx.select().from(users).where(eq(users.uid, params.uid)).limit(1))[0];
+      if (!resolvedUser) {
         throw new Error('Failed to load user record after upsert.');
       }
-      return fallback[0];
+
+      if (isNewAccount) {
+        await tx.insert(funnelEvents).values({
+          eventName: 'signup',
+          userId: resolvedUser.id,
+          sessionId: null,
+          source: authProvider ?? 'firebase',
+          metadataJson: {
+            countryCode: resolvedUser.countryCode,
+          },
+        });
+      }
+
+      return resolvedUser;
     });
 
     return syncedUser;
@@ -732,7 +760,7 @@ export async function createPendingCheckout(params: {
     displayCountryCode: params.user.countryCode,
   });
 
-  const provider = getPaymentProvider();
+  const provider = getPaymentProvider({ paymentMethodId: quote.paymentMethod.id });
   const checkout = await provider.createCheckout({
     userId: params.user.id,
     userEmail: params.user.email,
@@ -960,6 +988,21 @@ export async function processPaymentWebhookEvent(
     });
 
     await syncUserSubscriptionSnapshot(tx, targetUser.id, now);
+
+    await tx.insert(funnelEvents).values({
+      eventName: 'payment_success',
+      userId: targetUser.id,
+      sessionId: null,
+      source: 'webhook',
+      metadataJson: {
+        plan: quote.planId,
+        period: quote.period,
+        durationDays: quote.durationDays,
+        amountUsd: quote.amountUsd,
+        currency: quote.paymentCurrencyCode,
+      },
+      createdAt: now,
+    });
 
     return {
       ok: true,
@@ -1660,3 +1703,245 @@ export async function redeemPromoCode(params: {
     throw err;
   }
 }
+
+export async function recordFunnelEvent(
+  params: {
+    eventName: FunnelEventName;
+    userId?: number | null;
+    sessionId?: string | null;
+    source?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+  executor: DbExecutor = db
+): Promise<void> {
+  try {
+    await executor.insert(funnelEvents).values({
+      eventName: params.eventName,
+      userId: typeof params.userId === 'number' && params.userId > 0 ? params.userId : null,
+      sessionId: params.sessionId ? params.sessionId.trim().slice(0, 128) : null,
+      source: params.source ? params.source.trim().slice(0, 80) : null,
+      metadataJson: params.metadata ?? {},
+    });
+  } catch (err) {
+    console.warn(
+      '[funnel] failed to record event:',
+      params.eventName,
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+}
+
+export async function getUserLatestExamDate(userId: number): Promise<string | null> {
+  try {
+    const diagRows = await db
+      .select({ examDate: userDiagnostics.examDate })
+      .from(userDiagnostics)
+      .where(eq(userDiagnostics.userId, userId))
+      .limit(1);
+    const diagDate = diagRows[0]?.examDate;
+    if (diagDate && /^\d{4}-\d{2}-\d{2}$/.test(diagDate.trim())) {
+      return diagDate.trim();
+    }
+
+    const planRows = await db
+      .select({ planConfig: studyPlans.planConfig })
+      .from(studyPlans)
+      .where(eq(studyPlans.userId, userId))
+      .limit(1);
+    const rawPlanDate = (planRows[0]?.planConfig as { examDate?: unknown } | undefined)?.examDate;
+    if (typeof rawPlanDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawPlanDate.trim())) {
+      return rawPlanDate.trim();
+    }
+  } catch (err) {
+    console.warn('[users] getUserLatestExamDate fallback:', err instanceof Error ? err.message : String(err));
+  }
+  return null;
+}
+
+export function redactTrialCheckResultForUser(
+  stored: TrialCheckResult,
+  isVip: boolean
+): TrialCheckResult {
+  if (isVip) {
+    return {
+      ...stored,
+      isVipUnlocked: true,
+    };
+  }
+  return {
+    mode: stored.mode,
+    promptText: stored.promptText,
+    text: stored.text,
+    wordCount: stored.wordCount,
+    overallBand: stored.overallBand,
+    bandLow: stored.bandLow,
+    bandHigh: stored.bandHigh,
+    summaryTeaser: stored.summaryTeaser,
+    topTwoErrors: (stored.topTwoErrors ?? []).slice(0, 2),
+    totalErrorsFound: stored.totalErrorsFound,
+    totalCriteriaCount: stored.totalCriteriaCount,
+    isVipUnlocked: false,
+    modelUsed: stored.modelUsed,
+    promptVersion: stored.promptVersion,
+    createdAt: stored.createdAt,
+    lockedPreview: stored.lockedPreview,
+  };
+}
+
+const FUNNEL_STAGE_DEFINITIONS: Array<{ eventName: FunnelEventName; labelRu: string }> = [
+  { eventName: 'landing_view', labelRu: 'Просмотр лендинга' },
+  { eventName: 'signup', labelRu: 'Регистрация (Google / Auth)' },
+  { eventName: 'trial_check_done', labelRu: 'Пробная AI-проверка' },
+  { eventName: 'paywall_view', labelRu: 'Открытие тарифов (Paywall)' },
+  { eventName: 'checkout_start', labelRu: 'Начало оформления оплаты' },
+  { eventName: 'payment_success', labelRu: 'Успешная оплата' },
+];
+
+export async function getAdminFunnelAnalytics(daysParam = 30): Promise<AdminFunnelAnalyticsResponse> {
+  const days = Math.max(1, Math.min(365, Math.round(daysParam || 30)));
+  const sinceDate = new Date(Date.now() - days * 86_400_000);
+
+  const [aggRows, dailyRows, recentRows] = await Promise.all([
+    db
+      .select({
+        eventName: funnelEvents.eventName,
+        totalCount: sql<number>`count(*)::int`,
+        uniqueActors: sql<number>`count(distinct coalesce(${funnelEvents.userId}::text, ${funnelEvents.sessionId}, 'ev-' || ${funnelEvents.id}::text))::int`,
+      })
+      .from(funnelEvents)
+      .where(gte(funnelEvents.createdAt, sinceDate))
+      .groupBy(funnelEvents.eventName),
+    db
+      .select({
+        day: sql<string>`to_char(date_trunc('day', ${funnelEvents.createdAt} AT TIME ZONE 'UTC'), 'YYYY-MM-DD')`,
+        eventName: funnelEvents.eventName,
+        totalCount: sql<number>`count(*)::int`,
+      })
+      .from(funnelEvents)
+      .where(gte(funnelEvents.createdAt, sinceDate))
+      .groupBy(
+        sql`to_char(date_trunc('day', ${funnelEvents.createdAt} AT TIME ZONE 'UTC'), 'YYYY-MM-DD')`,
+        funnelEvents.eventName
+      )
+      .orderBy(sql`to_char(date_trunc('day', ${funnelEvents.createdAt} AT TIME ZONE 'UTC'), 'YYYY-MM-DD')`),
+    db
+      .select({
+        id: funnelEvents.id,
+        eventName: funnelEvents.eventName,
+        userId: funnelEvents.userId,
+        userEmail: users.email,
+        source: funnelEvents.source,
+        createdAt: funnelEvents.createdAt,
+      })
+      .from(funnelEvents)
+      .leftJoin(users, eq(funnelEvents.userId, users.id))
+      .where(gte(funnelEvents.createdAt, sinceDate))
+      .orderBy(desc(funnelEvents.createdAt))
+      .limit(30),
+  ]);
+
+  const countByEvent = new Map<string, { count: number; uniqueActors: number }>();
+  for (const row of aggRows) {
+    countByEvent.set(row.eventName, {
+      count: Number(row.totalCount ?? 0),
+      uniqueActors: Number(row.uniqueActors ?? 0),
+    });
+  }
+
+  const landingCount = countByEvent.get('landing_view')?.count ?? 0;
+  let prevCount = 0;
+
+  const stages: AdminFunnelStageRow[] = FUNNEL_STAGE_DEFINITIONS.map((def, idx) => {
+    const stat = countByEvent.get(def.eventName) ?? { count: 0, uniqueActors: 0 };
+    const conversionFromPrevPercent =
+      idx === 0
+        ? stat.count > 0
+          ? 100
+          : 0
+        : prevCount > 0
+        ? Number(((stat.count / prevCount) * 100).toFixed(1))
+        : 0;
+    const conversionFromLandingPercent =
+      landingCount > 0 ? Number(((stat.count / landingCount) * 100).toFixed(1)) : 0;
+    const dropOffPercent =
+      idx === 0 || prevCount <= 0
+        ? 0
+        : Number(Math.max(0, 100 - (stat.count / prevCount) * 100).toFixed(1));
+    prevCount = stat.count;
+
+    return {
+      eventName: def.eventName,
+      labelRu: def.labelRu,
+      count: stat.count,
+      uniqueActors: stat.uniqueActors,
+      conversionFromPrevPercent,
+      conversionFromLandingPercent,
+      dropOffPercent,
+    };
+  });
+
+  const dailyMap = new Map<
+    string,
+    {
+      date: string;
+      landing_view: number;
+      signup: number;
+      trial_check_done: number;
+      paywall_view: number;
+      checkout_start: number;
+      payment_success: number;
+    }
+  >();
+
+  for (const row of dailyRows) {
+    const entry = dailyMap.get(row.day) ?? {
+      date: row.day,
+      landing_view: 0,
+      signup: 0,
+      trial_check_done: 0,
+      paywall_view: 0,
+      checkout_start: 0,
+      payment_success: 0,
+    };
+    if (row.eventName in entry) {
+      entry[row.eventName as FunnelEventName] = Number(row.totalCount ?? 0);
+    }
+    dailyMap.set(row.day, entry);
+  }
+
+  const signups = countByEvent.get('signup')?.count ?? 0;
+  const trialChecksDone = countByEvent.get('trial_check_done')?.count ?? 0;
+  const paywallViews = countByEvent.get('paywall_view')?.count ?? 0;
+  const checkoutStarts = countByEvent.get('checkout_start')?.count ?? 0;
+  const paymentSuccesses = countByEvent.get('payment_success')?.count ?? 0;
+
+  return {
+    days,
+    sinceIso: sinceDate.toISOString(),
+    totals: {
+      landingViews: landingCount,
+      signups,
+      trialChecksDone,
+      paywallViews,
+      checkoutStarts,
+      paymentSuccesses,
+      overallConversionPercent:
+        landingCount > 0 ? Number(((paymentSuccesses / landingCount) * 100).toFixed(2)) : 0,
+      trialToPaymentPercent:
+        trialChecksDone > 0
+          ? Number(((paymentSuccesses / trialChecksDone) * 100).toFixed(2))
+          : 0,
+    },
+    stages,
+    dailySeries: Array.from(dailyMap.values()),
+    recentEvents: recentRows.map((r) => ({
+      id: r.id,
+      eventName: r.eventName as FunnelEventName,
+      userId: r.userId ?? null,
+      userEmail: r.userEmail ?? null,
+      source: r.source ?? null,
+      createdAt: r.createdAt.toISOString(),
+    })),
+  };
+}
+

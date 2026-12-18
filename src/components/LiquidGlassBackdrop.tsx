@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from 'react';
 interface LiquidGlassBackdropProps {
   reducedMotion?: boolean;
   highContrast?: boolean;
+  reducedTransparency?: boolean;
 }
 
 type CausticColorVariant =
@@ -131,12 +132,19 @@ const FLOATING_CAUSTICS: FloatingCausticSpec[] = [
 export const LiquidGlassBackdrop: React.FC<LiquidGlassBackdropProps> = ({
   reducedMotion = false,
   highContrast = false,
+  reducedTransparency = false,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const stageEl = stageRef.current;
-    if (!stageEl || highContrast || reducedMotion || typeof window === 'undefined') {
+    if (
+      !stageEl ||
+      highContrast ||
+      reducedTransparency ||
+      reducedMotion ||
+      typeof window === 'undefined'
+    ) {
       return;
     }
 
@@ -234,9 +242,9 @@ export const LiquidGlassBackdrop: React.FC<LiquidGlassBackdropProps> = ({
       window.removeEventListener('blur', resetPointer);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [highContrast, reducedMotion]);
+  }, [highContrast, reducedMotion, reducedTransparency]);
 
-  if (highContrast) return null;
+  if (highContrast || reducedTransparency) return null;
 
   return (
     <>

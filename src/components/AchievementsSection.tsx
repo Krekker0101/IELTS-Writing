@@ -11,6 +11,8 @@ import {
   Sunrise,
   Trophy,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 import type { AchievementId } from '../types/ielts';
 import type { EvaluatedAchievement } from '../utils/achievements';
 
@@ -36,6 +38,7 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
   compact = false,
   onOpenProfile,
 }) => {
+  const { t, i18n } = useTranslation();
   const [filter, setFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
 
   const unlockedCount = useMemo(
@@ -45,7 +48,6 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
 
   const filtered = useMemo(() => {
     if (compact) {
-      // Show unlocked first, then closest to unlocking (up to 4 items on Home preview)
       return [...achievements]
         .sort((a, b) => {
           if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
@@ -64,7 +66,7 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
 
   return (
     <section
-      aria-label="Достижения профиля"
+      aria-label={t('achievements.sectionAria')}
       className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 liquid-glass-interactive"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -75,7 +77,7 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
               <span className="font-sans font-semibold text-slate-800">
-                Достижения профиля
+                {t('achievements.profileTitle')}
               </span>
               <span aria-hidden="true">·</span>
               <span>
@@ -83,7 +85,7 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
               </span>
             </div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              {compact ? 'Награды и вехи подготовки' : 'Ваши достижения'}
+              {compact ? t('achievements.subtitleCompact') : t('achievements.subtitleFull')}
             </h2>
           </div>
         </div>
@@ -94,15 +96,20 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
             onClick={onOpenProfile}
             className="text-xs font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0 cursor-pointer text-left sm:text-right"
           >
-            Все достижения ({achievements.length}) →
+            {t('achievements.viewAllBtn', { count: achievements.length })}
           </button>
         ) : (
           <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0 self-start sm:self-auto">
             {(
               [
-                { id: 'all', label: `Все (${achievements.length})` },
-                { id: 'unlocked', label: `Открытые (${unlockedCount})` },
-                { id: 'locked', label: `В процессе (${achievements.length - unlockedCount})` },
+                { id: 'all', label: t('achievements.filterAll', { count: achievements.length }) },
+                { id: 'unlocked', label: t('achievements.filterUnlocked', { count: unlockedCount }) },
+                {
+                  id: 'locked',
+                  label: t('achievements.filterInProgress', {
+                    count: achievements.length - unlockedCount,
+                  }),
+                },
               ] as const
             ).map((tab) => (
               <button
@@ -122,14 +129,13 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
         )}
       </div>
 
-      {/* Overall Completion Bar */}
       <div
         className="h-2 w-full bg-slate-100 rounded-full overflow-hidden border border-slate-200/70"
         role="progressbar"
         aria-valuenow={progressPct}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label="Прогресс открытых достижений"
+        aria-label={t('achievements.progressBarAria')}
       >
         <div
           className="h-full bg-amber-500 rounded-full transition-all duration-300"
@@ -137,10 +143,9 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
         />
       </div>
 
-      {/* Achievement Grid */}
       {filtered.length === 0 ? (
         <p className="text-xs text-slate-500 py-4 text-center">
-          В этой категории пока нет достижений.
+          {t('achievements.emptyFilter')}
         </p>
       ) : (
         <div className={`grid grid-cols-1 ${compact ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2'} gap-3`}>
@@ -174,12 +179,12 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
                       {item.unlocked ? (
                         <CheckCircle2
                           className="w-4 h-4 text-emerald-600 shrink-0"
-                          aria-label="Открыто"
+                          aria-label={t('achievements.unlockedBadge')}
                         />
                       ) : (
                         <Lock
                           className="w-3.5 h-3.5 text-slate-400 shrink-0"
-                          aria-label="Заблокировано"
+                          aria-label={t('achievements.lockedAria')}
                         />
                       )}
                     </div>
@@ -196,11 +201,13 @@ export const AchievementsSection: React.FC<AchievementsSectionProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500">
                     <span>
-                      {item.unlocked ? 'Открыто' : `${item.currentValue} / ${item.targetValue} ${item.unitLabel}`}
+                      {item.unlocked
+                        ? t('achievements.unlockedBadge')
+                        : `${item.currentValue} / ${item.targetValue} ${item.unitLabel}`}
                     </span>
                     <span>
                       {item.unlocked && item.unlockedAt
-                        ? new Date(item.unlockedAt).toLocaleDateString('ru-RU')
+                        ? new Date(item.unlockedAt).toLocaleDateString(getIntlLocale(i18n.language))
                         : `${item.progressPercent}%`}
                     </span>
                   </div>
@@ -233,6 +240,7 @@ export const AchievementUnlockToast: React.FC<AchievementUnlockToastProps> = ({
   onDismiss,
   onViewAll,
 }) => {
+  const { t } = useTranslation();
   if (!achievement) return null;
   const Icon = ACHIEVEMENT_ICONS[achievement.id] ?? Trophy;
 
@@ -247,7 +255,7 @@ export const AchievementUnlockToast: React.FC<AchievementUnlockToastProps> = ({
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-semibold text-amber-800">
-          Новое достижение открыто!
+          {t('achievements.toastTitle')}
         </p>
         <p className="text-sm font-bold text-slate-900 mt-0.5">{achievement.title}</p>
         <p className="text-xs text-slate-600 mt-0.5 leading-snug">
@@ -259,18 +267,17 @@ export const AchievementUnlockToast: React.FC<AchievementUnlockToastProps> = ({
             onClick={onViewAll}
             className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
           >
-            Открыть в профиле →
+            {t('achievements.openInProfile')}
           </button>
           <button
             type="button"
             onClick={onDismiss}
             className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
           >
-            Закрыть
+            {t('common.close')}
           </button>
         </div>
       </div>
     </div>
   );
 };
-

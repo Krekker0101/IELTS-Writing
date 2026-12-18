@@ -420,9 +420,12 @@ export const putProfileBodySchema = z.object({
   fontSize: z.enum(['normal', 'large']).optional(),
   highContrast: z.boolean().optional(),
   reducedMotion: z.boolean().optional(),
+  reducedTransparency: z.boolean().optional(),
   showHeroBanner: z.boolean().optional(),
   leaderboardUsername: z.string().max(48).optional(),
   showUsernameOnLeaderboard: z.boolean().optional(),
+  uiLanguage: z.enum(['ru', 'en', 'tg']).optional(),
+  timezone: z.string().trim().min(2).max(80).optional(),
   unlockedAchievements: z
     .array(
       z.object({
@@ -445,9 +448,25 @@ const toeflGameIdSchema = z.enum([
   'word-defender',
 ]);
 
+export const trialCheckBodySchema = z.object({
+  mode: z.enum(['writing', 'speaking']),
+  promptText: z.string().trim().min(5, 'Введите вопрос или тему задания.').max(3000),
+  text: z.string().trim().min(20, 'Ответ слишком короткий для AI-проверки.').max(12_000),
+});
+
+export const analyticsFunnelBodySchema = z.object({
+  eventName: z.enum(['landing_view', 'paywall_view']),
+  sessionId: z.string().trim().max(128).optional(),
+  source: z.string().trim().max(80).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
 export const toeflSessionStartBodySchema = z.object({
   gameId: toeflGameIdSchema,
   mode: z.string().max(64).optional(),
+  wordSet: z
+    .enum(['awl', 'education', 'environment', 'technology', 'health', 'mistakes'])
+    .optional(),
   regionIndex: z.number().int().min(0).max(50).optional(),
   levelIndex: z.number().int().min(0).max(50).optional(),
 });
@@ -503,4 +522,34 @@ export const toeflAdminImportBodySchema = z.object({
   format: z.enum(['json', 'csv', 'xlsx']),
   content: z.string().min(1).max(15_000_000),
   replaceCatalog: z.boolean().optional(),
+});
+
+export const notificationPreferencesBodySchema = z.object({
+  timezone: z.string().trim().min(2).max(80).optional(),
+  telegramReminderHour: z.number().int().min(0).max(23).optional(),
+  telegramEnabled: z.boolean().optional(),
+  weeklyEmailOptIn: z.boolean().optional(),
+});
+
+export const telegramTestBodySchema = z.object({
+  kind: z.enum(['daily', 'streak', 'weekly', 'test']).optional().default('test'),
+});
+
+export const weeklyEmailTestBodySchema = z.object({
+  dryRun: z.boolean().optional(),
+});
+
+export const speakingImproveBodySchema = z.object({
+  forceRefresh: z.boolean().optional(),
+});
+
+export const writingOutlineCoachBodySchema = z.object({
+  taskId: z.string().max(128).optional(),
+  taskNumber: taskNumberSchema,
+  format: ieltsFormatSchema.optional().default('academic'),
+  taskType: z.string().trim().min(1).max(120),
+  promptText: z.string().trim().min(10).max(8000),
+  uiLanguage: z.enum(['ru', 'en', 'tg']).optional().default('ru'),
+  currentDraftText: z.string().max(25_000).optional(),
+  useAi: z.boolean().optional().default(true),
 });

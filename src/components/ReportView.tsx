@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -40,6 +41,8 @@ import { useAIStatus } from '../contexts/AIStatusContext';
 import { buildCriterionTooltipModel } from '../utils/ieltsBandDescriptors';
 import { postSseStream } from '../utils/sseClient';
 import { authorizedFetch } from '../utils/apiFetch';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 
 interface ReportViewProps {
   submission: Submission;
@@ -71,21 +74,40 @@ function getBucket(ann: TextAnnotation): FilterBucket {
 function getHighlightStyle(ann: TextAnnotation, isSelected: boolean, isRejected: boolean): string {
   const ring = isSelected ? 'ring-2 ring-slate-900 ring-offset-1' : '';
   if (isRejected) {
-    return `bg-slate-100 text-slate-500 line-through ${ring}`;
+    return `bg-slate-100 text-slate-600 line-through decoration-slate-500 ${ring}`;
   }
   if (ann.severity === 'suggestion') {
-    return `bg-teal-50 text-teal-950 border-b-2 border-dashed border-teal-600 ${ring}`;
+    return `bg-teal-50 text-teal-950 underline decoration-2 decoration-dashed decoration-teal-700 underline-offset-4 ${ring}`;
   }
   if (['Grammar', 'Spelling', 'Punctuation'].includes(ann.category)) {
-    return `bg-red-50 text-red-950 border-b-2 border-red-600 ${ring}`;
+    return `bg-rose-50 text-rose-950 underline decoration-2 decoration-wavy decoration-rose-700 underline-offset-4 ${ring}`;
   }
   if (['Vocabulary', 'Collocations', 'Register and Style'].includes(ann.category)) {
-    return `bg-amber-50 text-amber-950 border-b-2 border-amber-600 ${ring}`;
+    return `bg-amber-50 text-amber-950 underline decoration-2 decoration-dotted decoration-amber-700 underline-offset-4 ${ring}`;
   }
   if (['Data Inaccuracy', 'Logic and Argumentation'].includes(ann.category)) {
-    return `bg-orange-50 text-orange-950 border-b-2 border-orange-600 ${ring}`;
+    return `bg-orange-50 text-orange-950 underline decoration-2 decoration-double decoration-orange-700 underline-offset-4 ${ring}`;
   }
-  return `bg-blue-50 text-blue-950 border-b-2 border-blue-600 ${ring}`;
+  return `bg-blue-50 text-blue-950 underline decoration-2 decoration-solid decoration-blue-700 underline-offset-4 ${ring}`;
+}
+
+function getHighlightIcon(ann: TextAnnotation, isRejected: boolean): React.ReactNode {
+  if (isRejected) {
+    return <XCircle className="w-3 h-3 inline-block mr-0.5 align-text-bottom text-slate-600 shrink-0" aria-hidden="true" />;
+  }
+  if (ann.severity === 'suggestion') {
+    return <Sparkles className="w-3 h-3 inline-block mr-0.5 align-text-bottom text-teal-800 shrink-0" aria-hidden="true" />;
+  }
+  if (['Grammar', 'Spelling', 'Punctuation'].includes(ann.category)) {
+    return <AlertCircle className="w-3 h-3 inline-block mr-0.5 align-text-bottom text-rose-800 shrink-0" aria-hidden="true" />;
+  }
+  if (['Vocabulary', 'Collocations', 'Register and Style'].includes(ann.category)) {
+    return <BookOpen className="w-3 h-3 inline-block mr-0.5 align-text-bottom text-amber-800 shrink-0" aria-hidden="true" />;
+  }
+  if (['Data Inaccuracy', 'Logic and Argumentation'].includes(ann.category)) {
+    return <AlertTriangle className="w-3 h-3 inline-block mr-0.5 align-text-bottom text-orange-800 shrink-0" aria-hidden="true" />;
+  }
+  return <Layers className="w-3 h-3 inline-block mr-0.5 align-text-bottom text-blue-800 shrink-0" aria-hidden="true" />;
 }
 
 export const ReportView: React.FC<ReportViewProps> = ({
@@ -99,6 +121,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
   hasVipAccess = true,
   onOpenPricing,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
+  const isRuUi = !i18n.language.startsWith('en');
   const hasT1 = Boolean(submission.task1);
   const hasT2 = Boolean(submission.task2);
 
@@ -259,12 +284,12 @@ export const ReportView: React.FC<ReportViewProps> = ({
   const handleSubmitRevision = async () => {
     if (!activePart || !revisedDraft.trim()) return;
     setIsSubmittingRevision(true);
-    beginProcessing('Проверка новой редакции', 2);
+    beginProcessing(t('report.prepareRevisionTitle'), 2);
     setRevisionProgress({
       percent: 2,
       stageKey: 'connect',
-      stage: 'Подготовка сравнения версий',
-      detail: 'Инициализируем проверку исправлений…',
+      stage: t('report.prepareRevisionStage'),
+      detail: t('report.prepareRevisionDetail'),
       charsReceived: 0,
       annotationsDetected: 0,
       elapsedSec: 0,
@@ -295,7 +320,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
       setSelectedAnnId(null);
     } catch (err) {
       setRevisionError(
-        err instanceof Error ? err.message : 'Ошибка при повторной проверке.'
+        err instanceof Error ? err.message : t('report.revisionErrorFallback')
       );
     } finally {
       setIsSubmittingRevision(false);
@@ -338,7 +363,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
     if (!activePart || !activeRevision || isEnrichingContext) return;
     setIsEnrichingContext(true);
     setContextEnrichError(null);
-    beginProcessing('Контекстный грамматический разбор IELTS', 1);
+    beginProcessing(t('report.contextEnrichTitle'), 1);
     try {
       const res = await authorizedFetch(`/api/submissions/${submission.id}/contextual-grammar`, {
         method: 'POST',
@@ -354,12 +379,12 @@ export const ReportView: React.FC<ReportViewProps> = ({
           onOpenPricing?.();
           return;
         }
-        throw new Error(data.error || 'Не удалось выполнить контекстный ИИ-анализ.');
+        throw new Error(data.error || t('report.contextEnrichErrorFallback'));
       }
       onSubmissionUpdated(data.submission as Submission);
     } catch (err) {
       setContextEnrichError(
-        err instanceof Error ? err.message : 'Ошибка контекстного ИИ-анализа.'
+        err instanceof Error ? err.message : t('report.contextEnrichApiErr')
       );
     } finally {
       setIsEnrichingContext(false);
@@ -372,9 +397,6 @@ export const ReportView: React.FC<ReportViewProps> = ({
   }
 
   const evalData = activeRevision.evaluation;
-  const isRuEval = /[а-яё]/i.test(
-    `${evalData.summary ?? ''} ${evalData.criteria[0]?.explanation ?? ''}`
-  ) || (!evalData.summary && !evalData.criteria[0]?.explanation);
   const engineUsedLabel =
     evalData.engineUsed === 'internal'
       ? 'Internal IELTS Examiner'
@@ -408,6 +430,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
           )}`}
           title={`${ann.category}: ${ann.correction}`}
         >
+          {getHighlightIcon(ann, isRejected)}
           {text.slice(ann.startIndex, ann.endIndex)}
         </button>
       );
@@ -426,7 +449,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
     : undefined;
 
   return (
-    <div className="max-w-[1320px] mx-auto px-6 py-8 space-y-8">
+    <div className="max-w-[1320px] mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-6 sm:space-y-8">
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <button
@@ -435,7 +458,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          Назад
+          {t('report.backBtn')}
         </button>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -454,7 +477,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
             ) : (
               <Bookmark className="w-3.5 h-3.5" />
             )}
-            {submission.bookmarked ? 'В закладках' : 'В Saved Essays'}
+            {submission.bookmarked ? t('report.inBookmarks') : t('report.saveEssayBtn')}
           </button>
 
           {!activeRevision.comparisonReport && (
@@ -467,7 +490,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
               <Scale className="w-3.5 h-3.5 text-blue-700" />
-              Сравнить со вторым движком
+              {t('report.compareSecondEngineBtn')}
             </button>
           )}
 
@@ -479,14 +502,14 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Повторить задание
+                {t('report.repeatTaskBtn')}
               </button>
               <button
                 type="button"
                 onClick={() => onPracticeSimilar(activeTaskObj)}
                 className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
-                Выбрать похожее
+                {t('report.chooseSimilarBtn')}
               </button>
             </>
           )}
@@ -497,7 +520,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer whitespace-nowrap"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              Improve My Writing
+              {t('report.improveWritingBtn')}
             </button>
           )}
         </div>
@@ -511,7 +534,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
               {submission.format === 'academic' ? 'IELTS Academic' : 'General Training'} ·{' '}
               {engineUsedLabel}
               {evalData.modelVersion ? ` (${evalData.modelVersion})` : ''} ·{' '}
-              {new Date(submission.createdAt).toLocaleString('ru-RU', {
+              {new Date(submission.createdAt).toLocaleString(intlLocale, {
                 day: '2-digit',
                 month: 'short',
                 hour: '2-digit',
@@ -529,26 +552,29 @@ export const ReportView: React.FC<ReportViewProps> = ({
           <div className="flex flex-wrap items-center gap-5 shrink-0">
             {submission.overallWritingBand !== undefined ? (
               <div className="px-5 py-3.5 rounded-xl bg-slate-900 text-white">
-                <p className="text-[11px] text-slate-300">Overall Writing Band (est.)</p>
+                <p className="text-[11px] text-slate-300">{t('report.overallEstimateLabel')}</p>
                 <p className="text-3xl font-semibold font-mono tabular-nums mt-0.5">
                   {submission.overallWritingBand.toFixed(1)}
                 </p>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  (Task 1 + 2 × Task 2) / 3
+                  {t('report.overallFormula')}
                 </p>
               </div>
             ) : (
               <div className="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 max-w-[230px]">
-                <p className="text-xs font-medium text-slate-700">Оценка одного задания</p>
+                <p className="text-xs font-medium text-slate-700">{t('report.singleTaskTitle')}</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Общий Writing Band рассчитывается только при выполнении обоих заданий.
+                  {t('report.singleTaskHint')}
                 </p>
               </div>
             )}
 
             <div className="px-5 py-3.5 rounded-xl border border-slate-200 bg-slate-50">
               <p className="text-[11px] text-slate-500">
-                Task {activePart.taskNumber} Band (v{activeRevision.version})
+                {t('report.taskVersionBand', {
+                  num: activePart.taskNumber,
+                  version: activeRevision.version,
+                })}
               </p>
               <div className="flex items-baseline gap-2.5 mt-0.5">
                 <p className="text-3xl font-semibold font-mono tabular-nums text-slate-900">
@@ -560,11 +586,11 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-                {activeRevision.wordCount} слов
+                {t('report.wordsCountLong', { count: activeRevision.wordCount })}
                 {(evalData.model_used || evalData.modelVersion) ? ` · ${evalData.model_used ?? evalData.modelVersion}` : ''}
               </p>
               <p className="text-[10px] text-slate-400 mt-1">
-                Оценка ИИ, приблизительная · Не официальный сертификат IELTS
+                {t('report.aiEstimateDisclaimer')}
               </p>
             </div>
           </div>
@@ -586,10 +612,11 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     activePartNum === 1 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  Task 1 · Band{' '}
-                  {submission.task1!.revisions[
-                    submission.task1!.revisions.length - 1
-                  ].evaluation.taskBand.toFixed(1)}
+                  {t('report.task1TabBand', {
+                    band: submission.task1!.revisions[
+                      submission.task1!.revisions.length - 1
+                    ].evaluation.taskBand.toFixed(1),
+                  })}
                 </button>
                 <button
                   type="button"
@@ -602,10 +629,11 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     activePartNum === 2 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  Task 2 (×2 вес) · Band{' '}
-                  {submission.task2!.revisions[
-                    submission.task2!.revisions.length - 1
-                  ].evaluation.taskBand.toFixed(1)}
+                  {t('report.task2TabBand', {
+                    band: submission.task2!.revisions[
+                      submission.task2!.revisions.length - 1
+                    ].evaluation.taskBand.toFixed(1),
+                  })}
                 </button>
               </div>
             )}
@@ -627,8 +655,10 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       revIdx === idx ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                     }`}
                   >
-                    {rev.version === 1 ? 'Версия 1 (Исходная)' : `Редакция ${rev.version}`} ·{' '}
-                    {rev.evaluation.taskBand.toFixed(1)}
+                    {rev.version === 1
+                      ? t('report.version1Orig')
+                      : t('report.revisionNumLabel', { num: rev.version })}{' '}
+                    · {rev.evaluation.taskBand.toFixed(1)}
                   </button>
                 ))}
               </div>
@@ -636,7 +666,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
           </div>
 
           <p className="text-[11px] text-slate-500">
-            Автоматическая оценка платформы (estimate) · Не является официальным сертификатом IELTS.
+            {t('report.footerDisclaimer')}
           </p>
         </div>
 
@@ -646,15 +676,15 @@ export const ReportView: React.FC<ReportViewProps> = ({
             <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
               {(
                 [
-                  { id: 'annotated', label: 'Разбор текста и критерии' },
-                  { id: 'deep_analysis', label: 'Предложения, абзацы и данные' },
+                  { id: 'annotated', label: t('report.tabAnnotated') },
+                  { id: 'deep_analysis', label: t('report.tabDeepAnalysis') },
                   {
                     id: 'comparison',
                     label: activeRevision.comparisonReport
-                      ? 'Сравнение движков (готово)'
-                      : 'Сравнить экзаменаторов',
+                      ? t('report.tabComparisonDone')
+                      : t('report.tabComparisonRun'),
                   },
-                  { id: 'versions', label: 'Улучшенные версии / Model' },
+                  { id: 'versions', label: t('report.tabVersions') },
                 ] as const
               ).map((tab) => (
                 <button
@@ -674,8 +704,10 @@ export const ReportView: React.FC<ReportViewProps> = ({
 
             {evalData.engineMeta && (
               <span className="text-xs font-mono tabular-nums text-slate-500">
-                Обработано за {evalData.engineMeta.processingMs} мс ·{' '}
-                {evalData.engineMeta.highConfidenceCount} выс. уверенности
+                {t('report.processingMeta', {
+                  ms: evalData.engineMeta.processingMs,
+                  count: evalData.engineMeta.highConfidenceCount,
+                })}
               </span>
             )}
           </div>
@@ -687,7 +719,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
         <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
           <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
           <div>
-            <p className="font-semibold">Примечание анализатора</p>
+            <p className="font-semibold">{t('report.analyzerNoteTitle')}</p>
             <p className="text-xs text-amber-800 mt-1">{evalData.chartUncertaintyNote}</p>
           </div>
         </div>
@@ -701,16 +733,17 @@ export const ReportView: React.FC<ReportViewProps> = ({
             <AlertTriangle className="w-5 h-5 text-orange-700 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="font-semibold">
-                {isRuEval
-                  ? `Штраф за шаблонные фразы и «воду» (содержательных слов: ${evalData.fillerAnalysis.substantiveWordCount} из ${activeRevision.wordCount})`
-                  : `Boilerplate & Generic Filler Penalty (${evalData.fillerAnalysis.substantiveWordCount}/${activeRevision.wordCount} substantive words)`}
+                {t('report.fillerPenaltyBanner', {
+                  substantive: evalData.fillerAnalysis.substantiveWordCount,
+                  total: activeRevision.wordCount,
+                })}
               </p>
               <p className="text-xs text-orange-900 leading-relaxed">
                 {evalData.fillerAnalysis.penaltySummary}
               </p>
               {evalData.fillerAnalysis.detectedFillers.length > 0 && (
                 <p className="text-[11px] text-orange-800">
-                  {isRuEval ? 'Выявленные штампы: ' : 'Flagged phrases: '}
+                  {t('report.flaggedPhrasesLabel')}
                   {evalData.fillerAnalysis.detectedFillers
                     .slice(0, 5)
                     .map((p) => `«${p}»`)
@@ -727,22 +760,24 @@ export const ReportView: React.FC<ReportViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">
-                Сравнение с предыдущей версией
+                {t('report.revisionDiffTitle')}
               </h2>
               <p className="text-sm text-slate-600 mt-1">{evalData.revisionDiff.summary}</p>
             </div>
             <div className="px-4 py-2 rounded-lg bg-slate-50 border border-slate-200 font-mono tabular-nums text-sm font-semibold text-slate-900">
-              Изменение балла:{' '}
-              {evalData.revisionDiff.bandDelta >= 0
-                ? `+${evalData.revisionDiff.bandDelta.toFixed(1)}`
-                : evalData.revisionDiff.bandDelta.toFixed(1)}
+              {t('report.bandDeltaLabel', {
+                delta:
+                  evalData.revisionDiff.bandDelta >= 0
+                    ? `+${evalData.revisionDiff.bandDelta.toFixed(1)}`
+                    : evalData.revisionDiff.bandDelta.toFixed(1),
+              })}
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div className="p-4 rounded-lg bg-emerald-50/60 border border-emerald-200">
               <p className="font-semibold text-emerald-900 mb-2">
-                Исправлено ({evalData.revisionDiff.fixedErrors.length})
+                {t('report.fixedErrorsTitle', { count: evalData.revisionDiff.fixedErrors.length })}
               </p>
               {evalData.revisionDiff.fixedErrors.length > 0 ? (
                 <ul className="space-y-1 text-emerald-800 list-disc pl-4">
@@ -751,13 +786,15 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   ))}
                 </ul>
               ) : (
-                <p className="text-emerald-800/80">Нет отмеченных исправлений.</p>
+                <p className="text-emerald-800/80">{t('report.noFixedErrors')}</p>
               )}
             </div>
 
             <div className="p-4 rounded-lg bg-amber-50/60 border border-amber-200">
               <p className="font-semibold text-amber-900 mb-2">
-                Осталось доработать ({evalData.revisionDiff.remainingErrors.length})
+                {t('report.remainingErrorsTitle', {
+                  count: evalData.revisionDiff.remainingErrors.length,
+                })}
               </p>
               {evalData.revisionDiff.remainingErrors.length > 0 ? (
                 <ul className="space-y-1 text-amber-900 list-disc pl-4">
@@ -766,13 +803,13 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   ))}
                 </ul>
               ) : (
-                <p className="text-amber-800">Предыдущие ошибки устранены.</p>
+                <p className="text-amber-800">{t('report.allPrevFixed')}</p>
               )}
             </div>
 
             <div className="p-4 rounded-lg bg-red-50/60 border border-red-200">
               <p className="font-semibold text-red-900 mb-2">
-                Новые ошибки ({evalData.revisionDiff.newErrors.length})
+                {t('report.newErrorsTitle', { count: evalData.revisionDiff.newErrors.length })}
               </p>
               {evalData.revisionDiff.newErrors.length > 0 ? (
                 <ul className="space-y-1 text-red-800 list-disc pl-4">
@@ -781,7 +818,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   ))}
                 </ul>
               ) : (
-                <p className="text-red-800/80">Новых ошибок не обнаружено.</p>
+                <p className="text-red-800/80">{t('report.noNewErrors')}</p>
               )}
             </div>
           </div>
@@ -795,14 +832,16 @@ export const ReportView: React.FC<ReportViewProps> = ({
             <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  Самостоятельное исправление (Improve My Writing)
+                  {t('report.reviseSectionTitle')}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Версия 1 сохраняется отдельно. Отредактируйте текст и отправьте новую редакцию на проверку.
+                  {t('report.reviseSectionDesc')}
                 </p>
               </div>
               <span className="text-xs font-mono tabular-nums text-slate-600">
-                {revisedDraft.trim() ? revisedDraft.trim().split(/\s+/).length : 0} слов
+                {t('report.wordsCountLong', {
+                  count: revisedDraft.trim() ? revisedDraft.trim().split(/\s+/).length : 0,
+                })}
               </span>
             </div>
 
@@ -856,7 +895,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     >
                       <Icon className="w-3 h-3" />
                       {opt.label}
-                      {locked && <Crown className="w-3 h-3 text-[#FF4B3A]" />}
+                      {locked && <Crown className="w-3 h-3 text-amber-700" />}
                     </button>
                   );
                 })}
@@ -869,7 +908,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   disabled={isSubmittingRevision}
                   className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                 >
-                  Отмена
+                  {t('report.cancelBtn')}
                 </button>
                 <button
                   type="button"
@@ -881,13 +920,13 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       <span className="font-mono tabular-nums">
-                        Проверка {revisionProgress?.percent ?? 0}%
+                        {t('report.checkingPct', { pct: revisionProgress?.percent ?? 0 })}
                       </span>
                     </>
                   ) : (
                     <>
                       <Send className="w-3.5 h-3.5" />
-                      Check My Revision
+                      {t('report.checkRevisionBtn')}
                     </>
                   )}
                 </button>
@@ -897,7 +936,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
 
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3 max-h-[620px] overflow-y-auto">
             <h3 className="text-sm font-semibold text-slate-900">
-              Замечания к текущей версии ({evalData.annotations.length})
+              {t('report.currentIssuesTitle', { count: evalData.annotations.length })}
             </h3>
             {evalData.annotations.map((ann) => (
               <div
@@ -909,7 +948,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     {ann.category} · {ann.subRule}
                   </span>
                   <span className="text-slate-500">
-                    {ann.severity === 'error' ? 'Ошибка' : 'Совет'}
+                    {ann.severity === 'error'
+                      ? t('report.severityError')
+                      : t('report.severitySuggestion')}
                   </span>
                 </div>
                 <p className="text-red-700 line-through">{ann.originalPhrase}</p>
@@ -928,30 +969,26 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-slate-900">
-                        {isRuEval
-                          ? 'Контекстная проверка грамматики и лексики по правилам IELTS'
-                          : 'Context-Aware IELTS Grammar & Lexical Analysis'}
+                        {t('report.contextCheckTitle')}
                       </span>
                       {evalData.contextualGrammarSummary?.aiContextEnhanced ? (
                         <span className="text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                          {isRuEval ? 'ИИ-контекст активен' : 'AI Context Enhanced'}
+                          {t('report.aiContextActive')}
                         </span>
                       ) : (
                         <span className="text-[11px] font-medium text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded-md">
-                          {isRuEval ? 'Базовый контекст правил' : 'Rule Context'}
+                          {t('report.ruleContextBasic')}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
                       {evalData.contextualGrammarSummary?.overallContextNote ||
-                        (isRuEval
-                          ? 'Каждая найденная ошибка анализируется с учётом структуры предложения и дескрипторов IELTS Public Band Descriptors.'
-                          : 'Each flagged issue is analyzed within sentence context and mapped to IELTS Public Band Descriptors.')}
+                        t('report.defaultContextNote')}
                     </p>
                     {evalData.contextualGrammarSummary?.dominantRulePatterns &&
                       evalData.contextualGrammarSummary.dominantRulePatterns.length > 0 && (
                         <p className="text-[11px] text-slate-500">
-                          {isRuEval ? 'Частые паттерны: ' : 'Key rule patterns: '}
+                          {t('report.keyRulePatterns')}
                           {evalData.contextualGrammarSummary.dominantRulePatterns.join(' · ')}
                         </p>
                       )}
@@ -970,17 +1007,17 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       {isEnrichingContext ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          {isRuEval ? 'Анализируем контекст…' : 'Analyzing context…'}
+                          {t('report.analyzingContext')}
                         </>
                       ) : !hasVipAccess ? (
                         <>
                           <Crown className="w-3.5 h-3.5 text-amber-300" />
-                          {isRuEval ? 'Контекстный ИИ-разбор (VIP)' : 'AI Context Analysis (VIP)'}
+                          {t('report.vipContextBtn')}
                         </>
                       ) : (
                         <>
                           <Sparkles className="w-3.5 h-3.5" />
-                          {isRuEval ? 'Углубить объяснения с ИИ' : 'Deepen with AI Context'}
+                          {t('report.deepenContextBtn')}
                         </>
                       )}
                     </button>
@@ -997,22 +1034,22 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
                     <div>
                       <h2 className="text-lg font-semibold text-slate-900">
-                        Интерактивный разбор текста
+                        {t('report.inlineHighlightTitle')}
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Нажмите на выделенный фрагмент, чтобы увидеть правило, альтернативы и принять или отклонить правку.
+                        {t('report.interactiveTextHint')}
                       </p>
                     </div>
 
                     <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-lg">
                       {(
                         [
-                          { id: 'all', label: `Все (${evalData.annotations.length})` },
-                          { id: 'grammar', label: 'Грамматика' },
-                          { id: 'vocabulary', label: 'Лексика' },
-                          { id: 'logic_data', label: 'Логика и данные' },
-                          { id: 'structure', label: 'Задача' },
-                          { id: 'suggestions', label: 'Советы' },
+                          { id: 'all', label: t('report.bucketAll', { count: evalData.annotations.length }) },
+                          { id: 'grammar', label: t('report.bucketGrammar') },
+                          { id: 'vocabulary', label: t('report.bucketVocabulary') },
+                          { id: 'logic_data', label: t('report.bucketLogicData') },
+                          { id: 'structure', label: t('report.bucketTask') },
+                          { id: 'suggestions', label: t('report.bucketSuggestions') },
                         ] as const
                       ).map((tab) => (
                         <button
@@ -1038,23 +1075,27 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     {renderAnnotatedText()}
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
+                  <div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-700">
                     <div className="flex flex-wrap gap-4">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3 h-1 bg-red-600 inline-block" /> Грамматика
+                      <span className="inline-flex items-center gap-1.5 underline decoration-2 decoration-wavy decoration-rose-700 underline-offset-4 text-rose-950 font-medium">
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-800 shrink-0" aria-hidden="true" />
+                        {t('report.legendGrammar')}
                       </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3 h-1 bg-amber-600 inline-block" /> Лексика
+                      <span className="inline-flex items-center gap-1.5 underline decoration-2 decoration-dotted decoration-amber-700 underline-offset-4 text-amber-950 font-medium">
+                        <BookOpen className="w-3.5 h-3.5 text-amber-800 shrink-0" aria-hidden="true" />
+                        {t('report.legendVocabulary')}
                       </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3 h-1 bg-orange-600 inline-block" /> Данные / логика
+                      <span className="inline-flex items-center gap-1.5 underline decoration-2 decoration-double decoration-orange-700 underline-offset-4 text-orange-950 font-medium">
+                        <AlertTriangle className="w-3.5 h-3.5 text-orange-800 shrink-0" aria-hidden="true" />
+                        {t('report.legendLogicData')}
                       </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3 h-1 bg-blue-600 inline-block" /> Задача и структура
+                      <span className="inline-flex items-center gap-1.5 underline decoration-2 decoration-solid decoration-blue-700 underline-offset-4 text-blue-950 font-medium">
+                        <Layers className="w-3.5 h-3.5 text-blue-800 shrink-0" aria-hidden="true" />
+                        {t('report.legendStructure')}
                       </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3 h-0.5 border-b-2 border-dashed border-teal-600 inline-block" />{' '}
-                        Совет
+                      <span className="inline-flex items-center gap-1.5 underline decoration-2 decoration-dashed decoration-teal-700 underline-offset-4 text-teal-950 font-medium">
+                        <Sparkles className="w-3.5 h-3.5 text-teal-800 shrink-0" aria-hidden="true" />
+                        {t('report.legendSuggestion')}
                       </span>
                     </div>
 
@@ -1065,7 +1106,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
                       >
                         <Check className="w-3.5 h-3.5" />
-                        Открыть принятые правки ({acceptedCount}) в редакторе
+                        {t('report.openAcceptedInEditor', { count: acceptedCount })}
                       </button>
                     )}
                   </div>
@@ -1079,11 +1120,11 @@ export const ReportView: React.FC<ReportViewProps> = ({
                         <div>
                           <p className="text-xs text-slate-500">
                             {selectedAnnotation.severity === 'error'
-                              ? 'Подтверждённая ошибка'
-                              : 'Рекомендация'}{' '}
-                            · Уверенность: {selectedAnnotation.confidence}
+                              ? t('report.confirmedError')
+                              : t('report.recommendationLabel')}{' '}
+                            · {t('report.confidenceLabel', { value: selectedAnnotation.confidence })}
                             {selectedAnnotation.findingSource
-                              ? ` · Источник: ${selectedAnnotation.findingSource}`
+                              ? ` · ${t('report.sourceLabel', { source: selectedAnnotation.findingSource })}`
                               : ''}
                           </p>
                           <h3 className="text-base font-semibold text-slate-900 mt-1">
@@ -1096,27 +1137,31 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             type="button"
                             onClick={() => setComplaintTarget(selectedAnnotation)}
                             className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-700 cursor-pointer shrink-0"
-                            title="Пожаловаться на неточное замечание"
+                            title={t('report.reportInaccuracyTitle')}
                           >
                             <Flag className="w-3.5 h-3.5" />
-                            Неточность?
+                            {t('report.inaccuracyQuestion')}
                           </button>
                         ) : (
-                          <span className="text-xs text-emerald-700 font-medium">Отправлено</span>
+                          <span className="text-xs text-emerald-700 font-medium">
+                            {t('report.sentLabel')}
+                          </span>
                         )}
                       </div>
 
                       {/* Original & Correction */}
                       <div className="grid grid-cols-1 gap-3">
                         <div className="p-3 rounded-lg bg-red-50/70 border border-red-200">
-                          <p className="text-[11px] font-semibold text-red-800">1. Исходный фрагмент</p>
+                          <p className="text-[11px] font-semibold text-red-800">
+                            {t('report.originalFragmentLabel')}
+                          </p>
                           <p className="text-sm text-red-950 mt-1 font-medium">
                             {selectedAnnotation.originalPhrase}
                           </p>
                         </div>
                         <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200">
                           <p className="text-[11px] font-semibold text-emerald-800">
-                            2. Минимальное исправление
+                            {t('report.minimalCorrectionLabel')}
                           </p>
                           <p className="text-sm text-emerald-950 mt-1 font-semibold">
                             {selectedResolution?.status === 'edited' && selectedResolution.customText
@@ -1130,16 +1175,16 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-slate-700">
-                            Действие с правкой:
+                            {t('report.actionWithFix')}
                           </span>
                           {selectedResolution && (
                             <span className="text-slate-600 font-medium">
-                              Статус:{' '}
+                              {t('report.statusLabel')}{' '}
                               {selectedResolution.status === 'accepted'
-                                ? 'Принято'
+                                ? t('report.statusAccepted')
                                 : selectedResolution.status === 'rejected'
-                                ? 'Отклонено'
-                                : 'Изменено вручную'}
+                                ? t('report.statusRejected')
+                                : t('report.statusEdited')}
                             </span>
                           )}
                         </div>
@@ -1158,7 +1203,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             }`}
                           >
                             <Check className="w-3.5 h-3.5" />
-                            Принять
+                            {t('report.acceptBtn')}
                           </button>
 
                           <button
@@ -1174,7 +1219,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             }`}
                           >
                             <X className="w-3.5 h-3.5" />
-                            Отклонить
+                            {t('report.rejectBtn')}
                           </button>
 
                           <button
@@ -1188,7 +1233,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border bg-white text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
-                            Свой вариант
+                            {t('report.customBtn')}
                           </button>
                         </div>
 
@@ -1199,7 +1244,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                               value={manualCorrectionText}
                               onChange={(e) => setManualCorrectionText(e.target.value)}
                               className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                              placeholder="Введите ваш вариант исправления…"
+                              placeholder={t('report.customPlaceholder')}
                             />
                             <button
                               type="button"
@@ -1212,7 +1257,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                               }
                               className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 cursor-pointer whitespace-nowrap"
                             >
-                              Сохранить
+                              {t('report.saveBtn')}
                             </button>
                           </div>
                         )}
@@ -1220,7 +1265,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
 
                       {selectedAnnotation.whyIncorrect && (
                         <div>
-                          <p className="text-xs font-semibold text-slate-900">Почему это ошибка</p>
+                          <p className="text-xs font-semibold text-slate-900">
+                            {t('report.whyIncorrectTitle')}
+                          </p>
                           <p className="text-xs text-slate-700 mt-1 leading-relaxed">
                             {selectedAnnotation.whyIncorrect}
                           </p>
@@ -1230,7 +1277,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       {selectedAnnotation.grammarContext && (
                         <div className="p-3 rounded-lg bg-blue-50/60 border border-blue-200/80">
                           <p className="text-[11px] font-semibold text-blue-900">
-                            {isRuEval ? 'Контекст в предложении' : 'Sentence & Clause Context'}
+                            {t('report.sentenceContextTitle')}
                           </p>
                           <p className="text-xs text-blue-950 mt-1 leading-relaxed">
                             {selectedAnnotation.grammarContext}
@@ -1239,7 +1286,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       )}
 
                       <div>
-                        <p className="text-xs font-semibold text-slate-900">Объяснение правила</p>
+                        <p className="text-xs font-semibold text-slate-900">
+                          {t('report.ruleExplanationTitle')}
+                        </p>
                         <p className="text-sm text-slate-700 mt-1 leading-relaxed">
                           {selectedAnnotation.explanation}
                         </p>
@@ -1248,7 +1297,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       {selectedAnnotation.correctedInSentence && (
                         <div className="p-3 rounded-lg bg-emerald-50/50 border border-emerald-200/80">
                           <p className="text-[11px] font-semibold text-emerald-900">
-                            {isRuEval ? 'Предложение с исправлением' : 'Corrected in Sentence'}
+                            {t('report.correctedInSentenceTitle')}
                           </p>
                           <p className="text-xs text-emerald-950 mt-1 leading-relaxed">
                             {selectedAnnotation.correctedInSentence}
@@ -1259,7 +1308,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       {selectedAnnotation.alternatives && selectedAnnotation.alternatives.length > 0 && (
                         <div>
                           <p className="text-xs font-semibold text-slate-900">
-                            Допустимые варианты (Alternatives)
+                            {t('report.alternativesTitle')}
                           </p>
                           <ul className="mt-1 space-y-1 text-xs text-slate-700 list-disc pl-4">
                             {selectedAnnotation.alternatives.map((alt, i) => (
@@ -1271,7 +1320,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
 
                       <div className="space-y-1.5">
                         <p className="text-xs font-semibold text-slate-900">
-                          {isRuEval ? 'Правило IELTS и влияние на Band' : 'IELTS Rule & Band Impact'}
+                          {t('report.ieltsRuleImpactTitle')}
                         </p>
                         {selectedAnnotation.ieltsRuleReference && (
                           <p className="text-xs font-medium text-slate-800 bg-slate-100 rounded-md px-2.5 py-1.5 leading-relaxed">
@@ -1284,13 +1333,17 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       </div>
 
                       <div>
-                        <p className="text-xs font-semibold text-slate-900">Совет для закрепления</p>
+                        <p className="text-xs font-semibold text-slate-900">
+                          {t('report.retentionTipTitle')}
+                        </p>
                         <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                           {selectedAnnotation.improvementTip}
                         </p>
                         {selectedAnnotation.learningTopic && (
                           <p className="text-[11px] text-blue-700 mt-1 font-medium">
-                            Тема для повторения: {selectedAnnotation.learningTopic}
+                            {t('report.reviewTopicLabel', {
+                              topic: selectedAnnotation.learningTopic,
+                            })}
                           </p>
                         )}
                       </div>
@@ -1298,7 +1351,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       {selectedAnnotation.practice && (
                         <div className="pt-3 border-t border-slate-100">
                           <p className="text-xs font-semibold text-slate-900 mb-1.5">
-                            Быстрая проверка правила
+                            {t('report.quickRuleCheckTitle')}
                           </p>
                           <p className="text-xs text-slate-700 mb-2.5">
                             {selectedAnnotation.practice.question}
@@ -1346,7 +1399,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     </div>
                   ) : (
                     <div className="py-10 text-center text-sm text-slate-500">
-                      В выбранной категории замечаний не найдено.
+                      {t('report.noIssuesInBucket')}
                     </div>
                   )}
                 </div>
@@ -1359,7 +1412,6 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 paragraphAnalysis={evalData.paragraphAnalysis}
                 resolvedMap={resolvedMap}
                 selectedAnnId={selectedAnnotation?.id ?? null}
-                isRu={isRuEval}
                 onSelectAnnotation={(annId) => {
                   setFilterBucket('all');
                   setSelectedAnnId(annId);
@@ -1374,10 +1426,10 @@ export const ReportView: React.FC<ReportViewProps> = ({
               <section className="space-y-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-xl font-semibold text-slate-900">
-                    Оценка по четырём официальным критериям IELTS
+                    {t('report.criteriaTitle')}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Наведите или нажмите «Info» рядом с баллом, чтобы увидеть ключевые фразы официальных дескрипторов IELTS и причины оценки.
+                    {t('report.descriptorTooltipHint')}
                   </p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -1388,7 +1440,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       taskNumber: activePart.taskNumber,
                       format: submission.format,
                       wordCount: activeRevision.wordCount,
-                      isRu: isRuEval,
+                      isRu: isRuUi,
                     });
                     return (
                       <div
@@ -1405,7 +1457,6 @@ export const ReportView: React.FC<ReportViewProps> = ({
                               criterionName={c.name}
                               model={tooltipModel}
                               align={idx % 2 === 0 ? 'left' : 'right'}
-                              isRu={isRuEval}
                             />
                           </div>
                         </div>
@@ -1413,7 +1464,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                         {Array.isArray(c.evidenceQuotes) && c.evidenceQuotes.length > 0 && (
                           <div className="bg-blue-50/60 border border-blue-200/80 rounded-lg px-3 py-2.5 space-y-1">
                             <p className="text-[11px] font-semibold text-blue-900">
-                              {isRuEval ? 'Цитаты из эссе (доказательства):' : 'Verbatim evidence from essay:'}
+                              {t('report.quotesLabel')}
                             </p>
                             <ul className="space-y-1 text-xs text-slate-700">
                               {c.evidenceQuotes.slice(0, 3).map((q, qi) => (
@@ -1427,7 +1478,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                         {c.whyNotHigherBand && (
                           <p className="text-xs text-slate-700 bg-amber-50/60 border border-amber-200/80 rounded-lg px-3 py-2 leading-relaxed">
                             <span className="font-semibold text-amber-900">
-                              {isRuEval ? 'Что мешает +0.5 выше: ' : 'Barrier to +0.5 higher: '}
+                              {t('report.whyNotHigherLabel')}
                             </span>
                             {c.whyNotHigherBand}
                           </p>
@@ -1435,7 +1486,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
 
                         <div className="space-y-3 text-xs">
                           <div>
-                            <p className="font-semibold text-emerald-800 mb-1">Сильные стороны</p>
+                            <p className="font-semibold text-emerald-800 mb-1">
+                              {t('report.strengthsLabel')}
+                            </p>
                             <ul className="list-disc pl-4 space-y-1 text-slate-600">
                               {c.strengths.map((s, i) => (
                                 <li key={i}>{s}</li>
@@ -1443,7 +1496,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             </ul>
                           </div>
                           <div>
-                            <p className="font-semibold text-amber-800 mb-1">Конкретные недостатки</p>
+                            <p className="font-semibold text-amber-800 mb-1">
+                              {t('report.weaknessesLabel')}
+                            </p>
                             <ul className="list-disc pl-4 space-y-1 text-slate-600">
                               {c.weaknesses.map((w, i) => (
                                 <li key={i}>{w}</li>
@@ -1452,7 +1507,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                           </div>
                           <div>
                             <p className="font-semibold text-blue-800 mb-1">
-                              Что исправить для следующего Band
+                              {t('report.nextBandStepsLabel')}
                             </p>
                             <ul className="list-disc pl-4 space-y-1 text-slate-600">
                               {c.nextBandSteps.map((step, i) => (
@@ -1476,7 +1531,6 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   evalData.criteria.find((c) => c.name.toLowerCase().includes('coherence'))?.band
                 }
                 annotations={evalData.annotations}
-                isRu={isRuEval}
                 onJumpToAnnotation={(annId) => {
                   setFilterBucket('all');
                   setSelectedAnnId(annId);
@@ -1496,14 +1550,13 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 wordCount={activeRevision.wordCount}
                 revisionCount={activePart.revisions.length}
                 annotations={evalData.annotations}
-                isRu={isRuEval}
               />
 
               {/* Content Checklist & Top Priorities */}
               <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-white border border-slate-200 rounded-xl p-6">
                   <h2 className="text-lg font-semibold text-slate-900 mb-4">
-                    Проверка содержания задания
+                    {t('report.contentChecklistTitle')}
                   </h2>
                   <div className="space-y-3">
                     {evalData.contentChecklist.map((item, i) => (
@@ -1524,7 +1577,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
 
                 <div className="bg-white border border-slate-200 rounded-xl p-6">
                   <h2 className="text-lg font-semibold text-slate-900 mb-4">
-                    Действия с наибольшим эффектом для роста Band
+                    {t('report.topPrioritiesTitle')}
                   </h2>
                   <ol className="space-y-2.5 list-decimal pl-5 text-sm text-slate-700">
                     {evalData.topPriorities.map((p, i) => (
@@ -1546,7 +1599,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                     <div>
                       <p className="text-xs text-slate-500">
-                        Распознавание задания · Уверенность: {evalData.taskRecognition.confidence}
+                        {t('report.taskRecognitionLabel', {
+                          confidence: evalData.taskRecognition.confidence,
+                        })}
                       </p>
                       <h2 className="text-lg font-semibold text-slate-900 mt-0.5">
                         {evalData.taskRecognition.detectedTaskType} —{' '}
@@ -1555,17 +1610,19 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     </div>
                     {evalData.taskRecognition.overviewQuality && (
                       <span className="text-xs font-semibold text-slate-700">
-                        Overview:{' '}
+                        {t('report.overviewLabel')}{' '}
                         {evalData.taskRecognition.overviewQuality === 'effective'
-                          ? 'Эффективный'
+                          ? t('report.overviewEffective')
                           : evalData.taskRecognition.overviewQuality === 'present_weak'
-                          ? 'Поверхностный'
-                          : 'Отсутствует'}
+                          ? t('report.overviewWeak')
+                          : t('report.overviewMissing')}
                       </span>
                     )}
                     {evalData.taskRecognition.letterTone && (
                       <span className="text-xs font-semibold text-slate-700">
-                        Регистр письма: {evalData.taskRecognition.letterTone}
+                        {t('report.letterToneLabel', {
+                          tone: evalData.taskRecognition.letterTone,
+                        })}
                       </span>
                     )}
                   </div>
@@ -1573,7 +1630,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
                       <p className="font-semibold text-slate-900">
-                        Раскрытые компоненты ({evalData.taskRecognition.addressedComponents.length})
+                        {t('report.addressedComponentsTitle', {
+                          count: evalData.taskRecognition.addressedComponents.length,
+                        })}
                       </p>
                       <ul className="list-disc pl-4 space-y-1 text-slate-700">
                         {evalData.taskRecognition.addressedComponents.map((c, i) => (
@@ -1583,11 +1642,13 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     </div>
                     <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
                       <p className="font-semibold text-slate-900">
-                        Недостающие компоненты ({evalData.taskRecognition.missingComponents.length})
+                        {t('report.missingComponentsTitle', {
+                          count: evalData.taskRecognition.missingComponents.length,
+                        })}
                       </p>
                       {evalData.taskRecognition.missingComponents.length === 0 ? (
                         <p className="text-emerald-700 font-medium">
-                          Все обязательные элементы задания присутствуют.
+                          {t('report.allComponentsPresent')}
                         </p>
                       ) : (
                         <ul className="list-disc pl-4 space-y-1 text-red-700">
@@ -1603,15 +1664,19 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     <div className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-slate-900">
-                          Сверка числовых данных и трендов Task 1
+                          {t('report.dataAccuracyTitle')}
                         </span>
                         <span className="font-mono tabular-nums font-semibold text-slate-800">
-                          Точность: {Math.round(evalData.taskRecognition.dataAccuracyReport.accuracyRate * 100)}%
+                          {t('report.accuracyRateLabel', {
+                            pct: Math.round(
+                              evalData.taskRecognition.dataAccuracyReport.accuracyRate * 100
+                            ),
+                          })}
                         </span>
                       </div>
                       {evalData.taskRecognition.dataAccuracyReport.verifiedNumbers.length > 0 && (
                         <p className="text-emerald-800">
-                          Подтверждённые значения:{' '}
+                          {t('report.verifiedNumbersLabel')}{' '}
                           {evalData.taskRecognition.dataAccuracyReport.verifiedNumbers.join(', ')}
                         </p>
                       )}
@@ -1633,7 +1698,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Layers className="w-4 h-4 text-blue-700" />
                     <h2 className="text-lg font-semibold text-slate-900">
-                      Анализ по абзацам ({evalData.paragraphAnalysis.length})
+                      {t('report.paragraphAnalysisTitle', {
+                        count: evalData.paragraphAnalysis.length,
+                      })}
                     </h2>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1644,10 +1711,13 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-slate-900">
-                            Абзац {para.index + 1} · {para.role}
+                            {t('report.paraNum', { num: para.index + 1 })} · {para.role}
                           </span>
                           <span className="font-mono tabular-nums text-slate-600">
-                            {para.wordCount} сл. · эфф.: {para.logicalEffectiveness}
+                            {t('report.effShort', {
+                              words: para.wordCount,
+                              eff: para.logicalEffectiveness,
+                            })}
                           </span>
                         </div>
                         <p className="text-slate-700 leading-relaxed">{para.mainIdea}</p>
@@ -1667,7 +1737,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
               {evalData.sentenceAnalysis && evalData.sentenceAnalysis.length > 0 && (
                 <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                   <h2 className="text-lg font-semibold text-slate-900">
-                    Пошаговый разбор предложений ({evalData.sentenceAnalysis.length})
+                    {t('report.sentenceAnalysisTitle', {
+                      count: evalData.sentenceAnalysis.length,
+                    })}
                   </h2>
                   <div className="space-y-3">
                     {evalData.sentenceAnalysis.map((item) => (
@@ -1681,8 +1753,11 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500">
                           <span className="font-semibold text-slate-800">
-                            Предложение #{item.index + 1} · Абзац {item.paragraphIndex + 1} ·{' '}
-                            {item.grammarComplexity}
+                            {t('report.sentenceHeading', {
+                              sent: item.index + 1,
+                              para: item.paragraphIndex + 1,
+                              complexity: item.grammarComplexity,
+                            })}
                           </span>
                           <span
                             className={`font-semibold ${
@@ -1690,8 +1765,8 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             }`}
                           >
                             {item.hasIssue
-                              ? `Замечаний: ${item.issues.length}`
-                              : 'Ошибок не найдено'}
+                              ? t('report.issuesCountLabel', { count: item.issues.length })
+                              : t('report.noSentenceErrors')}
                           </span>
                         </div>
                         <p className="text-sm text-slate-900 leading-relaxed">{item.sentence}</p>
@@ -1710,7 +1785,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             {iss.grammarContext && (
                               <p className="text-[11px] text-blue-900 bg-blue-50/70 border border-blue-100 rounded px-2 py-1">
                                 <span className="font-semibold">
-                                  {isRuEval ? 'Контекст: ' : 'Context: '}
+                                  {t('report.contextLabel')}
                                 </span>
                                 {iss.grammarContext}
                               </p>
@@ -1724,7 +1799,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                             {iss.correctedInSentence && (
                               <p className="text-[11px] text-emerald-900 bg-emerald-50/60 border border-emerald-100 rounded px-2 py-1">
                                 <span className="font-semibold">
-                                  {isRuEval ? 'В предложении: ' : 'In sentence: '}
+                                  {t('report.inSentenceLabel')}
                                 </span>
                                 {iss.correctedInSentence}
                               </p>
@@ -1741,17 +1816,17 @@ export const ReportView: React.FC<ReportViewProps> = ({
               {evalData.detailedFeedback && (
                 <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                   <h2 className="text-lg font-semibold text-slate-900">
-                    Структурированная сводка проблем
+                    {t('report.detailedFeedbackTitle')}
                   </h2>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
                     {(
                       [
-                        { title: 'Критические ошибки', items: evalData.detailedFeedback.criticalMistakes },
-                        { title: 'Незначительные недочёты', items: evalData.detailedFeedback.minorMistakes },
-                        { title: 'Проблемы структуры', items: evalData.detailedFeedback.structuralProblems },
-                        { title: 'Проблемы лексики', items: evalData.detailedFeedback.vocabularyProblems },
-                        { title: 'Проблемы грамматики', items: evalData.detailedFeedback.grammaticalProblems },
-                        { title: 'Логика и аргументация', items: evalData.detailedFeedback.argumentationProblems },
+                        { title: t('report.bucketCritical'), items: evalData.detailedFeedback.criticalMistakes },
+                        { title: t('report.bucketMinor'), items: evalData.detailedFeedback.minorMistakes },
+                        { title: t('report.bucketStructural'), items: evalData.detailedFeedback.structuralProblems },
+                        { title: t('report.bucketVocab'), items: evalData.detailedFeedback.vocabularyProblems },
+                        { title: t('report.bucketGrammarDetail'), items: evalData.detailedFeedback.grammaticalProblems },
+                        { title: t('report.bucketArgumentation'), items: evalData.detailedFeedback.argumentationProblems },
                       ] as const
                     ).map((bucket) => (
                       <div
@@ -1760,7 +1835,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                       >
                         <p className="font-semibold text-slate-900">{bucket.title}</p>
                         {bucket.items.length === 0 ? (
-                          <p className="text-slate-500">Замечаний нет.</p>
+                          <p className="text-slate-500">{t('report.noBucketIssues')}</p>
                         ) : (
                           <ul className="list-disc pl-4 space-y-1 text-slate-700">
                             {bucket.items.map((it, i) => (
@@ -1815,10 +1890,10 @@ export const ReportView: React.FC<ReportViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-semibold text-slate-900">
-              Сообщить о неточном замечании
+              {t('report.complaintModalTitle')}
             </h3>
             <p className="text-xs text-slate-600">
-              Фрагмент:{' '}
+              {t('report.fragmentLabel')}{' '}
               <span className="font-semibold text-slate-900">
                 «{complaintTarget.originalPhrase}»
               </span>
@@ -1827,7 +1902,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
               value={complaintReason}
               onChange={(e) => setComplaintReason(e.target.value)}
               rows={3}
-              placeholder="Опишите, почему исходная формулировка допустима или исправление некорректно…"
+              placeholder={t('report.complaintTextPlaceholder')}
               className="w-full p-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
             />
             <div className="flex justify-end gap-2">
@@ -1836,14 +1911,14 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 onClick={() => setComplaintTarget(null)}
                 className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
               >
-                Отмена
+                {t('report.cancelBtn')}
               </button>
               <button
                 type="button"
                 onClick={handleSendComplaint}
                 className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer"
               >
-                Отправить в админ-панель
+                {t('report.submitComplaintAdmin')}
               </button>
             </div>
           </div>

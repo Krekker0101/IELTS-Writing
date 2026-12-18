@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Flame,
   Heart,
@@ -10,6 +11,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { getIntlLocale } from '../../i18n';
 import type { ToeflGameId, ToeflThemeId } from '../../types/toefl';
 import { gameAudio } from '../../utils/gameAudio';
 
@@ -190,6 +192,8 @@ export const GameShell: React.FC<GameShellProps> = ({
   postGameExtra,
   children,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
   const palette = THEME_GRADIENTS[themeId] ?? THEME_GRADIENTS['midnight-academy'];
 
   useEffect(() => {
@@ -221,7 +225,7 @@ export const GameShell: React.FC<GameShellProps> = ({
             type="button"
             onClick={onExit}
             className="w-11 h-11 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer transition-colors shrink-0"
-            aria-label="Exit to TOEFL Game Hub"
+            aria-label={t('toefl.shell.exitAria')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -267,14 +271,14 @@ export const GameShell: React.FC<GameShellProps> = ({
           )}
 
           <div className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 font-mono tabular-nums text-xs sm:text-sm font-bold text-white">
-            {score.toLocaleString()} PTS
+            {t('toefl.shell.ptsUnit', { score: score.toLocaleString(intlLocale) })}
           </div>
 
           <button
             type="button"
             onClick={onToggleSound}
             className="w-11 h-11 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer transition-colors"
-            aria-label={soundMuted ? 'Unmute game audio' : 'Mute game audio'}
+            aria-label={soundMuted ? t('toefl.shell.unmuteAria') : t('toefl.shell.muteAria')}
           >
             {soundMuted ? <VolumeX className="w-5 h-5 text-slate-400" /> : <Volume2 className="w-5 h-5 text-cyan-300" />}
           </button>
@@ -284,7 +288,7 @@ export const GameShell: React.FC<GameShellProps> = ({
               type="button"
               onClick={onPause}
               className="w-11 h-11 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer transition-colors"
-              aria-label="Pause game"
+              aria-label={t('toefl.shell.pauseAria')}
             >
               <Pause className="w-5 h-5" />
             </button>
@@ -314,7 +318,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                 onClick={onExit}
                 className="flex-1 min-h-12 px-5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-semibold text-slate-200 cursor-pointer transition-colors"
               >
-                Back to Hub
+                {t('toefl.shell.backToHub')}
               </button>
               <button
                 type="button"
@@ -322,7 +326,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                 className="flex-[2] min-h-12 px-6 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <Play className="w-4 h-4 fill-current" />
-                Launch Game
+                {t('toefl.shell.launchGame')}
               </button>
             </div>
           </div>
@@ -336,8 +340,8 @@ export const GameShell: React.FC<GameShellProps> = ({
         {phase === 'paused' && (
           <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-white/15 p-6 text-center space-y-5 shadow-2xl">
-              <h3 className="text-xl font-bold text-white">Game Paused</h3>
-              <p className="text-sm text-slate-400">Take a breath. Your adaptive session progress is safely preserved.</p>
+              <h3 className="text-xl font-bold text-white">{t('toefl.shell.gamePaused')}</h3>
+              <p className="text-sm text-slate-400">{t('toefl.shell.pauseDesc')}</p>
               <div className="space-y-2.5">
                 {onResume && (
                   <button
@@ -345,7 +349,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                     onClick={onResume}
                     className="w-full min-h-12 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm cursor-pointer transition-colors"
                   >
-                    Resume Game
+                    {t('toefl.shell.resumeGame')}
                   </button>
                 )}
                 {onRestart && (
@@ -354,7 +358,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                     onClick={onRestart}
                     className="w-full min-h-12 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm cursor-pointer transition-colors"
                   >
-                    Restart Run
+                    {t('toefl.shell.restartRun')}
                   </button>
                 )}
                 <button
@@ -362,7 +366,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                   onClick={onExit}
                   className="w-full min-h-12 rounded-xl border border-white/15 text-slate-300 hover:bg-white/5 font-semibold text-sm cursor-pointer transition-colors"
                 >
-                  Exit to Hub
+                  {t('toefl.shell.exitToHub')}
                 </button>
               </div>
             </div>
@@ -384,7 +388,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                   <Trophy className="w-8 h-8" />
                 </div>
                 <h3 className="text-2xl font-extrabold text-white">
-                  {phase === 'victory' ? 'Session Complete' : 'Run Ended'}
+                  {phase === 'victory' ? t('toefl.shell.sessionComplete') : t('toefl.shell.runEnded')}
                 </h3>
                 {summary.subtitle && <p className="text-sm text-slate-300">{summary.subtitle}</p>}
               </div>
@@ -392,7 +396,7 @@ export const GameShell: React.FC<GameShellProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-2xl bg-white/5 border border-white/10 p-3 text-center">
                   <span className="block text-[11px] uppercase tracking-wider text-slate-400">
-                    Accuracy
+                    {t('toefl.shell.accuracy')}
                   </span>
                   <span className="text-xl font-extrabold font-mono tabular-nums text-emerald-300">
                     {summary.accuracy}%
@@ -400,7 +404,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                 </div>
                 <div className="rounded-2xl bg-white/5 border border-white/10 p-3 text-center">
                   <span className="block text-[11px] uppercase tracking-wider text-slate-400">
-                    Score
+                    {t('toefl.shell.score')}
                   </span>
                   <span className="text-xl font-extrabold font-mono tabular-nums text-white">
                     {summary.score}
@@ -408,7 +412,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                 </div>
                 <div className="rounded-2xl bg-white/5 border border-white/10 p-3 text-center">
                   <span className="block text-[11px] uppercase tracking-wider text-slate-400">
-                    Max Combo
+                    {t('toefl.shell.maxCombo')}
                   </span>
                   <span className="text-xl font-extrabold font-mono tabular-nums text-amber-300">
                     x{summary.maxCombo}
@@ -416,10 +420,13 @@ export const GameShell: React.FC<GameShellProps> = ({
                 </div>
                 <div className="rounded-2xl bg-white/5 border border-white/10 p-3 text-center">
                   <span className="block text-[11px] uppercase tracking-wider text-slate-400">
-                    Rewards
+                    {t('toefl.shell.rewards')}
                   </span>
                   <span className="text-sm font-bold font-mono tabular-nums text-cyan-300 block mt-1">
-                    +{summary.xpEarned ?? 0} XP · +{summary.coinsEarned ?? 0}c
+                    {t('toefl.shell.rewardsValue', {
+                      xp: summary.xpEarned ?? 0,
+                      coins: summary.coinsEarned ?? 0,
+                    })}
                   </span>
                 </div>
               </div>
@@ -432,7 +439,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                   onClick={onExit}
                   className="flex-1 min-h-12 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-semibold text-slate-200 cursor-pointer transition-colors"
                 >
-                  Back to Hub
+                  {t('toefl.shell.backToHub')}
                 </button>
                 {onRestart && (
                   <button
@@ -441,7 +448,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                     className="flex-[1.5] min-h-12 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-sm font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-all"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    Play Again
+                    {t('toefl.shell.playAgain')}
                   </button>
                 )}
               </div>

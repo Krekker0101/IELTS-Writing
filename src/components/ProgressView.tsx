@@ -1,4 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 import {
   AlertTriangle,
   Bookmark,
@@ -101,6 +103,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   onOpenGoalSettings,
   onUserDataCleared,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.resolvedLanguage || i18n.language || userProfile?.uiLanguage);
+
   const getEvalModelLabel = (ev?: {
     engineUsed?: string;
     model_used?: string;
@@ -229,11 +234,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       const allPts: CriteriaTrendPoint[] = filtered.map((s, idx) => ({
         indexLabel: `#${idx + 1}`,
-        dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
+        dateLabel: new Date(s.createdAt).toLocaleDateString(intlLocale, {
           day: '2-digit',
           month: '2-digit',
         }),
-        fullDate: new Date(s.createdAt).toLocaleString('ru-RU', {
+        fullDate: new Date(s.createdAt).toLocaleString(intlLocale, {
           day: '2-digit',
           month: 'short',
           hour: '2-digit',
@@ -330,17 +335,17 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       return {
         indexLabel: `#${idx + 1}`,
-        dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
+        dateLabel: new Date(s.createdAt).toLocaleDateString(intlLocale, {
           day: '2-digit',
           month: '2-digit',
         }),
-        fullDate: new Date(s.createdAt).toLocaleString('ru-RU', {
+        fullDate: new Date(s.createdAt).toLocaleString(intlLocale, {
           day: '2-digit',
           month: 'short',
           hour: '2-digit',
           minute: '2-digit',
         }),
-        title: s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle ?? `Работа #${idx + 1}`,
+        title: s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle ?? t('progress.defaultWorkTitle', { num: idx + 1 }),
         modelUsed,
         promptVersion,
         overallBand,
@@ -387,6 +392,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     timeRange,
     revisionBasis,
     selectedCriteriaModelFilter,
+    intlLocale,
+    t,
   ]);
 
   const bandTrendlineStats = useMemo(() => {
@@ -473,11 +480,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         id: s.id,
         idx,
         indexLabel: `#${idx + 1}`,
-        dateLabel: new Date(s.createdAt).toLocaleDateString('ru-RU', {
+        dateLabel: new Date(s.createdAt).toLocaleDateString(intlLocale, {
           day: '2-digit',
           month: '2-digit',
         }),
-        fullDate: new Date(s.createdAt).toLocaleString('ru-RU', {
+        fullDate: new Date(s.createdAt).toLocaleString(intlLocale, {
           day: '2-digit',
           month: 'short',
           hour: '2-digit',
@@ -487,7 +494,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           s.mockTestTitle ??
           s.task2?.taskTitle ??
           s.task1?.taskTitle ??
-          `Эссе #${idx + 1}`,
+          t('progress.defaultEssayTitle', { num: idx + 1 }),
         formatLabel: s.format === 'academic' ? 'Academic' : 'General Training',
         taskScopeLabel,
         modelUsed,
@@ -557,26 +564,26 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       avgBand,
       slopePerEssay: hasMixedModels ? null : Number(slope.toFixed(2)),
     };
-  }, [submissions, userProfile?.targetBand, bandTrendWindow, selectedWritingModelFilter]);
+  }, [submissions, userProfile?.targetBand, bandTrendWindow, selectedWritingModelFilter, intlLocale, t]);
 
   const seriesMeta = useMemo(() => {
     if (chartModule === 'speaking') {
       return [
-        { key: 'overallBand', label: 'Overall Speaking', color: '#0f172a', strokeWidth: 3 },
-        { key: 'fluency', label: 'Fluency & Coherence', color: '#1d4ed8', strokeWidth: 2 },
-        { key: 'lexical', label: 'Lexical Resource', color: '#d97706', strokeWidth: 2 },
-        { key: 'grammar', label: 'Grammatical Range & Accuracy', color: '#dc2626', strokeWidth: 2 },
-        { key: 'pronunciation', label: 'Pronunciation', color: '#0f766e', strokeWidth: 2 },
+        { key: 'overallBand', label: t('progress.chartSeriesOverallSpeaking'), color: '#0f172a', strokeWidth: 3 },
+        { key: 'fluency', label: t('progress.criterionFluency'), color: '#1d4ed8', strokeWidth: 2 },
+        { key: 'lexical', label: t('progress.criterionLexical'), color: '#d97706', strokeWidth: 2 },
+        { key: 'grammar', label: t('progress.criterionGrammar'), color: '#dc2626', strokeWidth: 2 },
+        { key: 'pronunciation', label: t('progress.criterionPronunciation'), color: '#0f766e', strokeWidth: 2 },
       ] as const;
     }
     return [
-      { key: 'overallBand', label: 'Overall Writing', color: '#0f172a', strokeWidth: 3 },
-      { key: 'taskAchievement', label: 'Task Achievement / Response', color: '#1d4ed8', strokeWidth: 2 },
-      { key: 'coherence', label: 'Coherence & Cohesion', color: '#0f766e', strokeWidth: 2 },
-      { key: 'lexical', label: 'Lexical Resource', color: '#d97706', strokeWidth: 2 },
-      { key: 'grammar', label: 'Grammatical Range & Accuracy', color: '#dc2626', strokeWidth: 2 },
+      { key: 'overallBand', label: t('progress.chartSeriesOverallWriting'), color: '#0f172a', strokeWidth: 3 },
+      { key: 'taskAchievement', label: t('progress.criterionTaskAch'), color: '#1d4ed8', strokeWidth: 2 },
+      { key: 'coherence', label: t('progress.criterionCoherence'), color: '#0f766e', strokeWidth: 2 },
+      { key: 'lexical', label: t('progress.criterionLexical'), color: '#d97706', strokeWidth: 2 },
+      { key: 'grammar', label: t('progress.criterionGrammar'), color: '#dc2626', strokeWidth: 2 },
     ] as const;
-  }, [chartModule]);
+  }, [chartModule, t]);
 
   const criterionDeltas = useMemo(() => {
     const criteriaList = seriesMeta.filter((s) => s.key !== 'overallBand');
@@ -798,13 +805,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       const planMinutes = planMinutesByDate[iso] ?? 0;
       const totalMinutes = writingMinutes + speakingMinutes + planMinutes;
       const weekdayShort = d
-        .toLocaleDateString('ru-RU', { weekday: 'short' })
+        .toLocaleDateString(intlLocale, { weekday: 'short' })
         .replace('.', '');
-      const dateShort = d.toLocaleDateString('ru-RU', {
+      const dateShort = d.toLocaleDateString(intlLocale, {
         day: '2-digit',
         month: '2-digit',
       });
-      const fullDate = d.toLocaleDateString('ru-RU', {
+      const fullDate = d.toLocaleDateString(intlLocale, {
         weekday: 'long',
         day: 'numeric',
         month: 'long',
@@ -815,8 +822,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       return {
         iso,
-        dayLabel: isToday ? 'Сегодня' : `${weekdayShort}`,
-        axisLabel: isToday ? `Сег. (${dateShort})` : `${weekdayShort} · ${dateShort}`,
+        dayLabel: isToday ? t('progress.today') : `${weekdayShort}`,
+        axisLabel: isToday ? t('progress.todayShort', { date: dateShort }) : `${weekdayShort} · ${dateShort}`,
         fullDate,
         isToday,
         writingMinutes,
@@ -929,7 +936,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
           if (!isBeforeWindow && !isFuture) {
             const monthShort = d
-              .toLocaleDateString('ru-RU', { month: 'short' })
+              .toLocaleDateString(intlLocale, { month: 'short' })
               .replace('.', '');
             if ((d.getDate() <= 7 && dIdx === 0 && monthShort !== lastLabeledMonth) ||
                 (d.getDate() === 1 && monthShort !== lastLabeledMonth) ||
@@ -943,9 +950,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             iso,
             dayNumber: d.getDate(),
             shortDate: d
-              .toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+              .toLocaleDateString(intlLocale, { day: 'numeric', month: 'short' })
               .replace('.', ''),
-            fullDate: d.toLocaleDateString('ru-RU', {
+            fullDate: d.toLocaleDateString(intlLocale, {
               weekday: 'short',
               day: 'numeric',
               month: 'long',
@@ -1038,7 +1045,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       recentMonthTotalMinutes,
       recentMonthAvgMinutes,
     };
-  }, [submissions, speakingSessions, userProfile]);
+  }, [submissions, speakingSessions, userProfile, intlLocale, t]);
 
   const misusedWordsStats = useMemo(() => {
     const cutoffMs = Date.now() - 30 * 86_400_000;
@@ -1209,7 +1216,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             topSubRule: topRule?.subRule ?? primaryCategory,
             topRuleKey: topRule?.ruleKey ?? '',
             resolvedCount: b.resolvedCount,
-            lastSeenDate: new Date(b.lastSeenMs).toLocaleDateString('ru-RU', {
+            lastSeenDate: new Date(b.lastSeenMs).toLocaleDateString(intlLocale, {
               day: '2-digit',
               month: 'short',
             }),
@@ -1234,7 +1241,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       totalFilteredOccurrences: filteredItems.reduce((sum, item) => sum + item.count, 0),
       uniqueFilteredWords: filteredItems.length,
     };
-  }, [errorJournal, misusedWordFilter]);
+  }, [errorJournal, misusedWordFilter, intlLocale]);
 
   const wordStrengthStats = useMemo(() => {
     const cleanEdgePunct = (raw: string) =>
@@ -1453,7 +1460,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       (r2?.evaluation.annotations.filter((a) => a.severity === 'error').length ?? 0);
     return {
       sub,
-      title: sub.mockTestTitle ?? sub.task2?.taskTitle ?? sub.task1?.taskTitle ?? 'Работа',
+      title: sub.mockTestTitle ?? sub.task2?.taskTitle ?? sub.task1?.taskTitle ?? t('progress.defaultWorkLabel'),
       band,
       words,
       errors,
@@ -1481,7 +1488,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   const handleGenerateExercises = async () => {
     setExError(null);
     setIsGeneratingEx(true);
-    beginProcessing('Генерация персональных упражнений');
+    beginProcessing(t('progress.procExercises'));
     try {
       const res = await authorizedFetch('/api/exercises/generate', {
         method: 'POST',
@@ -1489,10 +1496,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         body: JSON.stringify({ engine: exerciseEngine }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось создать упражнения.');
+      if (!res.ok) throw new Error(data.error || t('progress.exGenFail'));
       onExercisesUpdated(data.exercises as PersonalizedExercise[]);
     } catch (err) {
-      setExError(err instanceof Error ? err.message : 'Ошибка генерации упражнений.');
+      setExError(err instanceof Error ? err.message : t('progress.exGenErr'));
     } finally {
       setIsGeneratingEx(false);
       endProcessing();
@@ -1504,8 +1511,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     setFlashcardBanner(null);
     beginProcessing(
       focusSubRule
-        ? `Создание карточек по правилу «${focusSubRule}»`
-        : 'Авто-создание карточек из журнала ошибок'
+        ? t('progress.procFlashcardsRule', { rule: focusSubRule })
+        : t('progress.procFlashcardsAll')
     );
     try {
       const res = await authorizedFetch('/api/flashcards/generate', {
@@ -1518,7 +1525,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось создать словарные карточки.');
+        throw new Error(data.error || t('progress.fcGenFail'));
       }
       onFlashcardsUpdated(data.flashcards as VocabularyFlashcard[]);
       const addedCount = Number(data.addedCount ?? 0);
@@ -1527,19 +1534,19 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         ok: true,
         text:
           addedCount > 0
-            ? `Добавлено карточек: ${addedCount}${
-                focusSubRule ? ` (правило: ${focusSubRule})` : ' из журнала ошибок'
-              }.`
+            ? focusSubRule
+              ? t('progress.fcAddedRule', { count: addedCount, rule: focusSubRule })
+              : t('progress.fcAdded', { count: addedCount })
             : focusSubRule
-            ? `Карточки по правилу «${focusSubRule}» уже есть в вашей колоде.`
-            : 'Все найденные сложные выражения и лексические ошибки из журнала уже добавлены в колоду.',
+            ? t('progress.fcAllExistRule', { rule: focusSubRule })
+            : t('progress.fcAllExist'),
       });
       flashcardsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
       setFlashcardBanner({
         id: Date.now(),
         ok: false,
-        text: err instanceof Error ? err.message : 'Ошибка авто-генерации карточек.',
+        text: err instanceof Error ? err.message : t('progress.fcGenErr'),
       });
       flashcardsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } finally {
@@ -1553,7 +1560,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     setShowMasteryQuizPanel(true);
     setMasteryQuizError(null);
     setIsGeneratingMasteryQuiz(true);
-    beginProcessing('Генерация 5-вопросного Mastery Quiz по журналу ошибок');
+    beginProcessing(t('progress.procMasteryQuiz'));
     try {
       const res = await authorizedFetch('/api/mastery-quiz/generate', {
         method: 'POST',
@@ -1562,7 +1569,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось сформировать Mastery Quiz.');
+        throw new Error(data.error || t('progress.mqGenFail'));
       }
       setActiveMasteryQuiz(data.quiz as MasteryQuizPayload);
       setTimeout(() => {
@@ -1570,7 +1577,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       }, 40);
     } catch (err) {
       setMasteryQuizError(
-        err instanceof Error ? err.message : 'Ошибка генерации Mastery Quiz.'
+        err instanceof Error ? err.message : t('progress.mqGenErr')
       );
     } finally {
       setIsGeneratingMasteryQuiz(false);
@@ -1685,14 +1692,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   };
 
   return (
-    <div className="max-w-[1240px] mx-auto px-6 py-10 space-y-10">
+    <div className="max-w-[1240px] mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-10">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Динамика Band Score · Нормализованный журнал ошибок · Закрепление навыков
+            {t('progress.kicker')}
           </p>
           <h1 className="text-3xl font-semibold text-slate-900 mt-1">
-            Прогресс, журнал ошибок и упражнения
+            {t('progress.pageTitle')}
           </h1>
         </div>
 
@@ -1704,7 +1711,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:opacity-60"
           >
             <Download className="w-3.5 h-3.5" />
-            {isExportingJson ? 'Экспорт…' : 'Экспорт данных (JSON)'}
+            {isExportingJson ? t('progress.exportingBtn') : t('progress.exportBtn')}
           </button>
           {!confirmWipe ? (
             <button
@@ -1713,24 +1720,24 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-red-700 bg-white border border-slate-200 rounded-lg hover:bg-red-50 cursor-pointer whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Очистить историю
+              {t('progress.clearHistoryBtn')}
             </button>
           ) : (
             <div className="inline-flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5">
-              <span className="text-xs text-red-800">Удалить все работы?</span>
+              <span className="text-xs text-red-800">{t('progress.confirmWipePrompt')}</span>
               <button
                 type="button"
                 onClick={handleWipeUserData}
                 className="text-xs font-semibold text-red-700 hover:underline cursor-pointer"
               >
-                Да
+                {t('progress.yes')}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmWipe(false)}
                 className="text-xs text-slate-600 hover:underline cursor-pointer"
               >
-                Нет
+                {t('progress.no')}
               </button>
             </div>
           )}
@@ -1740,39 +1747,39 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       {/* Task 1 vs Task 2 & Academic vs General Training Summary */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">Task 1 средний балл</p>
+          <p className="text-xs text-slate-500">{t('progress.task1AvgLabel')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {formatAndTaskSummary.task1Avg}
           </p>
           <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
-            {formatAndTaskSummary.task1Count} работ
+            {t('progress.worksCount', { count: formatAndTaskSummary.task1Count })}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">Task 2 средний балл</p>
+          <p className="text-xs text-slate-500">{t('progress.task2AvgLabel')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {formatAndTaskSummary.task2Avg}
           </p>
           <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
-            {formatAndTaskSummary.task2Count} работ
+            {t('progress.worksCount', { count: formatAndTaskSummary.task2Count })}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">IELTS Academic (средний)</p>
+          <p className="text-xs text-slate-500">{t('progress.academicAvgLabel')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {formatAndTaskSummary.academicAvg}
           </p>
           <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
-            {formatAndTaskSummary.academicCount} работ
+            {t('progress.worksCount', { count: formatAndTaskSummary.academicCount })}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">General Training (средний)</p>
+          <p className="text-xs text-slate-500">{t('progress.generalAvgLabel')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {formatAndTaskSummary.generalAvg}
           </p>
           <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
-            {formatAndTaskSummary.generalCount} работ
+            {t('progress.worksCount', { count: formatAndTaskSummary.generalCount })}
           </p>
         </div>
       </section>
@@ -1792,7 +1799,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         return (
           <section
-            aria-label="Daily Goal Progress"
+            aria-label={t('progress.dailyGoalTitle')}
             className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
           >
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -1803,7 +1810,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   aria-valuenow={ringPercent}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label={`Daily Goal Progress: ${displayPercent}% (${todayTotal} of ${dailyGoal} minutes)`}
+                  aria-label={t('progress.dailyGoalAria', { percent: displayPercent, done: todayTotal, goal: dailyGoal })}
                 >
                   <svg
                     className="w-[128px] h-[128px] -rotate-90"
@@ -1848,7 +1855,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       {displayPercent}%
                     </span>
                     <span className="text-[11px] font-mono tabular-nums text-slate-500 mt-1">
-                      {todayTotal} / {dailyGoal}м
+                      {todayTotal} / {dailyGoal}{t('progress.minutesShortUnit')}
                     </span>
                   </div>
                 </div>
@@ -1856,7 +1863,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-3">
                     <h2 className="text-base font-semibold text-slate-900">
-                      Daily Goal Progress
+                      {t('progress.dailyGoalTitle')}
                     </h2>
                     <span
                       className={`inline-flex items-center gap-1 text-xs font-semibold ${
@@ -1870,55 +1877,36 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       {goalReached ? (
                         <>
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          Цель выполнена
+                          {t('progress.goalStatusDone')}
                         </>
                       ) : todayTotal > 0 ? (
                         <>
                           <Target className="w-3.5 h-3.5 shrink-0" />
-                          В процессе
+                          {t('progress.goalStatusActive')}
                         </>
                       ) : (
                         <>
                           <Clock className="w-3.5 h-3.5 shrink-0" />
-                          Ещё не начато
+                          {t('progress.goalStatusNotStarted')}
                         </>
                       )}
                     </span>
                   </div>
 
                   <p className="text-sm text-slate-700">
-                    {goalReached ? (
-                      <>
-                        Сегодня вы позанимались{' '}
-                        <span className="font-mono tabular-nums font-semibold text-slate-900">
-                          {todayTotal} мин
-                        </span>{' '}
-                        — дневная цель (
-                        <span className="font-mono tabular-nums">{dailyGoal} мин</span>) выполнена.
-                      </>
-                    ) : (
-                      <>
-                        Выполнено{' '}
-                        <span className="font-mono tabular-nums font-semibold text-slate-900">
-                          {todayTotal} из {dailyGoal} мин
-                        </span>{' '}
-                        сегодня · осталось{' '}
-                        <span className="font-mono tabular-nums font-semibold text-slate-900">
-                          {remainingMinutes} мин
-                        </span>
-                        .
-                      </>
-                    )}
+                    {goalReached
+                      ? t('progress.goalDoneSummary', { done: todayTotal, goal: dailyGoal })
+                      : t('progress.goalRemainingSummary', { done: todayTotal, goal: dailyGoal, remaining: remainingMinutes })}
                   </p>
 
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
-                    <span>Writing: {todayStats?.writingMinutes ?? 0} мин</span>
+                    <span>{t('progress.writingMin', { mins: todayStats?.writingMinutes ?? 0 })}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Speaking: {todayStats?.speakingMinutes ?? 0} мин</span>
+                    <span>{t('progress.speakingMin', { mins: todayStats?.speakingMinutes ?? 0 })}</span>
                     <span aria-hidden="true">·</span>
-                    <span>План дня: {todayStats?.planMinutes ?? 0} мин</span>
+                    <span>{t('progress.planMin', { mins: todayStats?.planMinutes ?? 0 })}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Серия: {weeklyActivity.currentStreak} дн.</span>
+                    <span>{t('progress.streakDays', { days: weeklyActivity.currentStreak })}</span>
                   </div>
                 </div>
               </div>
@@ -1927,7 +1915,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 {goalSavedNotice && (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    Цель обновлена
+                    {t('progress.goalUpdated')}
                   </span>
                 )}
                 <button
@@ -1940,7 +1928,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Settings className="w-3.5 h-3.5 shrink-0" />
-                  Goal Setting
+                  {t('progress.goalSettingBtn')}
                 </button>
               </div>
             </div>
@@ -1952,7 +1940,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-slate-600 mr-1">
-                    Дневная цель (мин):
+                    {t('progress.goalInputLabel')}
                   </span>
                   <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                     {[15, 30, 45, 60, 90, 120].map((preset) => (
@@ -1966,7 +1954,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {preset}м
+                        {preset}{t('progress.minutesShortUnit')}
                       </button>
                     ))}
                   </div>
@@ -1976,7 +1964,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     min={5}
                     max={120}
                     step={5}
-                    aria-label="Дневная цель в минутах"
+                    aria-label={t('progress.goalInputAria')}
                     value={goalDraftMinutes}
                     onChange={(e) => setGoalDraftMinutes(Number(e.target.value))}
                     className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-200 rounded-lg bg-white text-slate-900"
@@ -1990,7 +1978,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       onClick={onOpenGoalSettings}
                       className="px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      Все настройки →
+                      {t('progress.allSettingsLink')}
                     </button>
                   )}
                   <button
@@ -1998,7 +1986,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     onClick={() => setGoalEditorOpen(false)}
                     className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Отмена
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="submit"
@@ -2006,7 +1994,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {isSavingGoal && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    Сохранить
+                    {t('common.save')}
                   </button>
                 </div>
               </form>
@@ -2017,24 +2005,24 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       {/* Weekly Activity & Streak Progression Bar Chart */}
       <section
-        aria-label="Недельная активность и прогрессия серии"
+        aria-label={t('progress.weeklyAria')}
         className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold text-slate-900">
-                Недельная активность и прогрессия Streak
+                {t('progress.weeklyTitle')}
               </h2>
               {weeklyActivity.currentStreak > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-xs font-mono tabular-nums font-semibold text-[#FF4B3A]">
-                  <Flame className="w-3.5 h-3.5" />
-                  {weeklyActivity.currentStreak} дн. подряд
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-xs font-mono tabular-nums font-semibold text-[var(--color-action-text)]">
+                  <Flame className="w-3.5 h-3.5 text-[#FF4B3A]" />
+                  {t('progress.weeklyStreakBadge', { days: weeklyActivity.currentStreak })}
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Ежедневное время занятий по модулям (Writing, Speaking, План дня) и рост вашей непрерывной серии за последние 7 дней.
+              {t('progress.weeklySubtitle')}
             </p>
           </div>
 
@@ -2042,33 +2030,33 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
               <p className="text-[11px] text-slate-500 flex items-center gap-1">
                 <Clock className="w-3 h-3 text-blue-700" />
-                За 7 дней
+                {t('progress.last7Days')}
               </p>
               <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                 {weeklyActivity.totalWeekMinutes >= 60
-                  ? `${Math.floor(weeklyActivity.totalWeekMinutes / 60)}ч ${weeklyActivity.totalWeekMinutes % 60}м`
-                  : `${weeklyActivity.totalWeekMinutes} мин`}
+                  ? `${Math.floor(weeklyActivity.totalWeekMinutes / 60)}${t('progress.hourShortUnit')} ${weeklyActivity.totalWeekMinutes % 60}${t('progress.minutesShortUnit')}`
+                  : `${weeklyActivity.totalWeekMinutes} ${t('progress.minShortUnit')}`}
               </p>
             </div>
             <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
-              <p className="text-[11px] text-slate-500">В среднем</p>
+              <p className="text-[11px] text-slate-500">{t('progress.averagePerDay')}</p>
               <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
-                {weeklyActivity.avgMinutes} мин/д
+                {weeklyActivity.avgMinutes} {t('progress.minShortUnit')}/{t('progress.streakDayAxisUnit')}
               </p>
             </div>
             <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
               <p className="text-[11px] text-slate-500 flex items-center gap-1">
                 <Target className="w-3 h-3 text-emerald-700" />
-                Цель ({weeklyActivity.dailyGoalMinutes}м)
+                {t('progress.goalTarget', { mins: weeklyActivity.dailyGoalMinutes })}
               </p>
               <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
-                {weeklyActivity.goalMetDays}/7 дн.
+                {t('progress.daysFraction', { done: weeklyActivity.goalMetDays })}
               </p>
             </div>
             <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
               <p className="text-[11px] text-slate-500 flex items-center gap-1">
                 <Flame className="w-3 h-3 text-[#FF4B3A]" />
-                Активных дней
+                {t('progress.activeDays')}
               </p>
               <p className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                 {weeklyActivity.activeDaysCount}/7
@@ -2089,15 +2077,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-[#6366f1]" />
-              План дня
+              {t('progress.legendPlanDay')}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3 h-0.5 bg-[#FF4B3A]" />
-              Прогрессия Streak (дн.)
+              {t('progress.legendStreakLine')}
             </span>
           </div>
           <span className="text-[11px] font-mono tabular-nums text-amber-700">
-            Пунктир: цель дня {weeklyActivity.dailyGoalMinutes} мин
+            {t('progress.dashedGoalHint', { mins: weeklyActivity.dailyGoalMinutes })}
           </span>
         </div>
 
@@ -2118,7 +2106,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <YAxis
                 yAxisId="minutes"
                 domain={[0, Math.ceil(weeklyActivity.maxMinutes / 15) * 15]}
-                tickFormatter={(v: number) => `${v}м`}
+                tickFormatter={(v: number) => `${v}${t('progress.minutesShortUnit')}`}
                 tick={{ fontSize: 11, fill: '#64748b' }}
                 axisLine={false}
                 tickLine={false}
@@ -2128,8 +2116,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 orientation="right"
                 allowDecimals={false}
                 domain={[0, Math.max(7, weeklyActivity.maxStreakInWeek + 1)]}
-                tickFormatter={(v: number) => `${v}д`}
-                tick={{ fontSize: 11, fill: '#FF4B3A' }}
+                tickFormatter={(v: number) => `${v}${t('progress.streakDayAxisUnit')}`}
+                tick={{ fontSize: 11, fill: '#D42817' }}
                 axisLine={false}
                 tickLine={false}
               />
@@ -2139,7 +2127,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 stroke="#d97706"
                 strokeDasharray="4 4"
                 label={{
-                  value: `Цель ${weeklyActivity.dailyGoalMinutes}м`,
+                  value: t('progress.refGoalLabel', { mins: weeklyActivity.dailyGoalMinutes }),
                   position: 'insideTopRight',
                   fill: '#b45309',
                   fontSize: 10,
@@ -2158,15 +2146,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         </span>
                         {pt.isToday && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                            Сегодня
+                            {t('progress.today')}
                           </span>
                         )}
                       </div>
                       <div className="space-y-1 pt-1 border-t border-slate-100">
                         <div className="flex items-center justify-between gap-4">
-                          <span className="text-slate-600">Всего занятий</span>
+                          <span className="text-slate-600">{t('progress.totalStudyTooltip')}</span>
                           <span className="font-mono tabular-nums font-bold text-slate-900">
-                            {pt.totalMinutes} мин ({pt.goalPercent}%)
+                            {pt.totalMinutes} {t('progress.minShortUnit')} ({pt.goalPercent}%)
                           </span>
                         </div>
                         {pt.writingMinutes > 0 && (
@@ -2176,7 +2164,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               Writing
                             </span>
                             <span className="font-mono tabular-nums text-slate-800">
-                              {pt.writingMinutes} мин
+                              {pt.writingMinutes} {t('progress.minShortUnit')}
                             </span>
                           </div>
                         )}
@@ -2187,7 +2175,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               Speaking
                             </span>
                             <span className="font-mono tabular-nums text-slate-800">
-                              {pt.speakingMinutes} мин
+                              {pt.speakingMinutes} {t('progress.minShortUnit')}
                             </span>
                           </div>
                         )}
@@ -2195,25 +2183,25 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           <div className="flex items-center justify-between gap-4">
                             <span className="flex items-center gap-1.5 text-slate-600">
                               <span className="w-2 h-2 rounded-xs bg-[#6366f1]" />
-                              План дня
+                              {t('progress.legendPlanDay')}
                             </span>
                             <span className="font-mono tabular-nums text-slate-800">
-                              {pt.planMinutes} мин
+                              {pt.planMinutes} {t('progress.minShortUnit')}
                             </span>
                           </div>
                         )}
                       </div>
                       <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-3">
-                        <span className="inline-flex items-center gap-1 text-[#FF4B3A] font-semibold">
-                          <Flame className="w-3.5 h-3.5" />
-                          Streak: {pt.streakDays} дн.
+                        <span className="inline-flex items-center gap-1 text-[var(--color-action-text)] font-semibold">
+                          <Flame className="w-3.5 h-3.5 text-[#FF4B3A]" />
+                          {t('progress.streakLabel', { days: pt.streakDays })}
                         </span>
                         <span
                           className={`text-[11px] font-medium ${
                             pt.goalReached ? 'text-emerald-700' : 'text-slate-500'
                           }`}
                         >
-                          {pt.goalReached ? 'Цель выполнена' : 'В процессе'}
+                          {pt.goalReached ? t('progress.goalDoneLabel') : t('progress.goalInProgressLabel')}
                         </span>
                       </div>
                     </div>
@@ -2224,7 +2212,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 yAxisId="minutes"
                 dataKey="writingMinutes"
                 stackId="study"
-                name="Writing (мин)"
+                name={t('progress.chartSeriesWriting')}
                 fill="#1d4ed8"
                 radius={[0, 0, 0, 0]}
                 maxBarSize={40}
@@ -2233,7 +2221,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 yAxisId="minutes"
                 dataKey="speakingMinutes"
                 stackId="study"
-                name="Speaking (мин)"
+                name={t('progress.chartSeriesSpeaking')}
                 fill="#0f766e"
                 radius={[0, 0, 0, 0]}
                 maxBarSize={40}
@@ -2242,7 +2230,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 yAxisId="minutes"
                 dataKey="planMinutes"
                 stackId="study"
-                name="План дня (мин)"
+                name={t('progress.chartSeriesPlan')}
                 fill="#6366f1"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={40}
@@ -2251,7 +2239,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 yAxisId="streak"
                 type="monotone"
                 dataKey="streakDays"
-                name="Streak (дн.)"
+                name={t('progress.chartSeriesStreak')}
                 stroke="#FF4B3A"
                 strokeWidth={2.5}
                 dot={{ r: 4, fill: '#ffffff', stroke: '#FF4B3A', strokeWidth: 2 }}
@@ -2279,7 +2267,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               >
                 <p className="text-[10px] font-semibold uppercase truncate">{day.dayLabel}</p>
                 <p className="text-[11px] font-mono tabular-nums font-bold mt-0.5">
-                  {day.totalMinutes > 0 ? `${day.totalMinutes}м` : '—'}
+                  {day.totalMinutes > 0 ? `${day.totalMinutes}${t('progress.minutesShortUnit')}` : '—'}
                 </p>
               </div>
             ))}
@@ -2287,23 +2275,23 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
           <p className="text-xs text-slate-600 sm:text-right max-w-xs">
             {weeklyActivity.totalWeekMinutes === 0 ? (
-              'Завершите любую тренировку или шаг Учебного плана сегодня, чтобы запустить серию.'
+              t('progress.motivateStart')
             ) : weeklyActivity.days[weeklyActivity.days.length - 1]?.goalReached ? (
               <span className="text-emerald-700 font-medium">
-                Отличная дисциплина! Сегодняшняя цель выполнена, серия составляет {weeklyActivity.currentStreak} дн.
+                {t('progress.motivateComplete', { days: weeklyActivity.currentStreak })}
               </span>
             ) : (
               <>
-                Осталось{' '}
+                {t('progress.motivateRemainingPre')}{' '}
                 <span className="font-mono tabular-nums font-semibold text-slate-900">
                   {Math.max(
                     0,
                     weeklyActivity.dailyGoalMinutes -
                       (weeklyActivity.days[weeklyActivity.days.length - 1]?.totalMinutes ?? 0)
                   )}{' '}
-                  мин
+                  {t('progress.minShortUnit')}
                 </span>{' '}
-                сегодня, чтобы закрыть дневную цель и укрепить серию.
+                {t('progress.motivateRemainingPost')}
               </>
             )}
           </p>
@@ -2325,7 +2313,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           monthCells.find((c) => c.isToday) ??
           null;
 
-        const weekdayCols = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+        const weekdayCols = t('progress.weekdaysShort', { returnObjects: true }) as string[];
         const halfGoal = Math.round(weeklyActivity.dailyGoalMinutes * 0.5);
         const stretchGoal = Math.round(weeklyActivity.dailyGoalMinutes * 1.5);
 
@@ -2350,7 +2338,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         return (
           <section
-            aria-label="Недельная карта активности за последний месяц (Weekly Activity Heatmap)"
+            aria-label={t('progress.monthHeatmapAria')}
             className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
           >
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -2358,44 +2346,44 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
                   <h2 className="text-base font-semibold text-slate-900">
-                    Недельная карта активности за месяц (Weekly Activity Heatmap)
+                    {t('progress.monthHeatmapTitle')}
                   </h2>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Ежедневные минуты практики за последние 30 дней по неделям · дневная цель:{' '}
+                  {t('progress.monthHeatmapSubtitle')}{' '}
                   <span className="font-mono tabular-nums font-medium text-slate-700">
-                    {weeklyActivity.dailyGoalMinutes} мин
+                    {weeklyActivity.dailyGoalMinutes} {t('progress.minShortUnit')}
                   </span>
                 </p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs shrink-0">
                 <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                  <p className="text-[10px] text-slate-500">За 30 дней</p>
+                  <p className="text-[10px] text-slate-500">{t('progress.last30Days')}</p>
                   <p className="font-bold font-mono tabular-nums text-slate-900">
                     {weeklyActivity.recentMonthTotalMinutes >= 60
-                      ? `${Math.floor(weeklyActivity.recentMonthTotalMinutes / 60)}ч ${
+                      ? `${Math.floor(weeklyActivity.recentMonthTotalMinutes / 60)}${t('progress.hourShortUnit')} ${
                           weeklyActivity.recentMonthTotalMinutes % 60
-                        }м`
-                      : `${weeklyActivity.recentMonthTotalMinutes} мин`}
+                        }${t('progress.minutesShortUnit')}`
+                      : `${weeklyActivity.recentMonthTotalMinutes} ${t('progress.minShortUnit')}`}
                   </p>
                 </div>
                 <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                  <p className="text-[10px] text-slate-500">Активных дней</p>
+                  <p className="text-[10px] text-slate-500">{t('progress.activeDays30')}</p>
                   <p className="font-bold font-mono tabular-nums text-slate-900">
                     {weeklyActivity.recentMonthActiveDays}/30
                   </p>
                 </div>
                 <div className="px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
-                  <p className="text-[10px] text-emerald-800">Цель закрыта</p>
+                  <p className="text-[10px] text-emerald-800">{t('progress.goalMet')}</p>
                   <p className="font-bold font-mono tabular-nums text-emerald-900">
-                    {weeklyActivity.recentMonthGoalDays} дн.
+                    {weeklyActivity.recentMonthGoalDays} {t('progress.dayShortUnit')}
                   </p>
                 </div>
                 <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                  <p className="text-[10px] text-slate-500">Среднее в день</p>
+                  <p className="text-[10px] text-slate-500">{t('progress.avgPerDay')}</p>
                   <p className="font-bold font-mono tabular-nums text-slate-900">
-                    {weeklyActivity.recentMonthAvgMinutes} мин
+                    {weeklyActivity.recentMonthAvgMinutes} {t('progress.minShortUnit')}
                   </p>
                 </div>
               </div>
@@ -2406,13 +2394,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <div className="min-w-[640px] space-y-2">
                 {/* Column Headers */}
                 <div className="grid grid-cols-[96px_repeat(7,minmax(0,1fr))_88px] gap-2 items-center text-[11px] font-semibold text-slate-500 px-0.5">
-                  <span>Неделя</span>
+                  <span>{t('progress.weekCol')}</span>
                   {weekdayCols.map((dayName) => (
                     <span key={dayName} className="text-center">
                       {dayName}
                     </span>
                   ))}
-                  <span className="text-right">Итого</span>
+                  <span className="text-right">{t('progress.totalCol')}</span>
                 </div>
 
                 {/* Week Rows */}
@@ -2435,7 +2423,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     >
                       <div className="text-[11px] text-slate-500 leading-tight pr-1">
                         <p className="font-semibold text-slate-700">
-                          Нед. {weekIdx + 1}
+                          {t('progress.weekNum', { num: weekIdx + 1 })}
                         </p>
                         <p className="text-[10px] font-mono tabular-nums truncate">
                           {wk.rangeLabel}
@@ -2463,12 +2451,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                             title={
                               outOfWindow
                                 ? undefined
-                                : `${cell.fullDate}: ${cell.totalMinutes} мин (${cell.goalPercent}% цели)`
+                                : t('progress.monthTileTitle', { date: cell.fullDate, mins: cell.totalMinutes, pct: cell.goalPercent })
                             }
                             aria-label={
                               outOfWindow
                                 ? undefined
-                                : `${cell.fullDate}: ${cell.totalMinutes} минут практики`
+                                : t('progress.monthTileAria', { date: cell.fullDate, mins: cell.totalMinutes })
                             }
                             className={`h-14 rounded-lg px-2 py-1.5 flex flex-col items-start justify-between transition-colors ${getMonthTileStyle(
                               cell
@@ -2491,8 +2479,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               {outOfWindow
                                 ? '—'
                                 : cell.totalMinutes > 0
-                                ? `${cell.totalMinutes}м`
-                                : '0м'}
+                                ? `${cell.totalMinutes}${t('progress.minutesShortUnit')}`
+                                : `0${t('progress.minutesShortUnit')}`}
                             </span>
                           </button>
                         );
@@ -2500,10 +2488,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
                       <div className="text-right font-mono tabular-nums leading-tight pl-1">
                         <p className="text-xs font-semibold text-slate-900">
-                          {weekTotalMin} мин
+                          {weekTotalMin} {t('progress.minShortUnit')}
                         </p>
                         <p className="text-[10px] text-slate-500">
-                          {weekActiveCount}/{validWeekDays.length} дн.
+                          {weekActiveCount}/{validWeekDays.length} {t('progress.dayShortUnit')}
                         </p>
                       </div>
                     </div>
@@ -2518,17 +2506,17 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 <div className="text-xs text-slate-700 flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-slate-900 capitalize">
                     {inspectedCell.fullDate}
-                    {inspectedCell.isToday ? ' (сегодня)' : ''}
+                    {inspectedCell.isToday ? t('progress.todayParen') : ''}
                   </span>
                   <span className="text-slate-400">·</span>
                   <span className="font-mono tabular-nums font-medium text-slate-900">
-                    {inspectedCell.totalMinutes} мин ({inspectedCell.goalPercent}% цели)
+                    {t('progress.goalPct', { mins: inspectedCell.totalMinutes, pct: inspectedCell.goalPercent })}
                   </span>
                   {inspectedCell.writingMinutes > 0 && (
                     <>
                       <span className="text-slate-400">·</span>
                       <span className="font-mono tabular-nums">
-                        Writing {inspectedCell.writingMinutes}м
+                        Writing {inspectedCell.writingMinutes}{t('progress.minutesShortUnit')}
                       </span>
                     </>
                   )}
@@ -2536,7 +2524,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <>
                       <span className="text-slate-400">·</span>
                       <span className="font-mono tabular-nums">
-                        Speaking {inspectedCell.speakingMinutes}м
+                        Speaking {inspectedCell.speakingMinutes}{t('progress.minutesShortUnit')}
                       </span>
                     </>
                   )}
@@ -2544,7 +2532,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <>
                       <span className="text-slate-400">·</span>
                       <span className="font-mono tabular-nums">
-                        План {inspectedCell.planMinutes}м
+                        {t('progress.planShort', { mins: inspectedCell.planMinutes })}
                       </span>
                     </>
                   )}
@@ -2553,7 +2541,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       <span className="text-slate-400">·</span>
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Цель выполнена
+                        {t('progress.goalDoneLabel')}
                       </span>
                     </>
                   )}
@@ -2563,25 +2551,25 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               )}
 
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 shrink-0 font-mono tabular-nums">
-                <span>0м</span>
+                <span>0{t('progress.minutesShortUnit')}</span>
                 <span className="w-3.5 h-3.5 rounded-[3px] bg-slate-50 border border-slate-200" />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-50 border border-emerald-200"
-                  title={`1–${Math.max(1, halfGoal - 1)} мин`}
+                  title={`1–${Math.max(1, halfGoal - 1)} ${t('progress.minShortUnit')}`}
                 />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-200 border border-emerald-300"
-                  title={`${halfGoal}–${weeklyActivity.dailyGoalMinutes - 1} мин`}
+                  title={`${halfGoal}–${weeklyActivity.dailyGoalMinutes - 1} ${t('progress.minShortUnit')}`}
                 />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 border border-emerald-600"
-                  title={`${weeklyActivity.dailyGoalMinutes}–${stretchGoal - 1} мин`}
+                  title={`${weeklyActivity.dailyGoalMinutes}–${stretchGoal - 1} ${t('progress.minShortUnit')}`}
                 />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-700 border border-emerald-800"
-                  title={`${stretchGoal}+ мин`}
+                  title={`${stretchGoal}+ ${t('progress.minShortUnit')}`}
                 />
-                <span>{stretchGoal}+м</span>
+                <span>{stretchGoal}+{t('progress.minutesShortUnit')}</span>
               </div>
             </div>
           </section>
@@ -2638,7 +2626,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           return 'bg-slate-100 border border-slate-200/80';
         };
 
-        const weekdayRows = ['Пн', '', 'Ср', '', 'Пт', '', 'Вс'];
+        const weekdayRows = t('progress.weekdaysSparse', { returnObjects: true }) as string[];
         const halfGoal = Math.round(weeklyActivity.dailyGoalMinutes * 0.5);
         const stretchGoal = Math.round(weeklyActivity.dailyGoalMinutes * 1.5);
         const cellSizeClass = heatmapRange === 'year' ? 'w-3.5 h-3.5 rounded-[3px]' : 'w-4 h-4 rounded-[4px]';
@@ -2647,7 +2635,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         return (
           <section
-            aria-label="Годовая карта активности (Activity Heatmap)"
+            aria-label={t('progress.annualAria')}
             className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
           >
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -2655,35 +2643,37 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
                   <h2 className="text-base font-semibold text-slate-900">
-                    Карта ежедневной активности (Activity Heatmap)
+                    {t('progress.annualTitle')}
                   </h2>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Интенсивность заливки показывает ежедневный объём практики относительно цели ({weeklyActivity.dailyGoalMinutes} мин/день) за{' '}
-                  {heatmapRange === 'year' ? 'последний год (365 дней)' : 'последние 12 недель'}.
+                  {t('progress.annualSubtitleFull', {
+                    goal: weeklyActivity.dailyGoalMinutes,
+                    period: heatmapRange === 'year' ? t('progress.annualSubYear') : t('progress.annualSub12w'),
+                  })}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 shrink-0">
                 <div className="grid grid-cols-3 gap-2.5 text-xs">
                   <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                    <p className="text-[10px] text-slate-500">Объём практики</p>
+                    <p className="text-[10px] text-slate-500">{t('progress.practiceVolume')}</p>
                     <p className="font-bold font-mono tabular-nums text-slate-900">
                       {totalPeriodMinutes >= 60
-                        ? `${Math.floor(totalPeriodMinutes / 60)}ч ${totalPeriodMinutes % 60}м`
-                        : `${totalPeriodMinutes} мин`}
+                        ? `${Math.floor(totalPeriodMinutes / 60)}${t('progress.hourShortUnit')} ${totalPeriodMinutes % 60}${t('progress.minutesShortUnit')}`
+                        : `${totalPeriodMinutes} ${t('progress.minShortUnit')}`}
                     </p>
                   </div>
                   <div className="px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
-                    <p className="text-[10px] text-emerald-800">Дней с целью</p>
+                    <p className="text-[10px] text-emerald-800">{t('progress.goalDays')}</p>
                     <p className="font-bold font-mono tabular-nums text-emerald-900">
                       {periodGoalDays}/{periodDaysTotal}
                     </p>
                   </div>
                   <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                    <p className="text-[10px] text-slate-500">Активных / Серия</p>
+                    <p className="text-[10px] text-slate-500">{t('progress.activeSlashStreak')}</p>
                     <p className="font-bold font-mono tabular-nums text-slate-900">
-                      {periodActiveDays}д · <span className="text-[#FF4B3A]">{weeklyActivity.longestStreak}д</span>
+                      {periodActiveDays}{t('progress.streakDayAxisUnit')} · <span className="text-[var(--color-action-text)]">{weeklyActivity.longestStreak}{t('progress.streakDayAxisUnit')}</span>
                     </p>
                   </div>
                 </div>
@@ -2698,7 +2688,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    За год (365д)
+                    {t('progress.rangeYear')}
                   </button>
                   <button
                     type="button"
@@ -2709,7 +2699,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    12 недель
+                    {t('progress.range12w')}
                   </button>
                 </div>
               </div>
@@ -2767,16 +2757,22 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                             title={
                               outOfWindow
                                 ? undefined
-                                : `${cell.fullDate}: ${cell.totalMinutes} мин (${cell.goalPercent}% цели)${
-                                    cell.goalReached ? ' · Цель выполнена!' : ''
-                                  }${cell.streakDays > 0 ? ` · Streak: ${cell.streakDays} дн.` : ''}`
+                                : t('progress.heatmapTileTitle', {
+                                    date: cell.fullDate,
+                                    mins: cell.totalMinutes,
+                                    pct: cell.goalPercent,
+                                    done: cell.goalReached ? t('progress.heatmapTileDoneSuffix') : '',
+                                    streak: cell.streakDays > 0 ? t('progress.heatmapTileStreakSuffix', { days: cell.streakDays }) : '',
+                                  })
                             }
                             aria-label={
                               outOfWindow
                                 ? undefined
-                                : `${cell.fullDate}: ${cell.totalMinutes} минут практики, ${
-                                    cell.goalReached ? 'цель выполнена' : 'цель не закрыта'
-                                  }`
+                                : t('progress.heatmapTileAria', {
+                                    date: cell.fullDate,
+                                    mins: cell.totalMinutes,
+                                    status: cell.goalReached ? t('progress.heatmapStatusDone') : t('progress.heatmapStatusNotDone'),
+                                  })
                             }
                             className={`${cellSizeClass} transition-transform ${getCellClass(
                               cell
@@ -2805,39 +2801,39 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   <div>
                     <p className="font-semibold text-slate-900 capitalize">
                       {activeCell.fullDate}
-                      {activeCell.isToday ? ' · Сегодня' : ''}
+                      {activeCell.isToday ? ` · ${t('progress.today')}` : ''}
                     </p>
                     <p className="text-[11px] text-slate-600 font-mono tabular-nums mt-0.5">
                       {activeCell.totalMinutes > 0 ? (
                         <>
-                          {activeCell.totalMinutes} / {weeklyActivity.dailyGoalMinutes} мин (
+                          {activeCell.totalMinutes} / {weeklyActivity.dailyGoalMinutes} {t('progress.minShortUnit')} (
                           {activeCell.goalPercent}%)
                           {activeCell.writingMinutes > 0
-                            ? ` · Writing ${activeCell.writingMinutes}м`
+                            ? ` · Writing ${activeCell.writingMinutes}${t('progress.minutesShortUnit')}`
                             : ''}
                           {activeCell.speakingMinutes > 0
-                            ? ` · Speaking ${activeCell.speakingMinutes}м`
+                            ? ` · Speaking ${activeCell.speakingMinutes}${t('progress.minutesShortUnit')}`
                             : ''}
                           {activeCell.planMinutes > 0
-                            ? ` · План ${activeCell.planMinutes}м`
+                            ? ` · ${t('progress.planShort', { mins: activeCell.planMinutes })}`
                             : ''}
                           {activeCell.streakDays > 0
-                            ? ` · Серия ${activeCell.streakDays} дн.`
+                            ? ` · ${t('progress.streakDays', { days: activeCell.streakDays })}`
                             : ''}
                         </>
                       ) : (
-                        `Нет практики · дневная цель ${weeklyActivity.dailyGoalMinutes} мин`
+                        t('progress.noPractice', { mins: weeklyActivity.dailyGoalMinutes })
                       )}
                     </p>
                   </div>
                   {activeCell.goalReached ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-semibold whitespace-nowrap">
                       <CheckCircle2 className="w-3 h-3" />
-                      Цель выполнена
+                      {t('progress.goalDoneLabel')}
                     </span>
                   ) : activeCell.totalMinutes > 0 ? (
                     <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold whitespace-nowrap">
-                      В процессе ({activeCell.goalPercent}%)
+                      {t('progress.inProgressPct', { pct: activeCell.goalPercent })}
                     </span>
                   ) : null}
                 </div>
@@ -2847,29 +2843,29 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
               {/* Intensity Legend */}
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 shrink-0">
-                <span>Меньше</span>
+                <span>{t('progress.less')}</span>
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-slate-100 border border-slate-200"
-                  title="0 мин — нет активности"
+                  title={t('progress.legend0')}
                 />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-100 border border-emerald-200"
-                  title={`1–${Math.max(1, halfGoal - 1)} мин (<50% цели)`}
+                  title={t('progress.legendLt50', { max: Math.max(1, halfGoal - 1) })}
                 />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-300 border border-emerald-400/60"
-                  title={`${halfGoal}–${weeklyActivity.dailyGoalMinutes - 1} мин (50–99% цели)`}
+                  title={t('progress.legend50_99', { min: halfGoal, max: weeklyActivity.dailyGoalMinutes - 1 })}
                 />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-500 border border-emerald-600/60"
-                  title={`${weeklyActivity.dailyGoalMinutes}–${stretchGoal - 1} мин (Цель дня выполнена)`}
+                  title={t('progress.legendMet', { min: weeklyActivity.dailyGoalMinutes, max: stretchGoal - 1 })}
                 />
                 <span
                   className="w-3.5 h-3.5 rounded-[3px] bg-emerald-700 border border-emerald-800/70"
-                  title={`${stretchGoal}+ мин (150%+ от цели)`}
+                  title={t('progress.legend150', { min: stretchGoal })}
                 />
                 <span className="text-emerald-800 font-medium">
-                  Больше ({stretchGoal}+м)
+                  {t('progress.more', { mins: stretchGoal })}
                 </span>
               </div>
             </div>
@@ -2879,7 +2875,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       {/* Band Trendline (Estimated IELTS Band vs Target Band) */}
       <section
-        aria-label="График тренда IELTS Band Score (Band Trendline)"
+        aria-label={t('progress.trendAria')}
         className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -2887,20 +2883,20 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-blue-700 shrink-0" />
               <h2 className="text-base font-semibold text-slate-900">
-                Band Trendline — Прогресс к целевому баллу (Band {bandTrendlineStats.targetBand.toFixed(1)})
+                {t('progress.trendTitle', { target: bandTrendlineStats.targetBand.toFixed(1) })}
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Динамика вашего расчётного IELTS Writing Band по последним проверкам эссе, линия тренда и ориентир целевого балла.
+              {t('progress.trendSubtitle')}
             </p>
           </div>
 
           <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 self-start">
             {(
               [
-                { id: '10', label: 'Последние 10' },
-                { id: '20', label: 'Последние 20' },
-                { id: 'all', label: `Все (${bandTrendlineStats.totalSubmissions})` },
+                { id: '10', label: t('progress.windowLast10') },
+                { id: '20', label: t('progress.windowLast20') },
+                { id: 'all', label: t('progress.windowAll', { count: bandTrendlineStats.totalSubmissions }) },
               ] as const
             ).map((opt) => (
               <button
@@ -2925,7 +2921,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="inline-flex items-center gap-1 text-slate-500 mr-1">
                 <Cpu className="w-3.5 h-3.5" />
-                Модель оценки:
+                {t('progress.evalModelLabel')}
               </span>
               {bandTrendlineStats.availableModels.length > 1 && (
                 <button
@@ -2937,7 +2933,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-white'
                   }`}
                 >
-                  Все ({bandTrendlineStats.availableModels.reduce((s, m) => s + m.count, 0)})
+                  {t('progress.allModels', { count: bandTrendlineStats.availableModels.reduce((s, m) => s + m.count, 0) })}
                 </button>
               )}
               {bandTrendlineStats.availableModels.map((m) => (
@@ -2964,10 +2960,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold">
-                Обнаружены оценки от разных моделей ИИ ({bandTrendlineStats.availableModels.map((m) => m.model).join(', ')})
+                {t('progress.mixedModelsWarnTitle', { models: bandTrendlineStats.availableModels.map((m) => m.model).join(', ') })}
               </p>
               <p className="text-amber-800 mt-0.5">
-                Баллы разных движков и версий моделей несопоставимы напрямую. Линия тренда и дельта прогресса скрыты — выберите одну модель выше, чтобы видеть чистый тренд.
+                {t('progress.mixedModelsWarnDesc')}
               </p>
             </div>
           </div>
@@ -2976,7 +2972,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         {bandTrendlineStats.points.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-              <p className="text-[11px] text-slate-500">Последний Band</p>
+              <p className="text-[11px] text-slate-500">{t('progress.latestBand')}</p>
               <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                 {bandTrendlineStats.latestBand?.toFixed(1) ?? '—'}
                 {bandTrendlineStats.netDelta !== null && (
@@ -3000,7 +2996,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
               <p className="text-[11px] text-emerald-800 flex items-center gap-1">
                 <Target className="w-3 h-3 shrink-0" />
-                Целевой Band
+                {t('progress.targetBand')}
               </p>
               <p className="text-base font-bold font-mono tabular-nums text-emerald-900 mt-0.5">
                 {bandTrendlineStats.targetBand.toFixed(1)}
@@ -3008,14 +3004,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-              <p className="text-[11px] text-slate-500">Дистанция до цели</p>
+              <p className="text-[11px] text-slate-500">{t('progress.gapToTarget')}</p>
               <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                 {bandTrendlineStats.gapToTarget === null ? (
                   '—'
                 ) : bandTrendlineStats.gapToTarget <= 0 ? (
                   <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    Цель достигнута
+                    {t('progress.goalAchieved')}
                   </span>
                 ) : (
                   `+${bandTrendlineStats.gapToTarget.toFixed(1)} Band`
@@ -3024,7 +3020,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-              <p className="text-[11px] text-slate-500">Средний / Лучший</p>
+              <p className="text-[11px] text-slate-500">{t('progress.avgAndBest')}</p>
               <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                 {bandTrendlineStats.avgBand?.toFixed(1) ?? '—'} /{' '}
                 {bandTrendlineStats.bestBand?.toFixed(1) ?? '—'}
@@ -3037,17 +3033,17 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           <div className="flex flex-wrap items-center gap-4">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3 h-0.5 bg-[#1d4ed8]" />
-              Расчётный IELTS Band эссе
+              {t('progress.legendEssayBand')}
             </span>
             {!bandTrendlineStats.hasMixedModels && (
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-0.5 border-t-2 border-dashed border-[#FF4B3A]" />
-                Линия тренда (Trendline)
+                {t('progress.legendTrendline')}
               </span>
             )}
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3 h-0.5 border-t-2 border-dashed border-[#059669]" />
-              Целевой балл ({bandTrendlineStats.targetBand.toFixed(1)})
+              {t('progress.legendTargetBand', { target: bandTrendlineStats.targetBand.toFixed(1) })}
             </span>
           </div>
 
@@ -3055,7 +3051,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             bandTrendlineStats.points.length >= 2 &&
             bandTrendlineStats.slopePerEssay !== null && (
               <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                Наклон тренда:{' '}
+                {t('progress.trendSlopeLabel')}{' '}
                 <span
                   className={
                     bandTrendlineStats.slopePerEssay > 0
@@ -3068,7 +3064,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   {bandTrendlineStats.slopePerEssay > 0
                     ? `+${bandTrendlineStats.slopePerEssay.toFixed(2)}`
                     : bandTrendlineStats.slopePerEssay.toFixed(2)}{' '}
-                  Band / эссе
+                  {t('progress.bandPerEssay')}
                 </span>
               </span>
             )}
@@ -3077,11 +3073,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         {bandTrendlineStats.points.length === 0 ? (
           <div className="py-12 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
             <p className="text-sm font-medium text-slate-800">
-              График Band Trendline появится после первой проверенной работы Writing
+              {t('progress.trendEmptyTitle')}
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Отправьте эссе на оценку, чтобы отслеживать динамику вашего балла на фоне цели Band{' '}
-              {bandTrendlineStats.targetBand.toFixed(1)}.
+              {t('progress.trendEmptyDesc', { target: bandTrendlineStats.targetBand.toFixed(1) })}
             </p>
           </div>
         ) : (
@@ -3118,7 +3113,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   strokeWidth={1.75}
                   strokeDasharray="5 4"
                   label={{
-                    value: `Цель ${bandTrendlineStats.targetBand.toFixed(1)}`,
+                    value: t('progress.targetRefLabel', { target: bandTrendlineStats.targetBand.toFixed(1) }),
                     position: 'insideTopRight',
                     fill: '#047857',
                     fontSize: 11,
@@ -3139,12 +3134,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           {pt.indexLabel} · {pt.fullDate} · {pt.taskScopeLabel}
                         </p>
                         <p className="text-[10px] font-mono text-slate-500">
-                          Модель: {pt.modelUsed}
+                          {t('progress.modelPrefix', { model: pt.modelUsed })}
                           {pt.promptVersion ? ` (${pt.promptVersion})` : ''}
                         </p>
                         <div className="pt-1.5 border-t border-slate-100 space-y-1">
                           <div className="flex items-center justify-between gap-4">
-                            <span className="text-slate-600">Оценка эссе</span>
+                            <span className="text-slate-600">{t('progress.essayScoreLabel')}</span>
                             <span className="font-mono tabular-nums font-bold text-blue-700">
                               Band {pt.estimatedBand.toFixed(1)}
                               {typeof pt.bandLow === 'number' && typeof pt.bandHigh === 'number'
@@ -3154,15 +3149,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           </div>
                           {pt.trendBand !== null && (
                             <div className="flex items-center justify-between gap-4">
-                              <span className="text-slate-600">Линия тренда</span>
-                              <span className="font-mono tabular-nums font-semibold text-[#FF4B3A]">
+                              <span className="text-slate-600">{t('progress.trendlineLabel')}</span>
+                              <span className="font-mono tabular-nums font-semibold text-[var(--color-action-text)]">
                                 {pt.trendBand.toFixed(1)}
                               </span>
                             </div>
                           )}
                           <div className="flex items-center justify-between gap-4">
                             <span className="text-slate-600">
-                              К цели ({pt.targetBand.toFixed(1)})
+                              {t('progress.toTargetLabel', { target: pt.targetBand.toFixed(1) })}
                             </span>
                             <span
                               className={`font-mono tabular-nums font-semibold ${
@@ -3170,7 +3165,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               }`}
                             >
                               {pt.deltaToTarget >= 0
-                                ? `+${pt.deltaToTarget.toFixed(1)} (достигнута)`
+                                ? `+${pt.deltaToTarget.toFixed(1)} ${t('progress.achievedParen')}`
                                 : `${pt.deltaToTarget.toFixed(1)}`}
                             </span>
                           </div>
@@ -3182,7 +3177,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 <Area
                   type="monotone"
                   dataKey="estimatedBand"
-                  name="Расчётный IELTS Band"
+                  name={t('progress.chartAreaName')}
                   stroke="#1d4ed8"
                   strokeWidth={bandTrendlineStats.hasMixedModels ? 1.5 : 2.5}
                   strokeDasharray={bandTrendlineStats.hasMixedModels ? '3 3' : undefined}
@@ -3195,7 +3190,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   <Line
                     type="linear"
                     dataKey="trendBand"
-                    name="Линия тренда"
+                    name={t('progress.chartTrendName')}
                     stroke="#FF4B3A"
                     strokeWidth={2}
                     strokeDasharray="6 4"
@@ -3219,12 +3214,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  Динамика Band Score по 4 критериям IELTS
+                  {t('progress.criteriaChartTitle')}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {timeRange === '30d'
-                    ? 'Изменение баллов за последние 30 дней по четырём официальным критериям.'
-                    : 'Полная хронология изменения баллов по четырём критериям IELTS.'}
+                    ? t('progress.criteriaSub30d')
+                    : t('progress.criteriaSubAll')}
                 </p>
               </div>
 
@@ -3238,7 +3233,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  За 30 дней
+                  {t('progress.range30d')}
                 </button>
                 <button
                   type="button"
@@ -3249,7 +3244,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  За всё время
+                  {t('progress.rangeAllTime')}
                 </button>
               </div>
             </div>
@@ -3296,7 +3291,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  4 критерия
+                  {t('progress.scope4Criteria')}
                 </button>
                 <button
                   type="button"
@@ -3307,7 +3302,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Общий + критерии
+                  {t('progress.scopeAllAndCriteria')}
                 </button>
               </div>
 
@@ -3322,7 +3317,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Финальная
+                    {t('progress.basisLatest')}
                   </button>
                   <button
                     type="button"
@@ -3333,7 +3328,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Версия 1
+                    {t('progress.basisInitial')}
                   </button>
                 </div>
               )}
@@ -3371,7 +3366,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="inline-flex items-center gap-1 text-slate-500 mr-1">
                 <Cpu className="w-3.5 h-3.5" />
-                Модель:
+                {t('progress.modelShortLabel')}
               </span>
               {criteriaAvailableModels.length > 1 && (
                 <button
@@ -3383,7 +3378,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-white'
                   }`}
                 >
-                  Все ({criteriaAvailableModels.reduce((s, m) => s + m.count, 0)})
+                  {t('progress.allModels', {
+                    count: criteriaAvailableModels.reduce((s, m) => s + m.count, 0),
+                  })}
                 </button>
               )}
               {criteriaAvailableModels.map((m) => (
@@ -3408,10 +3405,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">
-                  Смешаны баллы разных моделей ({criteriaAvailableModels.map((m) => m.model).join(', ')})
+                  {t('progress.mixedCriteriaTitle', {
+                    models: criteriaAvailableModels.map((m) => m.model).join(', '),
+                  })}
                 </p>
                 <p className="text-amber-800 mt-0.5">
-                  Сравнение динамики по критериям между разными моделями ИИ некорректно. Выберите одну модель выше для точного анализа прогресса.
+                  {t('progress.mixedCriteriaDesc')}
                 </p>
               </div>
             </div>
@@ -3421,11 +3420,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="py-12 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
               <p className="text-sm font-medium text-slate-700">
                 {timeRange === '30d' && totalInModule > 0
-                  ? 'За последние 30 дней проверенных работ по этому модулю нет'
-                  : 'График динамики появится после первой проверенной работы'}
+                  ? t('progress.empty30d')
+                  : t('progress.emptyAll')}
               </p>
               <p className="text-xs text-slate-500">
-                Здесь отобразятся изменения четырёх официальных критериев IELTS за выбранный период.
+                {t('progress.criteriaChartHint')}
               </p>
               {timeRange === '30d' && totalInModule > 0 && (
                 <button
@@ -3433,7 +3432,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   onClick={() => setTimeRange('all')}
                   className="mt-1 inline-flex items-center px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 cursor-pointer"
                 >
-                  Показать данные за всё время ({totalInModule})
+                  {t('progress.showAllTimeBtn', { count: totalInModule })}
                 </button>
               )}
             </div>
@@ -3483,7 +3482,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               {pt.indexLabel} · {pt.fullDate}
                             </p>
                             <p className="text-[10px] font-mono text-slate-500">
-                              Модель: {pt.modelUsed}
+                              {t('progress.modelPrefix', { model: pt.modelUsed })}
                               {pt.promptVersion ? ` (${pt.promptVersion})` : ''}
                             </p>
                             <div className="pt-1 border-t border-slate-100 space-y-1">
@@ -3572,10 +3571,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         <div className="lg:col-span-4 space-y-6">
           <div className="bg-white border border-slate-200 rounded-xl p-6 liquid-glass-interactive">
             <h2 className="text-base font-semibold text-slate-900 mb-4">
-              Средний балл по критериям
+              {t('progress.avgByCriterionTitle')}
             </h2>
             {criteriaAverages.length === 0 ? (
-              <p className="text-xs text-slate-500">Нет данных</p>
+              <p className="text-xs text-slate-500">{t('progress.noDataShort')}</p>
             ) : (
               <div className="space-y-3">
                 {criteriaAverages.map((c) => (
@@ -3595,22 +3594,22 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
           <div className="bg-white border border-slate-200 rounded-xl p-6 liquid-glass-interactive">
             <h2 className="text-base font-semibold text-slate-900 mb-4">
-              По типам заданий
+              {t('progress.byTaskTypeTitle')}
             </h2>
             {taskTypeAverages.length === 0 ? (
-              <p className="text-xs text-slate-500">Нет данных</p>
+              <p className="text-xs text-slate-500">{t('progress.noDataShort')}</p>
             ) : (
               <div className="space-y-3">
-                {taskTypeAverages.map((t) => (
+                {taskTypeAverages.map((tt) => (
                   <div
-                    key={t.type}
+                    key={tt.type}
                     className="flex items-center justify-between text-xs pb-2 border-b border-slate-100 last:border-0"
                   >
                     <span className="text-slate-700 truncate pr-2">
-                      {t.type} ({t.count})
+                      {tt.type} ({tt.count})
                     </span>
                     <span className="font-mono tabular-nums font-semibold text-slate-900">
-                      {t.avg}
+                      {tt.avg}
                     </span>
                   </div>
                 ))}
@@ -3635,11 +3634,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold text-slate-900">
-              Персональный журнал повторяющихся ошибок
+              {t('progress.journalSectionTitle')}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Частота ошибок нормализована на 1000 написанных слов, чтобы корректно сравнивать Task 1 и Task 2.
-              Правило считается закреплённым после 3 верных ответов подряд в независимых упражнениях.
+              {t('progress.journalSectionSubtitle')}
             </p>
           </div>
 
@@ -3650,8 +3648,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               disabled={isGeneratingMasteryQuiz || errorJournal.length === 0}
               title={
                 errorJournal.length === 0
-                  ? 'Сначала отправьте хотя бы одну работу на проверку'
-                  : 'Сгенерировать 5 вопросов по словам из вашего журнала ошибок'
+                  ? t('progress.masteryQuizDisabledTip')
+                  : t('progress.masteryQuizTip')
               }
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
@@ -3660,21 +3658,21 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               ) : (
                 <GraduationCap className="w-3.5 h-3.5" />
               )}
-              Mastery Quiz
+              {t('progress.masteryQuizBtn')}
             </button>
 
             <button
               type="button"
               onClick={() => handleAutoGenerateFromJournal()}
               disabled={isAutoGeneratingFlashcards || !hasSourceErrors}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] rounded-xl hover:bg-[#e84232] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-action)] rounded-xl hover:bg-[var(--color-action-hover)] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               {isAutoGeneratingFlashcards ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Layers className="w-3.5 h-3.5" />
               )}
-              Auto-generate Flashcards
+              {t('progress.autoFlashcardsBtn')}
             </button>
           </div>
         </div>
@@ -3698,10 +3696,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-semibold text-slate-900">
-                Часто ошибочные слова и фразы за последние 30 дней
+                {t('progress.misusedTitle')}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Топ слов и выражений из журнала ошибок за 30 дней по числу повторений. Нажмите на столбец, чтобы открыть правило и примеры ниже.
+                {t('progress.misusedSubtitle')}
               </p>
             </div>
 
@@ -3717,7 +3715,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Все ({misusedWordsStats.allCount})
+                  {t('progress.allModels', { count: misusedWordsStats.allCount })}
                 </button>
                 <button
                   type="button"
@@ -3729,7 +3727,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Лексика ({misusedWordsStats.lexicalCount})
+                  {t('progress.filterLexical', { count: misusedWordsStats.lexicalCount })}
                 </button>
                 <button
                   type="button"
@@ -3741,7 +3739,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Грамматика ({misusedWordsStats.grammarCount})
+                  {t('progress.filterGrammar', { count: misusedWordsStats.grammarCount })}
                 </button>
               </div>
             </div>
@@ -3751,23 +3749,23 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="flex flex-wrap items-center gap-4">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#FF4B3A]" />
-                Лексика / Коллокации / Стиль
+                {t('progress.legendLexical')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#1d4ed8]" />
-                Грамматика и структура
+                {t('progress.legendGrammar')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#0f766e]" />
-                Связность и логика
+                {t('progress.legendCohesion')}
               </span>
             </div>
 
             {misusedWordsStats.uniqueFilteredWords > 0 && (
               <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-slate-600">
-                <span>Уникальных слов: {misusedWordsStats.uniqueFilteredWords}</span>
+                <span>{t('progress.uniqueWords', { count: misusedWordsStats.uniqueFilteredWords })}</span>
                 <span aria-hidden="true">·</span>
-                <span>Срабатываний за 30д: {misusedWordsStats.totalFilteredOccurrences}</span>
+                <span>{t('progress.hits30d', { count: misusedWordsStats.totalFilteredOccurrences })}</span>
               </div>
             )}
           </div>
@@ -3776,13 +3774,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <div className="py-10 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
               <p className="text-sm font-medium text-slate-800">
                 {misusedWordsStats.allCount > 0
-                  ? 'В выбранной категории за последние 30 дней ошибочных слов не найдено'
+                  ? t('progress.misusedEmptyFiltered')
                   : errorJournal.length > 0
-                  ? 'За последние 30 дней в журнале ошибок новых записей не зафиксировано'
-                  : 'График частых лексических и грамматических ошибок появится после первой проверки эссе'}
+                  ? t('progress.misusedEmpty30d')
+                  : t('progress.misusedEmptyNone')}
               </p>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Здесь отображаются самые частые слова и словосочетания с ошибками за последний месяц, а также рекомендуемые замены IELTS.
+                {t('progress.misusedEmptyDesc')}
               </p>
               {misusedWordFilter !== 'all' && misusedWordsStats.allCount > 0 && (
                 <button
@@ -3790,7 +3788,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   onClick={() => setMisusedWordFilter('all')}
                   className="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap"
                 >
-                  Показать все категории ({misusedWordsStats.allCount})
+                  {t('progress.showAllCategoriesBtn', { count: misusedWordsStats.allCount })}
                 </button>
               )}
             </div>
@@ -3850,8 +3848,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               {pt.primaryCategory} · {pt.topSubRule}
                             </p>
                             <p className="font-mono tabular-nums">
-                              Последний раз: {pt.lastSeenDate}
-                              {pt.resolvedCount > 0 ? ` · Исправлено: ${pt.resolvedCount}` : ''}
+                              {t('progress.tooltipLastSeen', { date: pt.lastSeenDate })}
+                              {pt.resolvedCount > 0 ? ` · ${t('progress.tooltipResolved', { count: pt.resolvedCount })}` : ''}
                             </p>
                           </div>
                         </div>
@@ -3860,7 +3858,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   />
                   <Bar
                     dataKey="count"
-                    name="Повторений за 30 дней"
+                    name={t('progress.barChartName')}
                     radius={[0, 6, 6, 0]}
                     maxBarSize={24}
                     className="cursor-pointer"
@@ -3881,7 +3879,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         {/* Word Strength Indicator */}
         <div
-          aria-label="Индикатор силы слов из журнала ошибок (Word Strength Indicator)"
+          aria-label={t('progress.wordStrengthAria')}
           className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -3889,11 +3887,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
                 <h3 className="text-base font-semibold text-slate-900">
-                  Индикатор силы слов (Word Strength Indicator)
+                  {t('progress.wordStrengthTitle')}
                 </h3>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Оценивает прочность усвоения слов из журнала ошибок по частоте повторений, исправлениям в редакциях и серии ответов в квизах.
+                {t('progress.wordStrengthSubtitle')}
               </p>
             </div>
 
@@ -3901,13 +3899,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 {(
                   [
-                    { id: 'all', label: `Все (${wordStrengthStats.totalWords})` },
+                    { id: 'all', label: t('progress.allModels', { count: wordStrengthStats.totalWords }) },
                     {
                       id: 'needs_practice',
-                      label: `Нужна практика (${wordStrengthStats.needsPracticeCount})`,
+                      label: t('progress.tierNeedsPractice', { count: wordStrengthStats.needsPracticeCount }),
                     },
-                    { id: 'developing', label: `В работе (${wordStrengthStats.developingCount})` },
-                    { id: 'strong', label: `Надёжно (${wordStrengthStats.strongCount})` },
+                    { id: 'developing', label: t('progress.tierDeveloping', { count: wordStrengthStats.developingCount }) },
+                    { id: 'strong', label: t('progress.tierStrong', { count: wordStrengthStats.strongCount }) },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -3934,7 +3932,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   <GraduationCap className="w-3.5 h-3.5" />
-                  Тренировать слабые слова
+                  {t('progress.trainWeakWordsBtn')}
                 </button>
               )}
             </div>
@@ -3943,7 +3941,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           {wordStrengthStats.totalWords > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                <p className="text-[11px] text-slate-500">Средняя сила слов</p>
+                <p className="text-[11px] text-slate-500">{t('progress.avgWordStrength')}</p>
                 <p className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                   {wordStrengthStats.averageStrength}%
                 </p>
@@ -3951,7 +3949,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <div className="px-3.5 py-2.5 rounded-lg bg-red-50/70 border border-red-200/80">
                 <p className="text-[11px] text-red-800 flex items-center gap-1">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
-                  Нужна практика
+                  {t('progress.tierLabelNeedsPractice')}
                 </p>
                 <p className="text-base font-bold font-mono tabular-nums text-red-900 mt-0.5">
                   {wordStrengthStats.needsPracticeCount}
@@ -3959,7 +3957,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               </div>
               <div className="px-3.5 py-2.5 rounded-lg bg-amber-50/70 border border-amber-200/80">
                 <p className="text-[11px] text-amber-800 flex items-center gap-1">
-                  <Clock className="w-3 h-3 shrink-0" />В работе
+                  <Clock className="w-3 h-3 shrink-0" />
+                  {t('progress.tierLabelDeveloping')}
                 </p>
                 <p className="text-base font-bold font-mono tabular-nums text-amber-900 mt-0.5">
                   {wordStrengthStats.developingCount}
@@ -3968,7 +3967,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
                 <p className="text-[11px] text-emerald-800 flex items-center gap-1">
                   <CheckCircle2 className="w-3 h-3 shrink-0" />
-                  Надёжно усвоено
+                  {t('progress.tierLabelStrong')}
                 </p>
                 <p className="text-base font-bold font-mono tabular-nums text-emerald-900 mt-0.5">
                   {wordStrengthStats.strongCount}
@@ -3980,23 +3979,23 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           {wordStrengthStats.totalWords === 0 ? (
             <div className="py-8 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-1.5">
               <p className="text-sm font-medium text-slate-800">
-                Индикатор силы слов появится после первой проверки эссе
+                {t('progress.wordStrengthEmptyTitle')}
               </p>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Слова, повторяющиеся в нескольких работах, будут автоматически выделены как требующие дополнительной практики.
+                {t('progress.wordStrengthEmptyDesc')}
               </p>
             </div>
           ) : wordStrengthStats.filteredItems.length === 0 ? (
             <div className="py-8 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
               <p className="text-sm font-medium text-slate-800">
-                В этой категории пока нет слов
+                {t('progress.wordStrengthFilterEmpty')}
               </p>
               <button
                 type="button"
                 onClick={() => setWordStrengthFilter('all')}
                 className="inline-flex items-center px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap"
               >
-                Показать все слова ({wordStrengthStats.totalWords})
+                {t('progress.showAllWordsBtn', { count: wordStrengthStats.totalWords })}
               </button>
             </div>
           ) : (
@@ -4017,10 +4016,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     : 'text-emerald-800';
                 const statusLabel =
                   item.tier === 'needs_practice'
-                    ? 'Нужна практика'
+                    ? t('progress.tierLabelNeedsPractice')
                     : item.tier === 'developing'
-                    ? 'В работе'
-                    : 'Надёжно';
+                    ? t('progress.tierLabelDeveloping')
+                    : t('progress.tierLabelStrong');
 
                 return (
                   <button
@@ -4065,15 +4064,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
                     <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
                       <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-600">
-                        <span>Повторений: ×{item.recurrenceCount}</span>
+                        <span>{t('progress.repeatsTimes', { count: item.recurrenceCount })}</span>
                         <span aria-hidden="true">·</span>
-                        <span>Закрепление: {item.masteryStreak}/3</span>
+                        <span>{t('progress.streakScore', { streak: item.masteryStreak })}</span>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
                         <div
                           className="flex items-center gap-1"
-                          aria-label={`Сила слова ${item.strengthScore}%`}
+                          aria-label={t('progress.wordStrengthMeterAria', { score: item.strengthScore })}
                         >
                           {[1, 2, 3, 4, 5].map((seg) => (
                             <span
@@ -4098,7 +4097,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         {errorJournal.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
-            После первой проверки эссе здесь появятся ваши повторяющиеся ошибки и примеры из текста.
+            {t('progress.journalEmptyBox')}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -4123,12 +4122,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         {entry.subRule}
                       </span>
                       <span className="text-xs font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap shrink-0">
-                        {entry.occurrences} повторений
+                        {t('progress.repeatsCountLabel', { count: entry.occurrences })}
                       </span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <span>
-                        {entry.category} · {entry.normalizedPer1000Words} / 1000 сл.
+                        {entry.category} · {t('progress.per1000Words', { rate: entry.normalizedPer1000Words })}
                       </span>
                       <span
                         className={
@@ -4136,17 +4135,17 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         }
                       >
                         {entry.mastered
-                          ? 'Закреплено (3/3)'
-                          : `Закрепление: ${entry.masteryStreak}/3`}
+                          ? t('progress.streakLocked')
+                          : t('progress.streakProgressLabel', { streak: entry.masteryStreak })}
                       </span>
                     </div>
                     <div className="mt-1 flex items-center gap-3 text-[11px] font-mono tabular-nums text-slate-500">
                       <span className="text-emerald-700">
-                        Исправлено: {entry.wasCorrectedCount ?? 0}
+                        {t('progress.correctedCount', { count: entry.wasCorrectedCount ?? 0 })}
                       </span>
                       <span>·</span>
                       <span className="text-amber-700">
-                        Повторилось: {entry.recurredCount ?? Math.max(0, entry.occurrences - 1)}
+                        {t('progress.recurredCount', { count: entry.recurredCount ?? Math.max(0, entry.occurrences - 1) })}
                       </span>
                     </div>
                     {latestExample && (
@@ -4189,10 +4188,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       <div className="text-right text-xs font-mono tabular-nums text-slate-600">
-                        <p>{selectedEntry.normalizedPer1000Words} ошибок / 1000 слов</p>
+                        <p>{t('progress.errorsPer1000', { rate: selectedEntry.normalizedPer1000Words })}</p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Исправлено: {selectedEntry.wasCorrectedCount ?? 0} · Повторилось:{' '}
-                          {selectedEntry.recurredCount ?? Math.max(0, selectedEntry.occurrences - 1)}
+                          {t('progress.correctedCount', { count: selectedEntry.wasCorrectedCount ?? 0 })} ·{' '}
+                          {t('progress.recurredCount', {
+                            count: selectedEntry.recurredCount ?? Math.max(0, selectedEntry.occurrences - 1),
+                          })}
                         </p>
                       </div>
                       <button
@@ -4206,7 +4207,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         ) : (
                           <Layers className="w-3.5 h-3.5" />
                         )}
-                        Карточка из правила
+                        {t('progress.cardFromRuleBtn')}
                       </button>
                     </div>
                   </div>
@@ -4220,13 +4221,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                           className="p-4 rounded-lg border border-slate-200 bg-slate-50/60 text-xs space-y-2"
                         >
                           <p className="text-slate-500">
-                            {ex.taskTitle} · {new Date(ex.createdAt).toLocaleDateString('ru-RU')}
-                            {ex.resolved ? ' · Исправлено пользователем' : ''}
+                            {ex.taskTitle} · {new Date(ex.createdAt).toLocaleDateString(intlLocale)}
+                            {ex.resolved ? ` · ${t('progress.resolvedByUser')}` : ''}
                           </p>
                           {sentenceSnippet && (
                             <p className="text-[13px] text-slate-800 leading-relaxed">
                               <span className="text-[11px] font-medium text-slate-500 mr-1.5">
-                                Контекст из эссе:
+                                {t('progress.essayContextLabel')}
                               </span>
                               <span>«{renderHighlightedSnippet(sentenceSnippet, ex.originalPhrase)}»</span>
                             </p>
@@ -4259,10 +4260,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold text-slate-900">
-              Персональные упражнения
+              {t('progress.exercisesTitle')}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Генерируются по вашим проблемным правилам из журнала ошибок (офлайн или через External AI).
+              {t('progress.exercisesSubtitle')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -4277,7 +4278,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 }`}
               >
                 <Cpu className="w-3.5 h-3.5" />
-                Internal Offline
+                {t('progress.engineInternalOffline')}
               </button>
               <button
                 type="button"
@@ -4289,7 +4290,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                External AI
+                {t('progress.engineExternalAi')}
               </button>
             </div>
             <button
@@ -4303,7 +4304,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               ) : (
                 <Sparkles className="w-3.5 h-3.5" />
               )}
-              Сгенерировать упражнения
+              {t('progress.generateExercisesBtn')}
             </button>
           </div>
         </div>
@@ -4316,7 +4317,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         {exercises.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
-            Нажмите «Сгенерировать упражнения» после проверки вашей первой работы.
+            {t('progress.exercisesEmpty')}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -4340,10 +4341,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       >
                         {ex.answeredCorrectly ? (
                           <>
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Верно
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {t('progress.correctBadge')}
                           </>
                         ) : (
-                          'Нужна практика'
+                          t('progress.needsPracticeBadge')
                         )}
                       </span>
                     )}
@@ -4415,10 +4416,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
                   <Scale className="w-4 h-4 text-blue-700" />
-                  Сравнение прогресса между двумя работами
+                  {t('progress.compareKicker')}
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900 mt-1">
-                  Compare Two Submissions
+                  {t('progress.compareTitle')}
                 </h2>
               </div>
 
@@ -4430,8 +4431,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 >
                   {submissions.map((s) => (
                     <option key={s.id} value={s.id}>
-                      Работа A: {s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle} (
-                      {new Date(s.createdAt).toLocaleDateString('ru-RU')})
+                      {t('progress.workLabelA', {
+                        title: s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle,
+                        date: new Date(s.createdAt).toLocaleDateString(intlLocale),
+                      })}
                     </option>
                   ))}
                 </select>
@@ -4442,8 +4445,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 >
                   {submissions.map((s) => (
                     <option key={s.id} value={s.id}>
-                      Работа B: {s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle} (
-                      {new Date(s.createdAt).toLocaleDateString('ru-RU')})
+                      {t('progress.workLabelB', {
+                        title: s.mockTestTitle ?? s.task2?.taskTitle ?? s.task1?.taskTitle,
+                        date: new Date(s.createdAt).toLocaleDateString(intlLocale),
+                      })}
                     </option>
                   ))}
                 </select>
@@ -4452,7 +4457,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
               <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                <p className="text-slate-500">Итоговый Band (A → B)</p>
+                <p className="text-slate-500">{t('progress.overallBandFlow')}</p>
                 <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
                   {snapA.band.toFixed(1)} → {snapB.band.toFixed(1)}{' '}
                   <span
@@ -4469,13 +4474,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                <p className="text-slate-500">Объём текста (слова)</p>
+                <p className="text-slate-500">{t('progress.wordCountFlow')}</p>
                 <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
-                  {snapA.words} → {snapB.words} сл.
+                  {snapA.words} → {snapB.words}
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                <p className="text-slate-500">Подтверждённых ошибок</p>
+                <p className="text-slate-500">{t('progress.confirmedErrorsFlow')}</p>
                 <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
                   {snapA.errors} → {snapB.errors}
                 </p>
@@ -4519,24 +4524,24 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       {/* History Table (Section 18) */}
       <section className="space-y-4">
         <h2 className="text-xl font-semibold text-slate-900">
-          История написанных работ ({submissions.length})
+          {t('progress.writingHistoryTitle', { count: submissions.length })}
         </h2>
         {submissions.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
-            История пуста.
+            {t('progress.writingHistoryEmpty')}
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto liquid-glass-interactive">
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                  <th className="text-left py-3 px-4 font-semibold">Дата</th>
-                  <th className="text-left py-3 px-4 font-semibold">Работа</th>
-                  <th className="text-left py-3 px-4 font-semibold">Формат</th>
-                  <th className="text-right py-3 px-4 font-semibold">Слова</th>
-                  <th className="text-right py-3 px-4 font-semibold">Редакции</th>
-                  <th className="text-right py-3 px-4 font-semibold">Band</th>
-                  <th className="text-right py-3 px-4 font-semibold">Отчёт</th>
+                  <th className="text-left py-3 px-4 font-semibold">{t('progress.colDate')}</th>
+                  <th className="text-left py-3 px-4 font-semibold">{t('progress.colWork')}</th>
+                  <th className="text-left py-3 px-4 font-semibold">{t('progress.colFormat')}</th>
+                  <th className="text-right py-3 px-4 font-semibold">{t('progress.colWords')}</th>
+                  <th className="text-right py-3 px-4 font-semibold">{t('progress.colRevisions')}</th>
+                  <th className="text-right py-3 px-4 font-semibold">{t('progress.colBand')}</th>
+                  <th className="text-right py-3 px-4 font-semibold">{t('progress.colReport')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -4560,7 +4565,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70"
                     >
                       <td className="py-3 px-4 text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
-                        {new Date(sub.createdAt).toLocaleDateString('ru-RU')}
+                        {new Date(sub.createdAt).toLocaleDateString(intlLocale)}
                       </td>
                       <td className="py-3 px-4 font-medium text-slate-900">
                         {sub.mockTestTitle ??
@@ -4569,7 +4574,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
                         {sub.format === 'academic' ? 'Academic' : 'General'} ·{' '}
-                        {sub.overallWritingBand !== undefined ? 'Mock Test' : 'Single'}
+                        {sub.overallWritingBand !== undefined ? 'Mock Test' : t('progress.singleType')}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-700">
                         {totalWords}
@@ -4590,13 +4595,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                               }
                               title={
                                 sub.bookmarked
-                                  ? 'Убрать из Saved Essays'
-                                  : 'Сохранить в Saved Essays'
+                                  ? t('progress.removeBookmark')
+                                  : t('progress.saveBookmark')
                               }
                               aria-label={
                                 sub.bookmarked
-                                  ? 'Убрать из Saved Essays'
-                                  : 'Сохранить в Saved Essays'
+                                  ? t('progress.removeBookmark')
+                                  : t('progress.saveBookmark')
                               }
                               className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
                                 sub.bookmarked
@@ -4616,7 +4621,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                             onClick={() => onOpenSubmission(sub)}
                             className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer whitespace-nowrap"
                           >
-                            Открыть →
+                            {t('progress.openArrow')}
                           </button>
                         </div>
                       </td>
@@ -4632,23 +4637,23 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       {/* Speaking History Section */}
       <section className="space-y-4">
         <h2 className="text-xl font-semibold text-slate-900">
-          История Speaking-сессий ({speakingSessions.length})
+          {t('progress.speakingHistoryTitle', { count: speakingSessions.length })}
         </h2>
         {speakingSessions.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500 liquid-glass-interactive">
-            Speaking-сессий пока нет. Запустите Mock Test или практику в разделе Speaking Lab.
+            {t('progress.speakingHistoryEmpty')}
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto liquid-glass-interactive">
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                  <th className="text-left py-3 px-4 font-semibold">Дата</th>
-                  <th className="text-left py-3 px-4 font-semibold">Сессия</th>
-                  <th className="text-left py-3 px-4 font-semibold">Режим</th>
-                  <th className="text-right py-3 px-4 font-semibold">Ответы</th>
-                  <th className="text-right py-3 px-4 font-semibold">Band (AI)</th>
-                  <th className="text-right py-3 px-4 font-semibold">Отчёт</th>
+                  <th className="text-left py-3 px-4 font-semibold">{t('progress.colDate')}</th>
+                  <th className="text-left py-3 px-4 font-semibold">{t('progress.colSession')}</th>
+                  <th className="text-left py-3 px-4 font-semibold">{t('progress.colMode')}</th>
+                  <th className="text-right py-3 px-4 font-semibold">{t('progress.colAnswers')}</th>
+                  <th className="text-right py-3 px-4 font-semibold">{t('progress.colBandAi')}</th>
+                  <th className="text-right py-3 px-4 font-semibold">{t('progress.colReport')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -4658,7 +4663,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70"
                   >
                     <td className="py-3 px-4 text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
-                      {new Date(ses.createdAt).toLocaleDateString('ru-RU')}
+                      {new Date(ses.createdAt).toLocaleDateString(intlLocale)}
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-900">{ses.title}</td>
                     <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
@@ -4675,9 +4680,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenSpeakingSession(ses)}
-                          className="text-xs font-semibold text-[#FF4B3A] hover:underline cursor-pointer whitespace-nowrap"
+                          className="text-xs font-semibold text-[var(--color-action-text)] hover:underline cursor-pointer whitespace-nowrap"
                         >
-                          Открыть →
+                          {t('progress.openArrow')}
                         </button>
                       )}
                     </td>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertCircle, BookOpen, CheckCircle2, Cpu, Crown, Loader2, Sparkles } from 'lucide-react';
 import type {
   EssayVersionGenerationMode,
@@ -26,40 +27,12 @@ const VIP_ESSAY_MODES = new Set<EssayVersionGenerationMode>([
   'model_answer',
 ]);
 
-const MODE_LABELS: Array<{
-  id: EssayVersionGenerationMode;
-  label: string;
-  desc: string;
-  vip?: boolean;
-}> = [
-  {
-    id: 'corrected',
-    label: 'Исправленная (Corrected)',
-    desc: 'Устраняет грамматические, орфографические и пунктуационные ошибки с сохранением вашего стиля.',
-  },
-  {
-    id: 'improved',
-    label: 'Улучшенная (Improved)',
-    desc: 'Усиливает лексические коллокации, связки и естественность формулировок.',
-  },
-  {
-    id: 'band7_plus',
-    label: 'Уровень Band 7.0+',
-    desc: 'Демонстрирует устойчивую структуру, точные сравнения/аргументы и академический регистр.',
-    vip: true,
-  },
-  {
-    id: 'band8_demo',
-    label: 'Уровень Band 8.0+ Demo',
-    desc: 'Образец высокого уровня со сложным синтаксисом и точной лексикой по теме.',
-    vip: true,
-  },
-  {
-    id: 'model_answer',
-    label: 'Model Answer',
-    desc: 'Эталонный вариант ответа для сравнения структуры, обзора и аргументации.',
-    vip: true,
-  },
+const MODE_IDS: Array<{ id: EssayVersionGenerationMode; vip?: boolean }> = [
+  { id: 'corrected' },
+  { id: 'improved' },
+  { id: 'band7_plus', vip: true },
+  { id: 'band8_demo', vip: true },
+  { id: 'model_answer', vip: true },
 ];
 
 export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
@@ -72,6 +45,17 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
   hasVipAccess = true,
   onOpenPricing,
 }) => {
+  const { t } = useTranslation();
+  const modeOptions = useMemo(
+    () =>
+      MODE_IDS.map((m) => ({
+        ...m,
+        label: t(`improvedEssay.modes.${m.id}.label`),
+        desc: t(`improvedEssay.modes.${m.id}.desc`),
+      })),
+    [t]
+  );
+
   const [selectedMode, setSelectedMode] = useState<EssayVersionGenerationMode>('corrected');
   const [engine, setEngine] = useState<'internal' | 'external'>(
     !hasVipAccess && defaultEngine === 'external' ? 'internal' : defaultEngine
@@ -118,7 +102,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
           onOpenPricing?.();
           return;
         }
-        throw new Error(data.error || 'Не удалось сгенерировать версию ответа.');
+        throw new Error(data.error || t('improvedEssay.genError'));
       }
       if (data.version) {
         setActiveVersionId((data.version as GeneratedEssayVersion).id);
@@ -127,7 +111,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
         onSubmissionUpdated(data.submission as Submission);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ошибка генерации варианта ответа.');
+      setErrorMsg(err instanceof Error ? err.message : t('improvedEssay.genErrorFallback'));
     } finally {
       setIsGenerating(false);
     }
@@ -138,10 +122,10 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Исходный текст студента остаётся неизменным · Учебная демонстрация
+            {t('improvedEssay.kicker')}
           </p>
           <h2 className="text-xl font-semibold text-slate-900 mt-1">
-            Генератор улучшенных версий и Model Answer
+            {t('improvedEssay.title')}
           </h2>
         </div>
 
@@ -169,7 +153,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              External AI {!hasVipAccess && '· VIP'}
+              External AI {!hasVipAccess && t('improvedEssay.vipSuffix')}
             </button>
           </div>
 
@@ -182,17 +166,17 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
             {isGenerating ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Генерация…
+                {t('improvedEssay.generating')}
               </>
             ) : selectedRequiresVip ? (
               <>
                 <Crown className="w-3.5 h-3.5 text-amber-300" />
-                Открыть VIP-генерацию
+                {t('improvedEssay.openVipBtn')}
               </>
             ) : (
               <>
                 <BookOpen className="w-3.5 h-3.5" />
-                Сгенерировать вариант
+                {t('improvedEssay.generateBtn')}
               </>
             )}
           </button>
@@ -201,7 +185,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
 
       {/* Mode Selector */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-        {MODE_LABELS.map((m) => {
+        {modeOptions.map((m) => {
           const active = selectedMode === m.id;
           return (
             <button
@@ -219,8 +203,8 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
                   {m.label}
                 </p>
                 {m.vip && !hasVipAccess && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#FF4B3A] shrink-0">
-                    <Crown className="w-3 h-3" />
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-800 shrink-0">
+                    <Crown className="w-3 h-3 text-amber-700" />
                     VIP
                   </span>
                 )}
@@ -234,8 +218,8 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
       {selectedRequiresVip && (
         <VipUpgradePrompt
           compact
-          featureTitle="Эталоны Band 7.0+ / Band 8.0+ / Model Answer и External AI (VIP)"
-          featureDescription="Бесплатно доступны режимы Corrected и Improved на внутреннем движке. Переработка вашего текста до уровня Band 7.0–8.0+ и генерация эталонных Model Answer открываются с VIP-подпиской."
+          featureTitle={t('improvedEssay.vipPromptTitle')}
+          featureDescription={t('improvedEssay.vipPromptDesc')}
           onOpenPricing={() => onOpenPricing?.()}
         />
       )}
@@ -263,8 +247,10 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {MODE_LABELS.find((m) => m.id === ver.mode)?.label ?? ver.mode} ·{' '}
-                  {ver.engineUsed === 'external_ai' ? 'AI' : 'Internal'}
+                  {modeOptions.find((m) => m.id === ver.mode)?.label ?? ver.mode} ·{' '}
+                  {ver.engineUsed === 'external_ai'
+                    ? t('improvedEssay.externalBadge')
+                    : t('improvedEssay.internalBadge')}
                 </button>
               ))}
             </div>
@@ -274,7 +260,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
               onClick={() => setCompareSideBySide((v) => !v)}
               className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer whitespace-nowrap"
             >
-              {compareSideBySide ? 'Показать только новый вариант' : 'Сравнить с оригиналом'}
+              {compareSideBySide ? t('improvedEssay.showOnlyNew') : t('improvedEssay.compareWithOrig')}
             </button>
           </div>
 
@@ -286,7 +272,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
             {compareSideBySide && (
               <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
                 <p className="text-xs font-semibold text-slate-600">
-                  Исходный текст студента (без изменений)
+                  {t('improvedEssay.originalLabel')}
                 </p>
                 <div className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
                   {originalEssay}
@@ -297,11 +283,13 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
             <div className="p-5 rounded-xl border border-blue-200 bg-blue-50/20 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-blue-900">
-                  {MODE_LABELS.find((m) => m.id === activeVersion.mode)?.label ??
+                  {modeOptions.find((m) => m.id === activeVersion.mode)?.label ??
                     activeVersion.mode}
                 </span>
                 <span className="text-slate-500 font-mono tabular-nums">
-                  {activeVersion.text.trim().split(/\s+/).filter(Boolean).length} слов
+                  {t('improvedEssay.wordsSuffix', {
+                    count: activeVersion.text.trim().split(/\s+/).filter(Boolean).length,
+                  })}
                 </span>
               </div>
               <div className="text-sm leading-relaxed text-slate-900 whitespace-pre-wrap">
@@ -314,7 +302,7 @@ export const ImprovedEssayPanel: React.FC<ImprovedEssayPanelProps> = ({
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
               <p className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                Ключевые улучшения ({activeVersion.keyChanges.length})
+                {t('improvedEssay.keyImprovements', { count: activeVersion.keyChanges.length })}
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {activeVersion.keyChanges.map((chg, idx) => (

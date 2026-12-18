@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CheckCircle2, HelpCircle, Keyboard, RotateCcw, Volume2, XCircle } from 'lucide-react';
 import { gameAudio, speakEnglishWord } from '../../../utils/gameAudio';
 import { GameShell, type GameShellPhase, type GameSummaryStats } from '../GameShell';
@@ -28,22 +29,15 @@ interface BuilderItem {
   hints: string[];
 }
 
-const MODE_LABELS: Record<BuilderItem['mode'], string> = {
-  unscramble: 'Unscramble Tiles',
-  missing_letters: 'Fill Missing Letters',
-  fix_misspelling: 'Fix Misspelling',
-  build_from_def: 'Spell from Definition',
-  pick_spelling: 'Pick Correct Spelling',
-  ipa_reconstruct: 'Audio & IPA Reconstruction',
-};
-
 export const WordBuilderGame: React.FC<ToeflGameProps> = ({
   player,
+  wordSet,
   soundMuted,
   onToggleSound,
   onExit,
   onProgressUpdated,
 }) => {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<GameShellPhase>('title');
   const [timedMode, setTimedMode] = useState(false);
   const [sessionId, setSessionId] = useState('');
@@ -67,6 +61,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
     const started = await startToeflSession({
       gameId: 'word-builder',
       mode: timedMode ? 'timed' : 'untimed',
+      wordSet,
     });
     const loaded = (started.items ?? []) as BuilderItem[];
     setSessionId(started.session.sessionId);
@@ -94,7 +89,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
 
   useEffect(() => {
     if (phase !== 'playing' || !timedMode || feedback !== null) return;
-    const t = window.setInterval(() => {
+    const timerId = window.setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           void submitAttempt('');
@@ -103,7 +98,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
         return prev - 1;
       });
     }, 1000);
-    return () => window.clearInterval(t);
+    return () => window.clearInterval(timerId);
   });
 
   const finishBuilder = async (finalScore: number, finalCorrect: number, finalCombo: number) => {
@@ -133,8 +128,8 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
       xpEarned: res.bonusXp,
       coinsEarned: res.bonusCoins,
       subtitle: perfectRun
-        ? 'Perfect Orthography! 100% spelling precision.'
-        : `${finalCorrect}/${total} spelling reconstructions verified.`,
+        ? t('toefl.wordBuilder.perfectSubtitle')
+        : t('toefl.wordBuilder.summarySubtitle', { correct: finalCorrect, total }),
     });
     setPhase(accuracy >= 60 ? 'victory' : 'gameover');
   };
@@ -164,8 +159,16 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
     setFeedback({
       correct: isCorrect,
       message: isCorrect
-        ? `Exact match: "${current.word}" (${current.ipa}) — ${current.tajikTranslation}`
-        : `Correct spelling is "${current.word}" (${current.ipa}) — ${current.definition}`,
+        ? t('toefl.wordBuilder.feedbackCorrect', {
+            word: current.word,
+            ipa: current.ipa,
+            tajik: current.tajikTranslation,
+          })
+        : t('toefl.wordBuilder.feedbackWrong', {
+            word: current.word,
+            ipa: current.ipa,
+            definition: current.definition,
+          }),
     });
 
     try {
@@ -212,8 +215,8 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
   return (
     <GameShell
       gameId="word-builder"
-      title="Word Builder · Orthography Lab"
-      tagline="Master academic spelling across 6 challenge modes: scrambled tiles, missing letters, misspelling repair, definitions, and IPA audio."
+      title={t('toefl.wordBuilder.title')}
+      tagline={t('toefl.wordBuilder.tagline')}
       phase={phase}
       themeId={player.activeTheme}
       soundMuted={soundMuted}
@@ -228,26 +231,30 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
       timerLabel={timedMode && phase === 'playing' ? `${timeLeft}s` : undefined}
       progressLabel={
         phase === 'playing' && current
-          ? `Word ${index + 1}/${items.length} · ${MODE_LABELS[current.mode]}`
+          ? t('toefl.wordBuilder.progressLabel', {
+              current: index + 1,
+              total: items.length,
+              mode: t(`toefl.wordBuilder.modes.${current.mode}`),
+            })
           : undefined
       }
       summary={summary}
       titleOptions={
         <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-4 flex items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-bold text-white">Optional 30s Challenge Timer</p>
-            <p className="text-xs text-slate-400">Enable countdown pressure or practice at your own pace.</p>
+            <p className="text-sm font-bold text-white">{t('toefl.wordBuilder.timerTitle')}</p>
+            <p className="text-xs text-slate-400">{t('toefl.wordBuilder.timerDesc')}</p>
           </div>
           <button
             type="button"
-            onClick={() => setTimedMode((t) => !t)}
+            onClick={() => setTimedMode((prev) => !prev)}
             className={`min-h-11 px-4 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
               timedMode
                 ? 'bg-amber-400 text-slate-950 border-amber-200'
                 : 'bg-white/5 text-slate-300 border-white/15'
             }`}
           >
-            {timedMode ? 'Timer ON' : 'Untimed'}
+            {timedMode ? t('toefl.wordBuilder.timerOn') : t('toefl.wordBuilder.untimed')}
           </button>
         </div>
       }
@@ -256,7 +263,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
         <div className="w-full max-w-2xl rounded-3xl bg-slate-900/90 border border-white/15 p-6 sm:p-8 shadow-2xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono uppercase tracking-wider text-cyan-300">
-              {MODE_LABELS[current.mode]} · {current.partOfSpeech}
+              {t(`toefl.wordBuilder.modes.${current.mode}`)} · {current.partOfSpeech}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -265,7 +272,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 min-h-10 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer"
               >
                 <Volume2 className="w-4 h-4 text-cyan-300" />
-                Pronounce
+                {t('toefl.wordBuilder.pronounceBtn')}
               </button>
               <button
                 type="button"
@@ -274,7 +281,10 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 min-h-10 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-semibold text-amber-200 cursor-pointer disabled:opacity-40"
               >
                 <HelpCircle className="w-4 h-4" />
-                Hint ({hintsShown}/{current.hints.length})
+                {t('toefl.wordBuilder.hintBtn', {
+                  shown: hintsShown,
+                  total: current.hints.length,
+                })}
               </button>
             </div>
           </div>
@@ -282,10 +292,14 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
           {/* Prompt Area */}
           <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-5 space-y-2">
             <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
-              <strong className="text-white">Definition:</strong> {current.definition}
+              <strong className="text-white">{t('toefl.wordBuilder.definitionLabel')}</strong>{' '}
+              {current.definition}
             </p>
             <p className="text-xs text-cyan-200">
-              Tajik: {current.tajikTranslation} · Russian: {current.russianTranslation}
+              {t('toefl.wordBuilder.translationsLine', {
+                tajik: current.tajikTranslation,
+                russian: current.russianTranslation,
+              })}
             </p>
 
             {current.mode === 'missing_letters' && (
@@ -295,7 +309,8 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
             )}
             {current.mode === 'fix_misspelling' && (
               <p className="pt-2 text-lg font-mono text-rose-300">
-                Misspelled draft: <span className="line-through font-bold">{current.misspelledPrompt}</span>
+                {t('toefl.wordBuilder.misspelledDraft')}{' '}
+                <span className="line-through font-bold">{current.misspelledPrompt}</span>
               </p>
             )}
             {current.mode === 'ipa_reconstruct' && (
@@ -313,7 +328,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
                   key={idx}
                   className="text-xs text-amber-200 bg-amber-500/10 border border-amber-400/20 rounded-xl px-3.5 py-2"
                 >
-                  Hint {idx + 1}: {hint}
+                  {t('toefl.wordBuilder.hintLabel', { num: idx + 1, hint })}
                 </div>
               ))}
             </div>
@@ -365,7 +380,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
                       className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      Clear letter tiles
+                      {t('toefl.wordBuilder.clearTiles')}
                     </button>
                   </div>
                 </div>
@@ -385,7 +400,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
                     value={typedInput}
                     disabled={feedback !== null}
                     onChange={(e) => setTypedInput(e.target.value)}
-                    placeholder="Type exact English spelling…"
+                    placeholder={t('toefl.wordBuilder.inputPlaceholder')}
                     autoFocus
                     className="w-full min-h-12 pl-10 pr-4 rounded-xl bg-slate-950 border border-white/20 focus:border-cyan-400 focus:outline-none text-base font-mono text-white"
                   />
@@ -395,7 +410,7 @@ export const WordBuilderGame: React.FC<ToeflGameProps> = ({
                   disabled={!typedInput.trim() || feedback !== null}
                   className="min-h-12 px-6 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-sm font-bold text-white cursor-pointer disabled:opacity-40"
                 >
-                  Verify Spelling
+                  {t('toefl.wordBuilder.verifyBtn')}
                 </button>
               </form>
             </div>

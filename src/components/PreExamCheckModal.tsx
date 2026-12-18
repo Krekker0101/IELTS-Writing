@@ -13,6 +13,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useAIStatus } from '../contexts/AIStatusContext';
 import {
   getDeviceLockCapabilities,
@@ -35,6 +36,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
   onCancel,
   onStart,
 }) => {
+  const { t } = useTranslation();
   const { health } = useAIStatus();
   const caps = getDeviceLockCapabilities();
 
@@ -58,7 +60,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
 
   const stopMicMonitor = () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current?.getTracks().forEach((tr) => tr.stop());
     audioCtxRef.current?.close().catch(() => {});
     streamRef.current = null;
     audioCtxRef.current = null;
@@ -97,9 +99,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
       loop();
     } catch {
       setMicStatus('denied');
-      setMicError(
-        'Доступ к микрофону отклонён. Разрешите доступ в настройках браузера или выберите Practice/Coaching режим с текстовым вводом.'
-      );
+      setMicError(t('preExamModal.micDenied'));
     }
   };
 
@@ -179,10 +179,10 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
           <div>
             <p className="text-xs font-semibold text-blue-700">
               {timerMinutes === null
-                ? 'Предэкзаменационная проверка · Untimed Practice'
+                ? t('preExamModal.kickerUntimed')
                 : typeof timerMinutes === 'number'
-                ? `Предэкзаменационная проверка · Timed (${timerMinutes} мин)`
-                : 'Предэкзаменационная проверка · Exam Mode'}
+                ? t('preExamModal.kickerTimed', { mins: timerMinutes })
+                : t('preExamModal.kickerExam')}
             </p>
             <h2 className="text-xl font-bold text-slate-900 mt-1">{title}</h2>
           </div>
@@ -193,27 +193,26 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
               onCancel();
             }}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
-            aria-label="Закрыть"
+            aria-label={t('common.close')}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Checklist */}
         <div className="space-y-3">
           {requireMicrophone && (
             <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
                   <Mic className="w-4 h-4 text-[#FF4B3A]" />
-                  Микрофон и уровень сигнала
+                  {t('preExamModal.micTitle')}
                 </span>
                 <button
                   type="button"
                   onClick={handleTestMic}
                   className="px-3 py-1 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:border-slate-300 cursor-pointer"
                 >
-                  {micStatus === 'ok' ? 'Повторить тест' : 'Проверить микрофон'}
+                  {micStatus === 'ok' ? t('preExamModal.micRetest') : t('preExamModal.micTest')}
                 </button>
               </div>
               {micStatus === 'ok' && (
@@ -226,7 +225,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
                   </div>
                   <p className="text-xs text-emerald-700 inline-flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Микрофон активен — скажите пару слов для проверки шкалы
+                    {t('preExamModal.micReady')}
                   </p>
                 </div>
               )}
@@ -238,7 +237,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
             <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <Volume2 className="w-4 h-4 text-blue-700" />
-                <span>Воспроизведение звука</span>
+                <span>{t('preExamModal.speakerTitle')}</span>
                 {speakerChecked && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
               </div>
               <button
@@ -246,17 +245,16 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
                 onClick={handleTestSpeaker}
                 className="px-3 py-1 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:border-slate-300 cursor-pointer"
               >
-                Проверить звук
+                {t('preExamModal.speakerTest')}
               </button>
             </div>
           )}
 
-          {/* Device Access & Strict Lock Readiness */}
           <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <Lock className="w-4 h-4 text-blue-700" />
-                Доступы устройства для строгой фокусировки
+                {t('preExamModal.deviceLockTitle')}
               </span>
               <button
                 type="button"
@@ -264,7 +262,9 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
                 onClick={handleRequestDevicePermissions}
                 className="px-3 py-1 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:border-slate-300 cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
-                {isRequestingPermissions ? 'Запрос…' : 'Запросить все доступы'}
+                {isRequestingPermissions
+                  ? t('preExamModal.requesting')
+                  : t('preExamModal.requestAll')}
               </button>
             </div>
 
@@ -272,37 +272,43 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
               <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-lg px-2.5 py-2">
                 <span className="inline-flex items-center gap-1.5 text-slate-700">
                   <Maximize2 className="w-3.5 h-3.5 text-slate-500" />
-                  Fullscreen
+                  {t('preExamModal.fullscreen')}
                 </span>
                 <span className={caps.fullscreenSupported ? 'text-emerald-700 font-semibold' : 'text-amber-700'}>
-                  {caps.fullscreenSupported ? 'Готово' : 'Ограничено'}
+                  {caps.fullscreenSupported ? t('preExamModal.ready') : t('preExamModal.limited')}
                 </span>
               </div>
 
               <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-lg px-2.5 py-2">
                 <span className="inline-flex items-center gap-1.5 text-slate-700">
                   <Keyboard className="w-3.5 h-3.5 text-slate-500" />
-                  Keyboard Lock
+                  {t('preExamModal.keyboardLock')}
                 </span>
                 <span className={caps.keyboardLockSupported ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
-                  {caps.keyboardLockSupported ? 'При Fullscreen' : 'Перехват клавиш'}
+                  {caps.keyboardLockSupported
+                    ? t('preExamModal.onFullscreen')
+                    : t('preExamModal.keyIntercept')}
                 </span>
               </div>
 
               <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-lg px-2.5 py-2">
                 <span className="inline-flex items-center gap-1.5 text-slate-700">
                   <Monitor className="w-3.5 h-3.5 text-slate-500" />
-                  Wake Lock
+                  {t('preExamModal.wakeLock')}
                 </span>
                 <span className={wakeLockReady || caps.wakeLockSupported ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
-                  {wakeLockReady ? 'Активен' : caps.wakeLockSupported ? 'Доступен' : 'Недоступно'}
+                  {wakeLockReady
+                    ? t('preExamModal.active')
+                    : caps.wakeLockSupported
+                    ? t('preExamModal.available')
+                    : t('preExamModal.unavailable')}
                 </span>
               </div>
 
               <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-lg px-2.5 py-2">
                 <span className="inline-flex items-center gap-1.5 text-slate-700">
                   <Bell className="w-3.5 h-3.5 text-slate-500" />
-                  Уведомления
+                  {t('preExamModal.notifications')}
                 </span>
                 <span
                   className={
@@ -314,12 +320,12 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
                   }
                 >
                   {notifStatus === 'granted'
-                    ? 'Разрешено'
+                    ? t('preExamModal.allowed')
                     : notifStatus === 'denied'
-                    ? 'Отклонено'
+                    ? t('preExamModal.denied')
                     : notifStatus === 'unsupported'
-                    ? 'Недоступно'
-                    : 'Запросится'}
+                    ? t('preExamModal.unavailable')
+                    : t('preExamModal.willPrompt')}
                 </span>
               </div>
             </div>
@@ -328,7 +334,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
           <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3 text-xs">
             <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
               <Wifi className="w-4 h-4 text-slate-500" />
-              Подключение к AI API
+              {t('preExamModal.apiConnectTitle')}
             </span>
             <span
               className={`font-semibold ${
@@ -338,28 +344,22 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
               }`}
             >
               {health?.status === 'online'
-                ? `Готово (${health.latencyMs ?? '—'} мс)`
-                : health?.message ?? 'Проверка соединения с Gemini API…'}
+                ? t('preExamModal.apiReady', { ms: health.latencyMs ?? '—' })
+                : health?.message ?? t('preExamModal.apiChecking')}
             </span>
           </div>
         </div>
 
-        {/* Honest Browser Focus Mode Disclosure */}
         <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 text-xs text-amber-900 space-y-1.5">
           <p className="font-semibold inline-flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
-            Жёсткий режим концентрации (Strict Focus Lock)
+            {t('preExamModal.strictLockTitle')}
           </p>
-          <p className="leading-relaxed">
-            При запуске в Fullscreen активируются блокировка клавиатуры (Keyboard Lock), удержание
-            экрана (Wake Lock), перехват горячих клавиш переключения вкладок и защита от закрытия окна.
-            Если вы всё же переключите окно через системные клавиши ОС, задание немедленно скроется
-            под экраном блокировки до возврата в Fullscreen.
-          </p>
+          <p className="leading-relaxed">{t('preExamModal.strictLockDesc')}</p>
           {!caps.fullscreenSupported && (
             <p className="inline-flex items-center gap-1 text-amber-800 font-medium">
               <AlertTriangle className="w-3.5 h-3.5" />
-              Fullscreen API не поддерживается в текущем окне — сессия запустится с защитой от потери фокуса.
+              {t('preExamModal.fullscreenUnsupported')}
             </p>
           )}
         </div>
@@ -371,7 +371,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
             disabled={requireMicrophone && micStatus === 'denied'}
             className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
-            Начать без Fullscreen
+            {t('preExamModal.startWithoutFullscreen')}
           </button>
           <button
             type="button"
@@ -380,7 +380,7 @@ export const PreExamCheckModal: React.FC<PreExamCheckModalProps> = ({
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
             <Maximize2 className="w-3.5 h-3.5" />
-            Включить Fullscreen + Lock и начать
+            {t('preExamModal.startWithFullscreen')}
           </button>
         </div>
       </div>

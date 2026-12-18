@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="seaGlassBg" x1="40" y1="24" x2="472" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="55%" stop-color="#172B4D" />
+      <stop offset="100%" stop-color="#0C2340" />
+    </linearGradient>
+    <radialGradient id="causticGlow" cx="30%" cy="22%" r="70%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.42" />
+      <stop offset="55%" stop-color="#0EA5E9" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="coralAccent" x1="160" y1="120" x2="356" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF4B3A" />
+      <stop offset="100%" stop-color="#E0321F" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#seaGlassBg)" />
+  <rect width="512" height="512" rx="112" fill="url(#causticGlow)" />
+  <rect x="14" y="14" width="484" height="484" rx="100" stroke="#7DD3FC" stroke-opacity="0.28" stroke-width="4" />
+
+  <!-- Outer Sea-Glass Ring -->
+  <circle cx="256" cy="256" r="144" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="3" />
+
+  <!-- Fountain Pen Nib (Writing) -->
+  <path
+    d="M256 108L344 252L302 368H210L168 252L256 108Z"
+    fill="#FFFFFF"
+  />
+  <path
+    d="M256 108L256 238"
+    stroke="#0F172A"
+    stroke-width="10"
+    stroke-linecap="round"
+  />
+  <circle cx="256" cy="250" r="18" fill="url(#coralAccent)" />
+
+  <!-- Speaking Wave Bars at Base -->
+  <rect x="184" y="388" width="24" height="22" rx="11" fill="#7DD3FC" />
+  <rect x="220" y="380" width="24" height="36" rx="12" fill="#FFFFFF" />
+  <rect x="256" y="376" width="24" height="44" rx="12" fill="url(#coralAccent)" />
+  <rect x="292" y="380" width="24" height="36" rx="12" fill="#FFFFFF" />
+  <rect x="328" y="388" width="24" height="22" rx="11" fill="#7DD3FC" />
+</svg>

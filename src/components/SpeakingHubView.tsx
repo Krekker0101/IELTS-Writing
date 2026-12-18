@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRight,
   Clock,
@@ -35,6 +36,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
   onTopicCreated,
   onTopicDeleted,
 }) => {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<'mock' | 'part1' | 'part2' | 'part3' | 'custom'>('mock');
   const [mode, setMode] = useState<SpeakingMode>('practice');
 
@@ -76,7 +78,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
 
   const handleSuggestAiQuestions = async () => {
     if (!customTitle.trim()) {
-      setFormError('Сначала введите название темы.');
+      setFormError(t('speakingHub.errEnterTitle'));
       return;
     }
     setFormError(null);
@@ -93,10 +95,10 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось сгенерировать вопросы.');
+      if (!res.ok) throw new Error(data.error || t('speakingHub.errGenQuestions'));
       setDraftQuestions((prev) => [...prev, ...(data.questions || [])]);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Ошибка генерации вопросов.');
+      setFormError(err instanceof Error ? err.message : t('speakingHub.errGenQuestions'));
     } finally {
       setAiLoading(false);
     }
@@ -106,7 +108,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
     e.preventDefault();
     setFormError(null);
     if (!customTitle.trim()) {
-      setFormError('Введите название темы.');
+      setFormError(t('speakingHub.errEnterTitle'));
       return;
     }
 
@@ -126,7 +128,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
         : [];
 
     if (customPart !== 2 && questionsToSave.length === 0) {
-      setFormError('Добавьте хотя бы один вопрос или сгенерируйте доп. вопросы с ИИ.');
+      setFormError(t('speakingHub.errNoQuestions'));
       return;
     }
 
@@ -155,7 +157,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось создать тему.');
+      if (!res.ok) throw new Error(data.error || t('speakingHub.errCreateTopic'));
       onTopicCreated(data);
       setCustomTitle('');
       setCustomDesc('');
@@ -164,7 +166,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
       setDraftQuestions([]);
       setNewQuestionText('');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Ошибка сохранения.');
+      setFormError(err instanceof Error ? err.message : t('speakingHub.errSave'));
     } finally {
       setSaving(false);
     }
@@ -178,16 +180,15 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
   };
 
   return (
-    <div className="max-w-[1160px] mx-auto px-6 py-8 space-y-8">
+    <div className="max-w-[1160px] mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            IELTS Speaking · Parts 1, 2 &amp; 3 · Анализ живого аудиопотока
+            {t('speakingHub.kicker')}
           </p>
-          <h1 className="text-3xl font-bold text-slate-900 mt-1">Speaking Lab</h1>
+          <h1 className="text-3xl font-bold text-slate-900 mt-1">{t('speakingHub.title')}</h1>
           <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
-            Полный устный экзамен или тренировка отдельных частей с голосовым экзаменатором Gemini TTS,
-            диагностикой темпа речи, пауз и произношения.
+            {t('speakingHub.subtitle')}
           </p>
         </div>
       </div>
@@ -198,20 +199,20 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
           [
             {
               id: 'exam' as SpeakingMode,
-              title: 'Exam Mode',
-              desc: 'Нейтральный экзаменатор, предэкзаменационная проверка и Focus Mode',
+              title: t('speakingHub.examModeTitle'),
+              desc: t('speakingHub.examModeDesc'),
               icon: ShieldCheck,
             },
             {
               id: 'practice' as SpeakingMode,
-              title: 'Practice Mode',
-              desc: 'Повтор вопросов, без стресса, доступен текстовый фолбэк',
+              title: t('speakingHub.practiceModeTitle'),
+              desc: t('speakingHub.practiceModeDesc'),
               icon: Clock,
             },
             {
               id: 'coaching' as SpeakingMode,
-              title: 'Coaching Mode',
-              desc: 'Подсказки AI Coach после каждого ответа в выбранном характере',
+              title: t('speakingHub.coachingModeTitle'),
+              desc: t('speakingHub.coachingModeDesc'),
               icon: Compass,
             },
           ] as const
@@ -243,24 +244,24 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
-            { id: 'mock', label: 'Full Speaking Mock (11–14 мин)' },
-            { id: 'part1', label: 'Part 1 · Знакомство' },
-            { id: 'part2', label: 'Part 2 · Cue Card' },
-            { id: 'part3', label: 'Part 3 · Дискуссия' },
-            { id: 'custom', label: 'Мои Speaking-темы' },
+            { id: 'mock', label: t('speakingHub.tabFullMock') },
+            { id: 'part1', label: t('speakingHub.tabPart1') },
+            { id: 'part2', label: t('speakingHub.tabPart2') },
+            { id: 'part3', label: t('speakingHub.tabPart3') },
+            { id: 'custom', label: t('speakingHub.tabCustom') },
           ] as const
-        ).map((t) => (
+        ).map((tabItem) => (
           <button
-            key={t.id}
+            key={tabItem.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => setTab(tabItem.id)}
             className={`px-4 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer whitespace-nowrap ${
-              tab === t.id
+              tab === tabItem.id
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
             }`}
           >
-            {t.label}
+            {tabItem.label}
           </button>
         ))}
       </div>
@@ -269,9 +270,9 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
       {tab === 'mock' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {speakingMockTests.map((mock) => {
-            const p1 = speakingTopics.find((t) => t.id === mock.part1TopicId);
-            const p2 = speakingTopics.find((t) => t.id === mock.part2TopicId);
-            const p3 = speakingTopics.find((t) => t.id === mock.part3TopicId);
+            const p1 = speakingTopics.find((topic) => topic.id === mock.part1TopicId);
+            const p2 = speakingTopics.find((topic) => topic.id === mock.part2TopicId);
+            const p3 = speakingTopics.find((topic) => topic.id === mock.part3TopicId);
             return (
               <div
                 key={mock.id}
@@ -279,7 +280,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
               >
                 <div>
                   <p className="text-xs text-slate-500">
-                    Full Speaking Mock · {mock.difficulty} · ~{mock.totalMinutes} мин
+                    {t('speakingHub.mockLabel', { difficulty: mock.difficulty, mins: mock.totalMinutes })}
                   </p>
                   <h2 className="text-lg font-bold text-slate-900 mt-1.5">{mock.title}</h2>
                   <p className="text-sm text-slate-600 mt-2">{mock.description}</p>
@@ -293,10 +294,10 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
                   type="button"
                   onClick={() => onStartMock(mock, mode)}
                   disabled={!p1 || !p2 || !p3}
-                  className="mt-6 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#FF4B3A] rounded-xl hover:bg-[#e84232] disabled:opacity-40 cursor-pointer"
+                  className="mt-6 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[var(--color-action)] rounded-xl hover:bg-[var(--color-action-hover)] disabled:opacity-40 cursor-pointer"
                 >
                   <Mic className="w-4 h-4" />
-                  Начать Full Speaking Mock ({mode})
+                  {t('speakingHub.startMockWithMode', { mode })}
                 </button>
               </div>
             );
@@ -312,45 +313,45 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
         >
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Создать свою Speaking-тему</h2>
+              <h2 className="text-lg font-bold text-slate-900">{t('speakingHub.createCustomTitle')}</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Добавьте свои вопросы или Cue Card — и при желании дополните их вопросами ИИ (отмечены отдельно).
+                {t('speakingHub.createCustomSubtitle')}
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Название темы</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t('speakingHub.topicNameLabel')}</label>
               <input
                 type="text"
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="Например: Architecture & Public Spaces"
+                placeholder={t('speakingHub.topicNamePlaceholder')}
                 className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Часть (Part)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t('speakingHub.partLabel')}</label>
               <select
                 value={customPart}
                 onChange={(e) => setCustomPart(Number(e.target.value) as SpeakingPartNumber)}
                 className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-white"
               >
-                <option value={1}>Part 1 (Короткие вопросы)</option>
-                <option value={2}>Part 2 (Cue Card 1+2 мин)</option>
-                <option value={3}>Part 3 (Абстрактная дискуссия)</option>
+                <option value={1}>{t('speakingHub.part1Opt')}</option>
+                <option value={2}>{t('speakingHub.part2Opt')}</option>
+                <option value={3}>{t('speakingHub.part3Opt')}</option>
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Краткое описание (необязательно)</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">{t('speakingHub.descOptionalLabel')}</label>
             <input
               type="text"
               value={customDesc}
               onChange={(e) => setCustomDesc(e.target.value)}
-              placeholder="Цель тренировки или контекст"
+              placeholder={t('speakingHub.descPlaceholder')}
               className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
             />
           </div>
@@ -358,7 +359,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
           {customPart === 2 ? (
             <div className="space-y-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Cue Card задание</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t('speakingHub.cueCardTaskLabel')}</label>
                 <input
                   type="text"
                   value={cuePrompt}
@@ -369,7 +370,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Пункты карточки (по одному в строке)
+                  {t('speakingHub.cueBulletsLabel')}
                 </label>
                 <textarea
                   rows={3}
@@ -381,17 +382,17 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Привязать Part 3 тему (необязательно)
+                  {t('speakingHub.linkPart3Label')}
                 </label>
                 <select
                   value={linkedPart3Id}
                   onChange={(e) => setLinkedPart3Id(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                 >
-                  <option value="">Без привязки к Part 3</option>
-                  {part3Topics.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
+                  <option value="">{t('speakingHub.noPart3Link')}</option>
+                  {part3Topics.map((topic) => (
+                    <option key={topic.id} value={topic.id}>
+                      {topic.title}
                     </option>
                   ))}
                 </select>
@@ -400,7 +401,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
           ) : (
             <div className="space-y-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700">Вопросы темы</span>
+                <span className="text-xs font-semibold text-slate-700">{t('speakingHub.topicQuestionsLabel')}</span>
                 <button
                   type="button"
                   onClick={handleSuggestAiQuestions}
@@ -408,7 +409,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded-lg hover:bg-purple-100 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  {aiLoading ? 'Генерация…' : 'Сгенерировать доп. вопросы ИИ'}
+                  {aiLoading ? t('speakingHub.generatingQuestions') : t('speakingHub.suggestAiQuestions')}
                 </button>
               </div>
 
@@ -417,7 +418,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
                   type="text"
                   value={newQuestionText}
                   onChange={(e) => setNewQuestionText(e.target.value)}
-                  placeholder="Введите свой вопрос на английском…"
+                  placeholder={t('speakingHub.enterQuestionEnPlaceholder')}
                   className="flex-1 px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                 />
                 <button
@@ -426,7 +427,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
                   className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:border-slate-300 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Добавить
+                  {t('speakingHub.addBtn')}
                 </button>
               </div>
 
@@ -445,7 +446,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
                               : 'bg-slate-100 text-slate-700'
                           }`}
                         >
-                          {q.source === 'ai' ? 'ИИ' : 'Мой'}
+                          {q.source === 'ai' ? t('speakingHub.tagAi') : t('speakingHub.tagMine')}
                         </span>
                         <span className="text-slate-800 truncate">{q.text}</span>
                       </div>
@@ -454,6 +455,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
                         onClick={() =>
                           setDraftQuestions((prev) => prev.filter((item) => item.id !== q.id))
                         }
+                        aria-label={t('speakingHub.deleteQuestionAria')}
                         className="text-slate-400 hover:text-red-600 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -473,7 +475,7 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
               disabled={saving}
               className="px-5 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
             >
-              {saving ? 'Сохранение…' : 'Сохранить Speaking-тему'}
+              {saving ? t('speakingHub.savingTopic') : t('speakingHub.saveTopicBtn')}
             </button>
           </div>
         </form>
@@ -497,7 +499,8 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
                       type="button"
                       onClick={() => handleDeleteTopic(topic.id)}
                       className="text-slate-400 hover:text-red-600 cursor-pointer"
-                      title="Удалить тему"
+                      aria-label={t('speakingHub.deleteTopicAria')}
+                      title={t('speakingHub.deleteTopicAria')}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -531,14 +534,17 @@ export const SpeakingHubView: React.FC<SpeakingHubViewProps> = ({
 
               <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">
                 <span className="text-xs text-slate-500">
-                  {topic.part === 2 ? '1 мин + 2 мин' : `${topic.questions.length} вопр.`} · {mode}
+                  {topic.part === 2
+                    ? t('speakingHub.part2TimeMeta')
+                    : t('speakingHub.questionsMeta', { count: topic.questions.length })}{' '}
+                  · {mode}
                 </span>
                 <button
                   type="button"
                   onClick={() => onStartTopic(topic, mode)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 cursor-pointer"
                 >
-                  Начать практику
+                  {t('speakingHub.startPracticeArrow')}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>

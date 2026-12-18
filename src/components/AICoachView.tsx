@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import {
   ChevronDown,
   ChevronUp,
@@ -44,24 +46,25 @@ function getTurnStatusCaption(params: {
   emotion: CoachVisualState;
   mistakeStreak: number;
   isMuted: boolean;
+  t: TFunction;
 }): { label: string; toneClass: string } {
-  const { phase, emotion, mistakeStreak, isMuted } = params;
+  const { phase, emotion, mistakeStreak, isMuted, t } = params;
 
   if (phase === 'idle') {
     return {
-      label: 'Нажмите на тренера или кнопку ниже — он начнёт диалог и задаст первый вопрос',
+      label: t('coach.captionIdle'),
       toneClass: 'text-slate-700 bg-white/80 border-slate-200',
     };
   }
   if (phase === 'error') {
     return {
-      label: 'Сбой связи с тренером · Нажмите на тренера, чтобы попробовать снова',
+      label: t('coach.captionError'),
       toneClass: 'text-red-700 bg-red-50 border-red-200',
     };
   }
   if (phase === 'coach_thinking') {
     return {
-      label: 'Тренер обдумывает ответ и готовит следующий вопрос…',
+      label: t('coach.captionThinking'),
       toneClass: 'text-sky-800 bg-sky-50 border-sky-200',
     };
   }
@@ -69,8 +72,8 @@ function getTurnStatusCaption(params: {
     return {
       label:
         phase === 'coach_speaking'
-          ? `Разозлился (${mistakeStreak} ошибки подряд) · Разбирает ошибку голосом`
-          : `Горит голова (${mistakeStreak} подряд) · Ответьте и нажмите на тренера`,
+          ? t('coach.captionAngrySpeaking', { streak: mistakeStreak })
+          : t('coach.captionAngryWaiting', { streak: mistakeStreak }),
       toneClass: 'text-red-700 bg-red-50 border-red-200',
     };
   }
@@ -78,8 +81,8 @@ function getTurnStatusCaption(params: {
     return {
       label:
         phase === 'coach_speaking'
-          ? 'Подшучивает и объясняет нюанс в речи…'
-          : 'Ждёт ваш ответ · Когда закончите — нажмите на тренера',
+          ? t('coach.captionTeasingSpeaking')
+          : t('coach.captionTeasingWaiting'),
       toneClass: 'text-purple-700 bg-purple-50 border-purple-200',
     };
   }
@@ -87,25 +90,25 @@ function getTurnStatusCaption(params: {
     return {
       label:
         phase === 'coach_speaking'
-          ? 'Хвалит за точное исправление!'
-          : 'Отличный темп · Отвечайте и нажмите на тренера',
+          ? t('coach.captionCalmingSpeaking')
+          : t('coach.captionCalmingWaiting'),
       toneClass: 'text-teal-700 bg-teal-50 border-teal-200',
     };
   }
   if (phase === 'coach_speaking') {
     return {
-      label: 'Тренер говорит вопрос · Дослушайте или нажмите на него, чтобы ответить сразу',
-      toneClass: 'text-[#FF4B3A] bg-red-50 border-red-200',
+      label: t('coach.captionCoachSpeaking'),
+      toneClass: 'text-[var(--color-action-text)] bg-red-50 border-red-200',
     };
   }
   if (isMuted) {
     return {
-      label: 'Микрофон выключен · Включите звук или напишите ответ текстом ниже',
+      label: t('coach.captionMuted'),
       toneClass: 'text-amber-800 bg-amber-50 border-amber-200',
     };
   }
   return {
-    label: 'Ваш ход · Отвечайте вслух спокойно, затем нажмите на тренера',
+    label: t('coach.captionUserTurn'),
     toneClass: 'text-emerald-800 bg-emerald-50 border-emerald-200',
   };
 }
@@ -116,6 +119,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
   hasVipAccess = true,
   onOpenPricing,
 }) => {
+  const { t } = useTranslation();
   const [topic, setTopic] = useState(STARTER_TOPICS[0]);
   const [inputText, setInputText] = useState('');
   const [showHistory, setShowHistory] = useState(false);
@@ -202,12 +206,12 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
 
   const mascotAriaLabel =
     phase === 'idle' || phase === 'error'
-      ? 'Начать голосовой диалог с AI Coach'
+      ? t('coach.ariaIdle')
       : phase === 'coach_thinking'
-      ? 'Тренер готовит ответ'
+      ? t('coach.ariaThinking')
       : phase === 'coach_speaking'
-      ? 'Пропустить речь тренера и перейти к ответу'
-      : 'Закончить ответ и отправить его тренеру';
+      ? t('coach.ariaSpeaking')
+      : t('coach.ariaWaiting');
 
   const mascotRingClasses =
     phase === 'waiting_user'
@@ -223,26 +227,29 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
     emotion: coachEmotion,
     mistakeStreak,
     isMuted,
+    t,
   });
 
+  const vipHighlights = t('coach.vipHighlights', { returnObjects: true }) as string[];
+
   return (
-    <div className="max-w-[980px] mx-auto px-6 py-8 space-y-6">
+    <div className="max-w-[980px] mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-6">
       {/* Header & Persona Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold text-[#FF4B3A] inline-flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" />
-            Пошаговый голосовой диалог · Вопрос тренера → Ваш ответ → Нажатие на него
+          <p className="text-xs font-semibold text-[var(--color-action-text)] inline-flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-[#FF4B3A]" />
+            {t('coach.kickerSubtitle')}
           </p>
-          <h1 className="text-2xl font-bold text-slate-900 mt-0.5">AI Coach Voice Practice</h1>
+          <h1 className="text-2xl font-bold text-slate-900 mt-0.5">{t('coach.pageTitle')}</h1>
         </div>
 
         <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0 self-start sm:self-auto border border-white/75 liquid-glass-interactive">
           {(
             [
-              { id: 'strict', label: 'Требовательный' },
-              { id: 'classic', label: 'Классический' },
-              { id: 'supportive', label: 'Поддерживающий' },
+              { id: 'strict', label: t('coach.personaStrict') },
+              { id: 'classic', label: t('coach.personaClassic') },
+              { id: 'supportive', label: t('coach.personaSupportive') },
             ] as Array<{ id: CoachPersona; label: string }>
           ).map((p) => (
             <button
@@ -263,32 +270,27 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
 
       {!hasVipAccess ? (
         <VipUpgradePrompt
-          featureTitle="AI Coach Voice Practice — только для VIP"
-          featureDescription="Живой пошаговый голосовой наставник с мгновенным исправлением ошибок, выбором строгости экзаменатора и потоковой озвучкой доступен по VIP-подписке или бесплатно для администраторов."
-          highlights={[
-            'Голосовой диалог без задержек и обрывов пауз',
-            'Мгновенные грамматические и лексические правки в реальном времени',
-            'Выбор характера тренера: строгий, классический, поддерживающий',
-            'Доступ на несколько дней перед экзаменом, неделю, месяц или год',
-          ]}
+          featureTitle={t('coach.vipTitle')}
+          featureDescription={t('coach.vipDesc')}
+          highlights={Array.isArray(vipHighlights) ? vipHighlights : []}
           onOpenPricing={() => onOpenPricing?.()}
         />
       ) : (
       <>
       {/* Topic Starters */}
       <div className="flex flex-wrap items-center gap-2">
-        {STARTER_TOPICS.map((t) => (
+        {STARTER_TOPICS.map((starterTopic) => (
           <button
-            key={t}
+            key={starterTopic}
             type="button"
-            onClick={() => handleSelectTopic(t)}
+            onClick={() => handleSelectTopic(starterTopic)}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border cursor-pointer transition-colors liquid-glass-interactive liquid-glass-clickable ${
-              topic === t
+              topic === starterTopic
                 ? 'bg-slate-900 text-white border-slate-900 liquid-glass-tinted shadow-sm'
                 : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
             }`}
           >
-            <span>{t}</span>
+            <span>{starterTopic}</span>
           </button>
         ))}
       </div>
@@ -311,10 +313,10 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
             <div className="flex items-center gap-2.5 bg-white/85 backdrop-blur-md border border-white/80 shadow-xs px-3 py-1 rounded-lg liquid-glass-interactive shrink-0">
               <span className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">
                 {isMuted
-                  ? 'Микрофон выкл.'
+                  ? t('coach.micOff')
                   : isWaitingUser
-                  ? 'Запись ответа'
-                  : 'Микрофон в ожидании'}
+                  ? t('coach.micRecording')
+                  : t('coach.micStandby')}
               </span>
               {isWaitingUser && !isMuted && (
                 <>
@@ -358,7 +360,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                 phase === 'waiting_user'
                   ? 'bg-emerald-600 text-white shadow-xs group-hover:bg-emerald-700'
                   : phase === 'coach_speaking'
-                  ? 'bg-[#FF4B3A] text-white shadow-xs group-hover:bg-[#e84232]'
+                  ? 'bg-[var(--color-action)] text-white shadow-xs group-hover:bg-[var(--color-action-hover)]'
                   : phase === 'coach_thinking'
                   ? 'bg-sky-700 text-white'
                   : 'bg-slate-900 text-white shadow-xs group-hover:bg-slate-800'
@@ -367,31 +369,31 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
               {phase === 'idle' && (
                 <>
                   <PhoneCall className="w-3 h-3" />
-                  Нажмите, чтобы начать
+                  {t('coach.pressToStart')}
                 </>
               )}
               {phase === 'error' && (
                 <>
                   <RefreshCw className="w-3 h-3" />
-                  Нажмите, чтобы повторить
+                  {t('coach.pressToRetry')}
                 </>
               )}
               {phase === 'coach_thinking' && (
                 <>
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  Думает над ответом…
+                  {t('coach.thinkingBtn')}
                 </>
               )}
               {phase === 'coach_speaking' && (
                 <>
                   <Volume2 className="w-3 h-3" />
-                  Говорит · Нажмите, чтобы ответить
+                  {t('coach.speakingTapToAnswer')}
                 </>
               )}
               {phase === 'waiting_user' && (
                 <>
                   <Send className="w-3 h-3" />
-                  Закончил ответ — нажать
+                  {t('coach.doneSpeakingTap')}
                 </>
               )}
             </span>
@@ -403,10 +405,10 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
               <button
                 type="button"
                 onClick={handleStartSession}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <PhoneCall className="w-3.5 h-3.5" />
-                {phase === 'error' ? 'Подключить заново' : 'Начать разговор'}
+                {phase === 'error' ? t('coach.reconnectBtn') : t('coach.startTalkBtn')}
               </button>
             ) : (
               <>
@@ -417,7 +419,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border bg-white/85 border-slate-200 text-slate-800 hover:bg-white disabled:opacity-45 cursor-pointer transition-colors whitespace-nowrap shrink-0 liquid-glass-interactive"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-slate-700" />
-                  Повторить вопрос
+                  {t('coach.repeatQuestionBtn')}
                 </button>
 
                 {isWaitingUser && isMicActive && !isMuted && (
@@ -427,7 +429,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border bg-white/85 border-slate-200 text-slate-800 hover:bg-white cursor-pointer transition-colors whitespace-nowrap shrink-0 liquid-glass-interactive"
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-slate-700" />
-                    Перезаписать
+                    {t('coach.rerecordBtn')}
                   </button>
                 )}
 
@@ -444,12 +446,12 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                     {isMuted ? (
                       <>
                         <MicOff className="w-3.5 h-3.5 text-amber-700" />
-                        Включить звук
+                        {t('coach.unmuteBtn')}
                       </>
                     ) : (
                       <>
                         <Mic className="w-3.5 h-3.5 text-emerald-600" />
-                        Выкл. микрофон
+                        {t('coach.muteBtn')}
                       </>
                     )}
                   </button>
@@ -461,7 +463,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <PhoneOff className="w-3.5 h-3.5" />
-                  Завершить
+                  {t('coach.endBtn')}
                 </button>
               </>
             )}
@@ -480,12 +482,12 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
           ) : (
             <p className="text-xs text-slate-600 text-center leading-relaxed">
               {phase === 'waiting_user'
-                ? 'Тренер не перебивает даже на длинных паузах. Скажите ответ и нажмите прямо на тренера, чтобы передать слово.'
+                ? t('coach.guideWaiting')
                 : phase === 'coach_thinking'
-                ? 'Быстрый анализ вашей речи и потоковая озвучка следующего вопроса…'
+                ? t('coach.guideThinking')
                 : phase === 'coach_speaking'
-                ? 'Озвучка вопроса идёт потоком без задержек. Нажмите на тренера, если хотите ответить сразу.'
-                : 'Сначала тренер задаст вопрос, затем вы спокойно ответите и нажмёте прямо на него — без лагов и случайных обрывов.'}
+                ? t('coach.guideSpeaking')
+                : t('coach.guideIdle')}
             </p>
           )}
         </div>
@@ -495,14 +497,14 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
       {latestGentleFix && (
         <div className="px-4 py-3 rounded-2xl bg-amber-50/80 backdrop-blur-xl border border-amber-200/80 shadow-sm text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 liquid-glass-interactive">
           <div>
-            <span className="font-bold">Моментальная правка речи: </span>
+            <span className="font-bold">{t('coach.instantFixLabel')}</span>
             <span className="line-through text-red-700 mr-1.5">{latestGentleFix.original}</span>
             →{' '}
             <span className="font-semibold text-emerald-800 ml-1">{latestGentleFix.better}</span>
             <span className="block text-[11px] text-amber-800 mt-0.5">{latestGentleFix.reasonRu}</span>
           </div>
           <span className="text-[11px] font-mono text-amber-800 tabular-nums">
-            Ошибок подряд: {mistakeStreak}
+            {t('coach.mistakeStreakCount', { count: mistakeStreak })}
           </span>
         </div>
       )}
@@ -527,7 +529,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                 setInputText('');
               }
             }}
-            placeholder="Если неудобно говорить вслух — отправьте ответ текстом…"
+            placeholder={t('coach.textFallbackPlaceholder')}
             className="flex-1 min-w-[200px] px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 disabled:opacity-60"
           />
           <button
@@ -541,7 +543,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
-            Сказать текстом
+            {t('coach.sendTextAction')}
           </button>
         </div>
       )}
@@ -554,7 +556,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
             onClick={() => setShowHistory((v) => !v)}
             className="w-full px-5 py-3 flex items-center justify-between text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            <span>История диалога и разобранные правки ({history.length})</span>
+            <span>{t('coach.historyToggleCount', { count: history.length })}</span>
             {showHistory ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
 
@@ -576,7 +578,7 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                   </div>
                   {m.gentleFix && (
                     <p className="mt-1 text-[11px] text-amber-800">
-                      Правка: <span className="line-through">{m.gentleFix.original}</span> →{' '}
+                      {t('coach.fixInlineLabel')} <span className="line-through">{m.gentleFix.original}</span> →{' '}
                       <span className="font-semibold text-emerald-700">{m.gentleFix.better}</span> (
                       {m.gentleFix.reasonRu})
                     </p>

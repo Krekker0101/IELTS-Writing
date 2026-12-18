@@ -7,6 +7,7 @@ import {
   essayScores,
   globalCatalog,
   mistakes,
+  notificationLogs,
   paymentCheckouts,
   promoRedemptions,
   speakingScores,
@@ -872,6 +873,50 @@ export async function loadNormalizedSpeakingSessions(
   });
 }
 
+export async function updateSpeakingSessionImprovedAnswer(params: {
+  userId: number;
+  sessionExternalId: string;
+  improvedAnswer: string;
+  improvedAnswerNotes: string;
+  improvedTurns: Array<{ part?: number; questionText: string; improvedTranscript: string }>;
+}): Promise<SpeakingEvaluation | null> {
+  const [row] = await db
+    .select()
+    .from(speakingSessions)
+    .where(
+      and(
+        eq(speakingSessions.userId, params.userId),
+        eq(speakingSessions.externalId, params.sessionExternalId)
+      )
+    )
+    .limit(1);
+  if (!row) return null;
+
+  const [scoreRow] = await db
+    .select()
+    .from(speakingScores)
+    .where(eq(speakingScores.sessionId, row.id))
+    .limit(1);
+  if (!scoreRow) return null;
+
+  const currentEval = (scoreRow.feedbackJson ?? {}) as unknown as SpeakingEvaluation;
+  const nextEval: SpeakingEvaluation = {
+    ...currentEval,
+    improvedAnswer: params.improvedAnswer,
+    improvedAnswerNotes: params.improvedAnswerNotes,
+    improvedTurns: params.improvedTurns,
+  };
+
+  await db
+    .update(speakingScores)
+    .set({
+      feedbackJson: nextEval as unknown as Record<string, unknown>,
+    })
+    .where(eq(speakingScores.id, scoreRow.id));
+
+  return nextEval;
+}
+
 export async function loadNormalizedErrorJournal(
   userId: number,
   submissions?: Submission[]
@@ -1272,6 +1317,8 @@ export async function exportFullUserDataJson(userId: number): Promise<Record<str
           xp: userRow.xp,
           streakDays: userRow.streakDays,
           lastActiveDate: userRow.lastActiveDate,
+          uiLanguage: userRow.uiLanguage,
+          timezone: userRow.timezone,
           createdAt: userRow.createdAt.toISOString(),
         }
       : null,
@@ -1328,6 +1375,7 @@ export async function purgeAllUserDatabaseData(userId: number): Promise<{
     await tx.delete(subscriptions).where(eq(subscriptions.userId, userId));
     await tx.delete(subscriptionsLog).where(eq(subscriptionsLog.userId, userId));
     await tx.delete(aiUsage).where(eq(aiUsage.userId, userId));
+    await tx.delete(notificationLogs).where(eq(notificationLogs.userId, userId));
     await tx.delete(userDiagnostics).where(eq(userDiagnostics.userId, userId));
     await tx.delete(studyPlans).where(eq(studyPlans.userId, userId));
     await tx.delete(userWorkspaces).where(eq(userWorkspaces.userId, userId));

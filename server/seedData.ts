@@ -741,6 +741,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   fontSize: 'normal',
   highContrast: false,
   reducedMotion: false,
+  reducedTransparency: false,
   showHeroBanner: true,
   leaderboardUsername: '',
   showUsernameOnLeaderboard: false,

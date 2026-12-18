@@ -37,6 +37,8 @@ import type {
 } from '../types/ielts';
 import type { AppRoute } from './SidebarNav';
 import { VocabularyBuilder } from './VocabularyBuilder';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 
 interface WritingDashboardViewProps {
   tasks: WritingTask[];
@@ -102,37 +104,13 @@ function getSubmissionSnippet(sub: Submission): string {
   return text.length > 165 ? `${text.slice(0, 165).trimEnd()}…` : text;
 }
 
-const ENGINE_OPTIONS: Array<{
+const ENGINE_CONFIG: Array<{
   id: AssessmentEngineMode;
-  label: string;
-  subtitle: string;
-  badge: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  {
-    id: 'internal',
-    label: 'Internal IELTS Examiner',
-    subtitle:
-      'Автономный лингвистический и смысловой движок (NLP + правила + проверка данных Task 1). Мгновенный разбор без зависимости от внешнего API.',
-    badge: 'Офлайн · < 1 сек',
-    icon: Cpu,
-  },
-  {
-    id: 'external',
-    label: 'External AI Examiner',
-    subtitle:
-      'Оценка через серверную языковую модель Gemini с глубоким контекстуальным разбором и генерацией альтернатив.',
-    badge: 'Облачный ИИ',
-    icon: Sparkles,
-  },
-  {
-    id: 'compare',
-    label: 'Compare Both Assessments',
-    subtitle:
-      'Независимая проверка обоими движками одновременно с таблицей расхождений по 4 критериям и анализом уверенности.',
-    badge: 'Двойная проверка',
-    icon: Scale,
-  },
+  { id: 'internal', icon: Cpu },
+  { id: 'external', icon: Sparkles },
+  { id: 'compare', icon: Scale },
 ];
 
 export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
@@ -156,6 +134,20 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
   hasVipAccess = true,
   onOpenPricing,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
+
+  const engineOptions = useMemo(
+    () =>
+      ENGINE_CONFIG.map((cfg) => ({
+        ...cfg,
+        label: t(`writingDashboard.engines.${cfg.id}.label`),
+        subtitle: t(`writingDashboard.engines.${cfg.id}.subtitle`),
+        badge: t(`writingDashboard.engines.${cfg.id}.badge`),
+      })),
+    [t]
+  );
+
   const [selectedEngine, setSelectedEngine] = useState<AssessmentEngineMode>(
     !hasVipAccess && settings.preferredEngine === 'compare'
       ? 'internal'
@@ -260,32 +252,29 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
     if (topErrors.length > 0) {
       const top = topErrors[0];
       items.push(
-        `Сфокусируйтесь на правиле «${top.subRule}» (${top.category}): зафиксировано ${top.occurrences} раз (${top.normalizedPer1000Words} на 1000 слов).`
+        t('writingDashboard.recTopError', {
+          subRule: top.subRule,
+          category: top.category,
+          occurrences: top.occurrences,
+          rate: top.normalizedPer1000Words,
+        })
       );
     } else {
-      items.push(
-        'Выполните первую тренировочную работу в Practice или Exam Mode, чтобы построить профиль ошибок.'
-      );
+      items.push(t('writingDashboard.recFirstWork'));
     }
 
     if (stats.t1AcadAvg !== '—' && stats.t2Avg !== '—') {
       const diff = Number(stats.t2Avg) - Number(stats.t1AcadAvg);
       if (diff >= 0.5) {
-        items.push(
-          'Task 1 отстаёт от Task 2: уделите внимание точному описанию цифр, трендов и обзору (Overview).'
-        );
+        items.push(t('writingDashboard.recT1Behind'));
       } else if (diff <= -0.5) {
-        items.push(
-          'Task 2 ниже Task 1 и имеет двойной вес: развивайте аргументы по схеме PEEL (тезис → объяснение → пример).'
-        );
+        items.push(t('writingDashboard.recT2Behind'));
       }
     }
 
-    items.push(
-      'Соблюдайте минимальный объём: 150+ слов для Task 1 (20 мин) и 250+ слов для Task 2 (40 мин).'
-    );
+    items.push(t('writingDashboard.recMinWords'));
     return items;
-  }, [topErrors, stats]);
+  }, [topErrors, stats, t]);
 
   // Saved Essays & Filter Explorer data derivations
   const activeDraftItems = useMemo(() => {
@@ -294,7 +283,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
       .map((draft) => {
         let title = draft.bookmarkTitle || draft.key;
         let formatLabel = 'IELTS Writing';
-        let kindLabel = 'Черновик';
+        let kindLabel = t('writingDashboard.draftLabel');
         let canResume = false;
         let format: 'academic' | 'general' | null = null;
         let hasTask1 = draft.task1Text.trim().length > 0;
@@ -309,24 +298,27 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
             title = draft.bookmarkTitle || mock.title;
             format = mock.format;
             formatLabel = mock.format === 'academic' ? 'Academic' : 'General Training';
-            kindLabel = 'Черновик Mock Test';
+            kindLabel = t('writingDashboard.draftMockLabel');
             canResume = true;
             isMock = true;
             hasTask1 = true;
             hasTask2 = true;
-            const t1 = tasks.find((t) => t.id === mock.task1Id);
-            const t2 = tasks.find((t) => t.id === mock.task2Id);
+            const t1 = tasks.find((tk) => tk.id === mock.task1Id);
+            const t2 = tasks.find((tk) => tk.id === mock.task2Id);
             if (t1) taskTypes.push(t1.taskType);
             if (t2) taskTypes.push(t2.taskType);
           }
         } else if (draft.key.startsWith('task_')) {
           const taskId = draft.key.slice('task_'.length);
-          const task = tasks.find((t) => t.id === taskId);
+          const task = tasks.find((tk) => tk.id === taskId);
           if (task) {
             title = draft.bookmarkTitle || task.title;
             format = task.format;
             formatLabel = task.format === 'academic' ? 'Academic' : 'General Training';
-            kindLabel = `Черновик Task ${task.taskNumber} · ${task.taskType}`;
+            kindLabel = t('writingDashboard.draftTaskLabel', {
+              num: task.taskNumber,
+              type: task.taskType,
+            });
             canResume = true;
             hasTask1 = task.taskNumber === 1;
             hasTask2 = task.taskNumber === 2;
@@ -363,7 +355,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
         if (a.bookmarked !== b.bookmarked) return a.bookmarked ? -1 : 1;
         return b.sortTime - a.sortTime;
       });
-  }, [drafts, mockTests, tasks]);
+  }, [drafts, mockTests, tasks, t]);
 
   const submissionItems = useMemo(() => {
     return submissions.map((sub) => {
@@ -524,19 +516,18 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
   };
 
   return (
-    <div className="max-w-[1240px] mx-auto px-6 py-10 space-y-8">
+    <div className="max-w-[1240px] mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-8">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Task 1 Academic · Task 1 General Training · Task 2 · Двойной движок оценки
+            {t('writingDashboard.headerKicker')}
           </p>
           <h1 className="text-3xl font-semibold text-slate-900 mt-1 text-balance">
-            IELTS Writing Studio &amp; Assessment Hub
+            {t('writingDashboard.headerTitle')}
           </h1>
           <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-            Единый центр подготовки к IELTS Writing: выбирайте режим оценки, тренируйте графики,
-            письма и эссе, сравнивайте вердикты экзаменаторов и возвращайтесь к сохранённым работам.
+            {t('writingDashboard.headerSubtitle')}
           </p>
         </div>
 
@@ -547,7 +538,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <TrendingUp className="w-3.5 h-3.5" />
-            Аналитика и ошибки
+            {t('writingDashboard.analyticsErrorsBtn')}
           </button>
           {featuredMock && (
             <button
@@ -562,7 +553,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <PenTool className="w-3.5 h-3.5" />
-              {isTimedMode ? `Полный экзамен (${featuredMock.totalMinutes} мин)` : 'Полный экзамен (Untimed)'}
+              {isTimedMode
+                ? t('writingDashboard.fullExamTimedBtn', { minutes: featuredMock.totalMinutes })
+                : t('writingDashboard.fullExamUntimedBtn')}
             </button>
           )}
         </div>
@@ -570,29 +563,29 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
 
       {/* Assessment Engine & Timer Settings */}
       <section
-        aria-label="Настройки движка оценивания и таймера"
+        aria-label={t('writingDashboard.engineSectionAria')}
         className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Выбор движка оценивания перед началом работы
+              {t('writingDashboard.engineSectionTitle')}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Режим применяется ко всем новым проверкам. Вы также сможете переключить движок прямо в редакторе без потери текста.
+              {t('writingDashboard.engineSectionSubtitle')}
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
             {savingEngine
-              ? 'Сохранение выбора…'
-              : `Активен: ${
-                  ENGINE_OPTIONS.find((e) => e.id === selectedEngine)?.label ?? 'Internal'
-                }`}
+              ? t('writingDashboard.savingChoice')
+              : t('writingDashboard.activeEnginePrefix', {
+                  label: engineOptions.find((e) => e.id === selectedEngine)?.label ?? 'Internal',
+                })}
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {ENGINE_OPTIONS.map((opt) => {
+          {engineOptions.map((opt) => {
             const Icon = opt.icon;
             const active = selectedEngine === opt.id;
             const locked = opt.id === 'compare' && !hasVipAccess;
@@ -622,14 +615,18 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 </div>
                 <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100">
                   <span className="text-slate-500">
-                    {locked ? `VIP · ${opt.badge}` : opt.badge}
+                    {locked ? `${t('common.vip')} · ${opt.badge}` : opt.badge}
                   </span>
                   <span
                     className={`font-semibold ${
-                      locked ? 'text-[#FF4B3A]' : active ? 'text-blue-700' : 'text-slate-400'
+                      locked ? 'text-amber-800' : active ? 'text-blue-700' : 'text-slate-500'
                     }`}
                   >
-                    {locked ? 'Открыть VIP' : active ? 'Выбран' : 'Выбрать'}
+                    {locked
+                      ? t('writingDashboard.lockedVipCta')
+                      : active
+                      ? t('writingDashboard.selectedLabel')
+                      : t('writingDashboard.selectLabel')}
                   </span>
                 </div>
               </button>
@@ -642,27 +639,25 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-slate-900">
-                Timer Mode · Режим таймера сессии
+                {t('writingDashboard.timerModeTitle')}
               </h3>
               <span className="text-xs text-slate-400" aria-hidden="true">·</span>
               <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
                 {savingTimer
-                  ? 'Сохранение…'
+                  ? t('common.saving')
                   : isTimedMode
-                  ? 'Timed (20 / 40 / 60 мин)'
-                  : 'Untimed (Без ограничения)'}
+                  ? t('writingDashboard.timedBadge')
+                  : t('writingDashboard.untimedBadge')}
               </span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
-              {isTimedMode
-                ? 'Обратный отсчёт как на реальном экзамене IELTS (20 мин Task 1, 40 мин Task 2, 60 мин Full Mock) с контролем темпа.'
-                : 'Свободный секундомер без обратного отсчёта и автоотправки — удобно для спокойного разбора структуры, лексики и черновиков.'}
+              {isTimedMode ? t('writingDashboard.timedDesc') : t('writingDashboard.untimedDesc')}
             </p>
           </div>
 
           <div
             role="group"
-            aria-label="Timer Mode"
+            aria-label={t('library.timerModeLabel')}
             className="inline-flex items-center gap-1.5 p-1 bg-slate-100 border border-slate-200/80 rounded-xl self-start lg:self-auto shrink-0"
           >
             <button
@@ -676,7 +671,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               }`}
             >
               <Clock className={`w-3.5 h-3.5 ${isTimedMode ? 'text-blue-700' : 'text-slate-400'}`} />
-              <span>Timed</span>
+              <span>{t('writingDashboard.timedLabel')}</span>
             </button>
             <button
               type="button"
@@ -689,7 +684,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               }`}
             >
               <Compass className={`w-3.5 h-3.5 ${!isTimedMode ? 'text-blue-700' : 'text-slate-400'}`} />
-              <span>Untimed</span>
+              <span>{t('writingDashboard.untimedLabel')}</span>
             </button>
           </div>
         </div>
@@ -698,32 +693,32 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
       {/* Personal Performance Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">Проверено работ Writing</p>
+          <p className="text-xs text-slate-500">{t('writingDashboard.statEvaluated')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {stats.totalAssessments}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Автоматическая оценка (estimate)</p>
+          <p className="text-[11px] text-slate-500 mt-1">{t('writingDashboard.statAutoEstimate')}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">Task 1 Academic (средний)</p>
+          <p className="text-xs text-slate-500">{t('writingDashboard.statT1Acad')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {stats.t1AcadAvg}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Графики, таблицы, карты, процессы</p>
+          <p className="text-[11px] text-slate-500 mt-1">{t('writingDashboard.statT1AcadSub')}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">Task 1 General (средний)</p>
+          <p className="text-xs text-slate-500">{t('writingDashboard.statT1Gt')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {stats.t1GtAvg}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Официальные, полуофиц., личные письма</p>
+          <p className="text-[11px] text-slate-500 mt-1">{t('writingDashboard.statT1GtSub')}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5 liquid-glass-interactive">
-          <p className="text-xs text-slate-500">Task 2 Essays (средний)</p>
+          <p className="text-xs text-slate-500">{t('writingDashboard.statT2')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {stats.t2Avg}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Вес 66% от общего Writing Band</p>
+          <p className="text-[11px] text-slate-500 mt-1">{t('writingDashboard.statT2Sub')}</p>
         </div>
       </section>
 
@@ -736,10 +731,14 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               Task 1 · Academic
             </div>
             <h3 className="text-base font-semibold text-slate-900 mt-2">
-              Графики, таблицы и процессы
+              {t('writingDashboard.cardT1AcadTitle')}
             </h3>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Минимум 150 слов · {isTimedMode ? '20 мин' : 'Untimed'}. Проверка Overview, точности цифр и сравнений.
+              {t('writingDashboard.cardT1AcadDesc', {
+                timer: isTimedMode
+                  ? t('common.minutesShort', { count: 20 })
+                  : t('writingDashboard.untimedLabel'),
+              })}
             </p>
           </div>
           <div className="flex flex-col gap-2 pt-3 border-t border-slate-100">
@@ -748,7 +747,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               onClick={() => onNavigate('practice1')}
               className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer whitespace-nowrap"
             >
-              Каталог Task 1
+              {t('writingDashboard.cardT1AcadCatalog')}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
             {featuredAcademicT1 && (
@@ -764,7 +763,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 }
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer whitespace-nowrap"
               >
-                {isTimedMode ? 'Быстрый старт (20 мин)' : 'Быстрый старт (Untimed)'}
+                {isTimedMode
+                  ? t('writingDashboard.cardT1AcadStartTimed')
+                  : t('writingDashboard.cardT1AcadStartUntimed')}
               </button>
             )}
           </div>
@@ -777,10 +778,14 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               Task 1 · General Training
             </div>
             <h3 className="text-base font-semibold text-slate-900 mt-2">
-              Деловые и личные письма
+              {t('writingDashboard.cardT1GtTitle')}
             </h3>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Минимум 150 слов · {isTimedMode ? '20 мин' : 'Untimed'}. Проверка регистра, приветствия/подписи и всех буллетов.
+              {t('writingDashboard.cardT1GtDesc', {
+                timer: isTimedMode
+                  ? t('common.minutesShort', { count: 20 })
+                  : t('writingDashboard.untimedLabel'),
+              })}
             </p>
           </div>
           <div className="flex flex-col gap-2 pt-3 border-t border-slate-100">
@@ -789,7 +794,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               onClick={() => onNavigate('practice1')}
               className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer whitespace-nowrap"
             >
-              Выбрать письмо
+              {t('writingDashboard.cardT1GtCatalog')}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
             {featuredGeneralT1 && (
@@ -805,7 +810,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 }
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer whitespace-nowrap"
               >
-                {isTimedMode ? 'Написать письмо (20 мин)' : 'Написать письмо (Untimed)'}
+                {isTimedMode
+                  ? t('writingDashboard.cardT1GtStartTimed')
+                  : t('writingDashboard.cardT1GtStartUntimed')}
               </button>
             )}
           </div>
@@ -818,10 +825,14 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               Task 2 · Essays
             </div>
             <h3 className="text-base font-semibold text-slate-900 mt-2">
-              Аналитические эссе
+              {t('writingDashboard.cardT2Title')}
             </h3>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Минимум 250 слов · {isTimedMode ? '40 мин' : 'Untimed'}. Оценка позиции, логики PEEL, коллокаций и разнообразия фраз.
+              {t('writingDashboard.cardT2Desc', {
+                timer: isTimedMode
+                  ? t('common.minutesShort', { count: 40 })
+                  : t('writingDashboard.untimedLabel'),
+              })}
             </p>
           </div>
           <div className="flex flex-col gap-2 pt-3 border-t border-slate-100">
@@ -830,7 +841,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               onClick={() => onNavigate('practice2')}
               className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer whitespace-nowrap"
             >
-              Каталог Task 2
+              {t('writingDashboard.cardT2Catalog')}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
             {featuredTask2 && (
@@ -846,7 +857,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 }
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer whitespace-nowrap"
               >
-                {isTimedMode ? 'Начать эссе (40 мин)' : 'Начать эссе (Untimed)'}
+                {isTimedMode
+                  ? t('writingDashboard.cardT2StartTimed')
+                  : t('writingDashboard.cardT2StartUntimed')}
               </button>
             )}
           </div>
@@ -856,15 +869,19 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
               <ShieldCheck className="w-4 h-4 text-[#FF4B3A]" />
-              {isTimedMode ? 'Timed Exam & Practice' : 'Untimed Mock & Practice'}
+              {isTimedMode
+                ? t('writingDashboard.cardMockKickerTimed')
+                : t('writingDashboard.cardMockKickerUntimed')}
             </div>
             <h3 className="text-base font-semibold text-slate-900 mt-2">
-              {isTimedMode ? 'Симуляция экзамена (60 мин)' : 'Симуляция экзамена (Untimed)'}
+              {isTimedMode
+                ? t('writingDashboard.cardMockTitleTimed')
+                : t('writingDashboard.cardMockTitleUntimed')}
             </h3>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
               {isTimedMode
-                ? 'Оба задания на одном таймере со Screen Lock и расчётом Overall Writing Band.'
-                : 'Оба задания в свободном темпе без таймера с сохранением структуры и Overall Writing Band.'}
+                ? t('writingDashboard.cardMockDescTimed')
+                : t('writingDashboard.cardMockDescUntimed')}
             </p>
           </div>
           <div className="flex flex-col gap-2 pt-3 border-t border-slate-100">
@@ -873,7 +890,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               onClick={() => onNavigate('mock')}
               className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer whitespace-nowrap"
             >
-              Все Mock Tests ({mockTests.length})
+              {t('writingDashboard.cardMockCatalog', { count: mockTests.length })}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
             {featuredMock && (
@@ -886,10 +903,12 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                     isTimedMode ? featuredMock.totalMinutes : null
                   )
                 }
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#FF4B3A] rounded-lg hover:bg-[#e84232] cursor-pointer whitespace-nowrap"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[var(--color-action)] rounded-lg hover:bg-[var(--color-action-hover)] cursor-pointer whitespace-nowrap"
               >
                 <Clock className="w-3.5 h-3.5" />
-                {isTimedMode ? 'Запустить Mock Test' : 'Mock Test (Untimed)'}
+                {isTimedMode
+                  ? t('writingDashboard.cardMockStartTimed')
+                  : t('writingDashboard.cardMockStartUntimed')}
               </button>
             )}
           </div>
@@ -905,13 +924,13 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
               <Bookmark className="w-4 h-4 text-blue-700" />
-              Закладки · Высокие баллы (7.0+) · Фильтр по типам заданий
+              {t('writingDashboard.savedKicker')}
             </div>
             <h2 className="text-xl font-semibold text-slate-900 mt-1">
-              Saved Essays &amp; Фильтр работ
+              {t('writingDashboard.savedTitle')}
             </h2>
             <p className="text-xs text-slate-600 mt-1">
-              Быстро отбирайте избранные эссе, работы с высоким баллом (Band 7.0+), черновики или конкретные типы заданий.
+              {t('writingDashboard.savedSubtitle')}
             </p>
           </div>
 
@@ -922,15 +941,15 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 type="text"
                 value={savedQuery}
                 onChange={(e) => setSavedQuery(e.target.value)}
-                placeholder="Поиск эссе или черновика…"
-                aria-label="Поиск эссе или черновика"
+                placeholder={t('writingDashboard.searchPlaceholder')}
+                aria-label={t('writingDashboard.searchSavedAria')}
                 className="w-full sm:w-56 pl-8 pr-7 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-700"
               />
               {savedQuery && (
                 <button
                   type="button"
                   onClick={() => setSavedQuery('')}
-                  aria-label="Очистить поиск"
+                  aria-label={t('writingDashboard.clearSearchAria')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -941,10 +960,10 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
             <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
               {(
                 [
-                  { id: 'all', label: `Все работы (${savedTabCounts.all})` },
-                  { id: 'bookmarked', label: `Избранные (${savedTabCounts.bookmarked})` },
-                  { id: 'high_score', label: `Band 7.0+ (${savedTabCounts.high_score})` },
-                  { id: 'drafts', label: `Черновики (${savedTabCounts.drafts})` },
+                  { id: 'all', label: t('writingDashboard.tabAllCount', { count: savedTabCounts.all }) },
+                  { id: 'bookmarked', label: t('writingDashboard.tabBookmarkedCount', { count: savedTabCounts.bookmarked }) },
+                  { id: 'high_score', label: t('writingDashboard.tabHighScoreCount', { count: savedTabCounts.high_score }) },
+                  { id: 'drafts', label: t('writingDashboard.tabDraftsCount', { count: savedTabCounts.drafts }) },
                 ] as const
               ).map((tab) => (
                 <button
@@ -969,16 +988,16 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
               <Filter className="w-3.5 h-3.5" />
-              Задание:
+              {t('writingDashboard.taskLabel')}
             </span>
             <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
               {(
                 [
-                  { id: 'all', label: 'Все задания' },
-                  { id: 't1_academic', label: 'Task 1 Academic' },
-                  { id: 't1_general', label: 'Task 1 General' },
-                  { id: 't2', label: 'Task 2' },
-                  { id: 'mock', label: 'Mock Tests' },
+                  { id: 'all', label: t('writingDashboard.scopeAll') },
+                  { id: 't1_academic', label: t('writingDashboard.scopeT1Acad') },
+                  { id: 't1_general', label: t('writingDashboard.scopeT1Gt') },
+                  { id: 't2', label: t('writingDashboard.scopeT2') },
+                  { id: 'mock', label: t('writingDashboard.scopeMock') },
                 ] as const
               ).map((scopeOpt) => (
                 <button
@@ -1002,14 +1021,14 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-              <span className="whitespace-nowrap">Тип задания:</span>
+              <span className="whitespace-nowrap">{t('writingDashboard.taskTypeFilterLabel')}</span>
               <select
                 value={selectedTaskType}
                 onChange={(e) => setSelectedTaskType(e.target.value)}
-                aria-label="Фильтр по типу задания"
+                aria-label={t('writingDashboard.taskTypeFilterAria')}
                 className="px-2.5 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700 cursor-pointer"
               >
-                <option value="all">Все типы заданий</option>
+                <option value="all">{t('writingDashboard.allTaskTypes')}</option>
                 {availableTaskTypes.map((opt) => (
                   <option key={opt.type} value={opt.type}>
                     {opt.count > 0 ? `${opt.type} (${opt.count})` : opt.type}
@@ -1025,7 +1044,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
-                Сбросить
+                {t('writingDashboard.resetFiltersBtn')}
               </button>
             )}
           </div>
@@ -1038,19 +1057,19 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               {taskScope !== 'all' ||
               selectedTaskType !== 'all' ||
               savedQuery.trim().length > 0
-                ? 'По выбранным фильтрам работ не найдено'
+                ? t('writingDashboard.emptyFiltered')
                 : savedTab === 'bookmarked'
-                ? 'В закладках пока пусто'
+                ? t('writingDashboard.emptyBookmarked')
                 : savedTab === 'high_score'
-                ? 'Работ с оценкой Band 7.0+ пока нет'
+                ? t('writingDashboard.emptyHighScore')
                 : savedTab === 'drafts'
-                ? 'Активных черновиков пока нет'
-                : 'Проверенных эссе и черновиков пока нет'}
+                ? t('writingDashboard.emptyDrafts')
+                : t('writingDashboard.emptyDefault')}
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               {hasActiveFilters
-                ? 'Попробуйте выбрать другой тип задания, переключить вкладку или сбросить фильтры.'
-                : 'Нажмите на иконку закладки в любой проверке ниже, в отчёте об оценке или прямо в редакторе во время письма.'}
+                ? t('writingDashboard.emptyFilteredHint')
+                : t('writingDashboard.emptyDefaultHint')}
             </p>
             {hasActiveFilters && (
               <button
@@ -1059,7 +1078,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Сбросить все фильтры
+                {t('writingDashboard.resetAllFiltersBtn')}
               </button>
             )}
           </div>
@@ -1069,7 +1088,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
               if (item.kind === 'submission') {
                 const sub = item.sub;
                 const taskLabel = sub.mockTestTitle
-                  ? 'Full Mock (Task 1 + 2)'
+                  ? t('writingDashboard.fullMockLabel')
                   : sub.task2
                   ? `Task 2 · ${sub.task2.taskType}`
                   : `Task 1 · ${sub.task1?.taskType ?? ''}`;
@@ -1085,19 +1104,21 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                         <span aria-hidden="true">·</span>
                         <span>{taskLabel}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{item.words} сл.</span>
+                        <span className="font-mono tabular-nums">
+                          {t('common.wordsShort', { count: item.words })}
+                        </span>
                         {item.isHighScore && (
                           <>
                             <span aria-hidden="true">·</span>
                             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                               <Award className="w-3.5 h-3.5" />
-                              High Score
+                              {t('writingDashboard.highScoreBadge')}
                             </span>
                           </>
                         )}
                         <span aria-hidden="true">·</span>
                         <span>
-                          {new Date(sub.bookmarkedAt ?? sub.createdAt).toLocaleDateString('ru-RU')}
+                          {new Date(sub.bookmarkedAt ?? sub.createdAt).toLocaleDateString(intlLocale)}
                         </span>
                       </div>
 
@@ -1116,13 +1137,19 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                         <p className="text-base font-semibold font-mono tabular-nums text-slate-900">
                           {item.band !== undefined ? item.band.toFixed(1) : '—'}
                         </p>
-                        <p className="text-[11px] text-slate-500">Band est.</p>
+                        <p className="text-[11px] text-slate-500">
+                          {t('writingDashboard.bandEstLabel')}
+                        </p>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => onToggleSubmissionBookmark(sub.id, !item.bookmarked)}
-                        title={item.bookmarked ? 'Убрать из закладок' : 'Добавить в закладки'}
+                        title={
+                          item.bookmarked
+                            ? t('writingDashboard.unbookmarkTitle')
+                            : t('writingDashboard.bookmarkTitle')
+                        }
                         className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           item.bookmarked
                             ? 'bg-blue-50 border-blue-200 text-blue-800'
@@ -1134,7 +1161,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                         ) : (
                           <Bookmark className="w-3.5 h-3.5" />
                         )}
-                        {item.bookmarked ? 'В закладках' : 'В закладки'}
+                        {item.bookmarked
+                          ? t('writingDashboard.inBookmarks')
+                          : t('writingDashboard.addBookmark')}
                       </button>
 
                       <button
@@ -1142,7 +1171,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                         onClick={() => onOpenSubmission(sub)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        Открыть отчёт
+                        {t('writingDashboard.openReport')}
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1160,17 +1189,21 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
                         <FileEdit className="w-3.5 h-3.5" />
-                        Черновик
+                        {t('writingDashboard.draftLabel')}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{item.formatLabel}</span>
                       <span aria-hidden="true">·</span>
                       <span>{item.kindLabel}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">{item.totalWords} сл.</span>
+                      <span className="font-mono tabular-nums">
+                        {t('common.wordsShort', { count: item.totalWords })}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        Обновлён {new Date(item.updatedAt).toLocaleDateString('ru-RU')}
+                        {t('writingDashboard.updatedLabel', {
+                          date: new Date(item.updatedAt).toLocaleDateString(intlLocale),
+                        })}
                       </span>
                     </div>
 
@@ -1182,7 +1215,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                         {item.preview}
                       </p>
                     ) : (
-                      <p className="text-xs text-slate-400 italic">Пустой черновик</p>
+                      <p className="text-xs text-slate-400 italic">
+                        {t('writingDashboard.emptyDraftPreview')}
+                      </p>
                     )}
                   </div>
 
@@ -1190,7 +1225,11 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onToggleDraftBookmark(item.id, !item.bookmarked)}
-                      title={item.bookmarked ? 'Убрать из закладок' : 'Сохранить черновик в закладки'}
+                      title={
+                        item.bookmarked
+                          ? t('writingDashboard.unbookmarkTitle')
+                          : t('writingDashboard.bookmarkDraftTitle')
+                      }
                       className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         item.bookmarked
                           ? 'bg-blue-50 border-blue-200 text-blue-800'
@@ -1202,7 +1241,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                       ) : (
                         <Bookmark className="w-3.5 h-3.5" />
                       )}
-                      {item.bookmarked ? 'В закладках' : 'В закладки'}
+                      {item.bookmarked
+                        ? t('writingDashboard.inBookmarks')
+                        : t('writingDashboard.addBookmark')}
                     </button>
 
                     {item.canResume && (
@@ -1211,7 +1252,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                         onClick={() => onResumeDraft(item.id)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        Продолжить
+                        {t('writingDashboard.resumeDraftBtn')}
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -1226,22 +1267,22 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                           }}
                           className="font-semibold text-red-700 hover:underline cursor-pointer"
                         >
-                          Удалить
+                          {t('common.delete')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteDraftKey(null)}
                           className="text-slate-600 hover:underline cursor-pointer"
                         >
-                          Отмена
+                          {t('common.cancel')}
                         </button>
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteDraftKey(item.id)}
-                        aria-label="Удалить черновик"
-                        title="Удалить черновик"
+                        aria-label={t('writingDashboard.deleteDraftAria')}
+                        title={t('writingDashboard.deleteDraftAria')}
                         className="p-2 text-slate-400 hover:text-red-700 rounded-lg border border-transparent hover:border-red-200 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1272,7 +1313,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <h2 className="text-base font-semibold text-slate-900">
-                Последние проверки Writing
+                {t('writingDashboard.recentTitle')}
               </h2>
               <span className="text-xs font-mono tabular-nums text-slate-500">
                 ({savedOnlySubmissions ? bookmarkedSubmissions.length : submissions.length})
@@ -1295,7 +1336,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 ) : (
                   <Bookmark className="w-3.5 h-3.5 text-slate-500" />
                 )}
-                <span>Saved Only</span>
+                <span>{t('writingDashboard.savedOnlyBtn')}</span>
                 <span className="font-mono tabular-nums text-[11px] opacity-80">
                   ({bookmarkedSubmissions.length})
                 </span>
@@ -1306,30 +1347,30 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                 onClick={() => onNavigate('progress')}
                 className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer whitespace-nowrap shrink-0"
               >
-                Вся история →
+                {t('writingDashboard.allHistoryLink')}
               </button>
             </div>
           </div>
 
           {submissions.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
-              Проверенных работ пока нет. Выберите задание выше, чтобы получить первую диагностику.
+              {t('writingDashboard.emptyRecent')}
             </div>
           ) : displayedSubmissions.length === 0 ? (
             <div className="py-10 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2.5">
               <Bookmark className="w-5 h-5 text-slate-400 mx-auto" />
               <p className="text-sm font-medium text-slate-800">
-                Сохранённых проверок пока нет
+                {t('writingDashboard.emptySavedOnlyTitle')}
               </p>
               <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Нажмите на иконку закладки рядом с любой проверенной работой, чтобы быстро возвращаться к лучшим эссе.
+                {t('writingDashboard.emptySavedOnlyDesc')}
               </p>
               <button
                 type="button"
                 onClick={() => setSavedOnlySubmissions(false)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
               >
-                Показать все проверки
+                {t('writingDashboard.showAllChecksBtn')}
               </button>
             </div>
           ) : (
@@ -1364,7 +1405,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         {sub.format === 'academic' ? 'Academic' : 'General Training'} · {engineLabel} ·{' '}
-                        {new Date(sub.createdAt).toLocaleDateString('ru-RU')}
+                        {new Date(sub.createdAt).toLocaleDateString(intlLocale)}
                       </p>
                     </button>
 
@@ -1372,8 +1413,16 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onToggleSubmissionBookmark(sub.id, !sub.bookmarked)}
-                        aria-label={sub.bookmarked ? 'Убрать из закладок' : 'Добавить в закладки'}
-                        title={sub.bookmarked ? 'В закладках' : 'Добавить в Saved Essays'}
+                        aria-label={
+                          sub.bookmarked
+                            ? t('writingDashboard.unbookmarkTitle')
+                            : t('writingDashboard.bookmarkTitle')
+                        }
+                        title={
+                          sub.bookmarked
+                            ? t('writingDashboard.inBookmarks')
+                            : t('writingDashboard.bookmarkTitle')
+                        }
                         className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                           sub.bookmarked
                             ? 'text-blue-700 bg-blue-50'
@@ -1395,7 +1444,9 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                         <p className="text-base font-semibold font-mono tabular-nums text-slate-900">
                           {band !== undefined ? band.toFixed(1) : '—'}
                         </p>
-                        <p className="text-[11px] text-slate-500">Band est.</p>
+                        <p className="text-[11px] text-slate-500">
+                          {t('writingDashboard.bandEstLabel')}
+                        </p>
                       </button>
                     </div>
                   </div>
@@ -1410,19 +1461,19 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
           <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3 liquid-glass-interactive">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-base font-semibold text-slate-900">
-                Повторяющиеся ошибки
+                {t('writingDashboard.topErrorsTitle')}
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('progress')}
                 className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
               >
-                Журнал →
+                {t('writingDashboard.journalLink')}
               </button>
             </div>
             {topErrors.length === 0 ? (
               <p className="text-xs text-slate-500">
-                Активных повторяющихся ошибок нет.
+                {t('writingDashboard.noActiveErrors')}
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -1434,7 +1485,10 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
                     <div className="min-w-0">
                       <p className="font-semibold text-slate-900 truncate">{err.subRule}</p>
                       <p className="text-slate-500">
-                        {err.category} · исправлено: {err.wasCorrectedCount ?? 0}
+                        {t('writingDashboard.correctedCount', {
+                          category: err.category,
+                          count: err.wasCorrectedCount ?? 0,
+                        })}
                       </p>
                     </div>
                     <span className="font-mono tabular-nums font-semibold text-slate-800 shrink-0">
@@ -1450,7 +1504,7 @@ export const WritingDashboardView: React.FC<WritingDashboardViewProps> = ({
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-blue-700" />
               <h2 className="text-base font-semibold text-slate-900">
-                Персональные рекомендации
+                {t('writingDashboard.recommendationsTitle')}
               </h2>
             </div>
             <ul className="space-y-2 text-xs text-slate-700 list-disc pl-4 leading-relaxed">

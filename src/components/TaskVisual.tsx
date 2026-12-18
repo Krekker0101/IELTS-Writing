@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Maximize2, X, ImageOff } from 'lucide-react';
 import type { ChartSpec, WritingTask } from '../types/ielts';
 
@@ -7,6 +8,7 @@ interface TaskVisualProps {
 }
 
 export const TaskVisual: React.FC<TaskVisualProps> = ({ task }) => {
+  const { t } = useTranslation();
   const [zoomed, setZoomed] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -35,7 +37,7 @@ export const TaskVisual: React.FC<TaskVisualProps> = ({ task }) => {
                 className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white/95 text-slate-800 border border-slate-200 rounded-lg shadow-sm hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
-                Увеличить
+                {t('taskVisual.zoomBtn')}
               </button>
             </div>
           ) : (
@@ -43,7 +45,7 @@ export const TaskVisual: React.FC<TaskVisualProps> = ({ task }) => {
               <ImageOff className="w-7 h-7 mb-2 text-slate-400" />
               <p className="text-sm font-medium text-slate-700">{task.title}</p>
               <p className="text-xs text-slate-500 mt-1">
-                Изображение временно недоступно для отображения.
+                {t('taskVisual.imageUnavailable')}
               </p>
             </div>
           )}
@@ -70,7 +72,7 @@ export const TaskVisual: React.FC<TaskVisualProps> = ({ task }) => {
                 type="button"
                 onClick={() => setZoomed(false)}
                 className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 cursor-pointer"
-                aria-label="Закрыть"
+                aria-label={t('taskVisual.closeAria')}
               >
                 <X className="w-4 h-4" />
               </button>

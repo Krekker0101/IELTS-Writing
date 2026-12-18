@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   Clock,
+  Compass,
   Keyboard,
   Loader2,
   Lock,
   Maximize2,
   Mic,
   PenLine,
+  Plus,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -48,6 +51,8 @@ import {
   type CapturedAudioPayload,
 } from '../utils/audioStreamBuffer';
 import { authorizedFetch } from '../utils/apiFetch';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 
 export interface ActiveSpeakingConfig {
   title: string;
@@ -78,13 +83,12 @@ interface QuestionStep {
 const NEURAL_VOICE_PROFILES: Array<{
   id: CoachVoiceName;
   gender: 'female' | 'male';
-  label: string;
 }> = [
-  { id: 'Kore', gender: 'female', label: 'Kore (нейтральный)' },
-  { id: 'Zephyr', gender: 'female', label: 'Zephyr (мягкий)' },
-  { id: 'Charon', gender: 'male', label: 'Charon (глубокий)' },
-  { id: 'Puck', gender: 'male', label: 'Puck (живой)' },
-  { id: 'Fenrir', gender: 'male', label: 'Fenrir (чёткий)' },
+  { id: 'Kore', gender: 'female' },
+  { id: 'Zephyr', gender: 'female' },
+  { id: 'Charon', gender: 'male' },
+  { id: 'Puck', gender: 'male' },
+  { id: 'Fenrir', gender: 'male' },
 ];
 
 function isMaleVoiceProfile(voice: CoachVoiceName): boolean {
@@ -105,25 +109,28 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   onExit,
   onCompleted,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
+  const isExamMode = config.mode === 'exam';
   const { beginProcessing, endProcessing } = useAIStatus();
 
   const steps: QuestionStep[] = useMemo(() => {
     const list: QuestionStep[] = [];
-    for (const t of config.topics) {
-      if (t.part === 2) {
+    for (const topic of config.topics) {
+      if (topic.part === 2) {
         list.push({
           part: 2,
-          topicTitle: t.title,
+          topicTitle: topic.title,
           questionText:
-            t.cueCard?.prompt || t.questions[0]?.text || `Describe ${t.title}`,
-          cueCard: t.cueCard,
+            topic.cueCard?.prompt || topic.questions[0]?.text || `Describe ${topic.title}`,
+          cueCard: topic.cueCard,
         });
       } else {
-        const qs = t.questions.slice(0, config.isFullMock ? 3 : 4);
+        const qs = topic.questions.slice(0, config.isFullMock ? 3 : 4);
         for (const q of qs) {
           list.push({
-            part: t.part,
-            topicTitle: t.title,
+            part: topic.part,
+            topicTitle: topic.title,
             questionText: q.text,
           });
         }
@@ -144,7 +151,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       const d = new Date(s.createdAt);
       const dateLabel = Number.isNaN(d.getTime())
         ? `#${idx + 1}`
-        : d.toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' });
+        : d.toLocaleDateString(intlLocale, { day: '2-digit', month: 'short' });
       return {
         idx: idx + 1,
         dateLabel,
@@ -152,7 +159,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         band: Number(s.evaluation.speakingBand.toFixed(1)),
       };
     });
-  }, [speakingSessions]);
+  }, [speakingSessions, intlLocale]);
 
   const trendStats = useMemo(() => {
     if (recentBandTrend.length === 0) return null;
@@ -188,6 +195,8 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   const [prepSecondsLeft, setPrepSecondsLeft] = useState<number>(0);
   const [part2Notes, setPart2Notes] = useState('');
   const [quickNotes, setQuickNotes] = useState('');
+  const [showBand8Blueprint, setShowBand8Blueprint] = useState(false);
+  const [blueprintAddedPhrase, setBlueprintAddedPhrase] = useState<string | null>(null);
 
   // Recording & Live Audio Meter
   const [isRecording, setIsRecording] = useState(false);
@@ -257,8 +266,8 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
 
   const confidenceStats = useMemo(() => {
     const scoredTurns = turns
-      .map((t) => {
-        const raw = t.fluencySignals?.confidenceScore;
+      .map((turn) => {
+        const raw = turn.fluencySignals?.confidenceScore;
         if (typeof raw === 'number' && Number.isFinite(raw)) {
           return Math.min(100, Math.max(0, Math.round(raw)));
         }
@@ -274,7 +283,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         totalPauses: 0,
         totalFillers: 0,
         latestNote: '',
-        tierLabel: 'Ожидание ответа',
+        tierLabel: t('speakingWorkspace.tierWaiting'),
       };
     }
 
@@ -284,16 +293,20 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     const latestScore = scoredTurns[scoredTurns.length - 1];
     const latestTurn = turns[turns.length - 1];
     const totalPauses = turns.reduce(
-      (sum, t) => sum + (t.fluencySignals?.longPausesCount ?? 0),
+      (sum, turn) => sum + (turn.fluencySignals?.longPausesCount ?? 0),
       0
     );
     const totalFillers = turns.reduce(
-      (sum, t) => sum + (t.fluencySignals?.fillerWordsCount ?? 0),
+      (sum, turn) => sum + (turn.fluencySignals?.fillerWordsCount ?? 0),
       0
     );
 
     const tierLabel =
-      avg >= 75 ? 'Уверенно' : avg >= 50 ? 'Средне' : 'Колебания';
+      avg >= 75
+        ? t('speakingWorkspace.tierConfident')
+        : avg >= 50
+        ? t('speakingWorkspace.tierModerate')
+        : t('speakingWorkspace.tierHesitant');
 
     return {
       hasData: true,
@@ -304,7 +317,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       latestNote: latestTurn?.fluencySignals?.confidenceNote || '',
       tierLabel,
     };
-  }, [turns]);
+  }, [turns, t]);
 
   // Hands-free VAD, Push-to-Talk & Silence Nudge refs
   const autoHandsFreeRef = useRef(autoHandsFree);
@@ -510,7 +523,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         ? 'Still quiet! Come on, give me at least two quick sentences — tell me your honest opinion right now!'
         : 'Go ahead, try starting with one simple idea or example!';
 
-    setRepeatNotice('Тренер подталкивает к ответу — микрофон включится автоматически после подсказки.');
+    setRepeatNotice(t('speakingWorkspace.silenceNudgeNotice'));
     void handlePlayExaminerVoice(nudgeText, nudgeCount >= 2 ? 'teasing' : 'encouraging');
   };
 
@@ -577,9 +590,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       setIsRecording(true);
       setCoachState('listening');
     } catch {
-      setErrorMsg(
-        'Микрофон недоступен. Разрешите доступ в браузере или используйте текстовый ввод (в Practice/Coaching режиме).'
-      );
+      setErrorMsg(t('speakingWorkspace.micAccessError'));
       setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'idle');
     }
   };
@@ -686,7 +697,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
     if (!currentStep) return;
     setProcessingTurn(true);
     setCoachState('thinking');
-    beginProcessing('Анализ устного ответа', 35);
+    beginProcessing(t('speakingWorkspace.processingTurnLabel'), 35);
 
     const nextStep = stepIdx < steps.length - 1 ? steps[stepIdx + 1] : undefined;
     const nextPromptText = nextStep?.questionText;
@@ -725,7 +736,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
           persona: userProfile.coachPersona,
           voiceName: selectedVoiceRef.current,
           durationSec: dur,
-          history: turns.map((t) => ({ question: t.questionText, transcript: t.transcript })),
+          history: turns.map((turn) => ({ question: turn.questionText, transcript: turn.transcript })),
           audioBase64,
           mimeType,
           typedFallbackText: typedText,
@@ -737,7 +748,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || contentType.includes('application/json')) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errData.error || 'Не удалось проанализировать ответ.');
+        throw new Error(errData.error || t('speakingWorkspace.turnAnalyzeError'));
       }
 
       let receivedResult = false;
@@ -759,8 +770,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
 
           if (data.clarityOk === false) {
             setRepeatNotice(
-              data.repeatPrompt ||
-                'Речь была плохо слышна. Пожалуйста, повторите ответ чуть громче и ближе к микрофону.'
+              data.repeatPrompt || t('speakingWorkspace.clarityRepeatFallback')
             );
             setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'encouraging');
             return;
@@ -842,7 +852,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
           }
         } else if (eventName === 'error') {
           const errPayload = payload as { error?: string };
-          throw new Error(errPayload.error || 'Ошибка анализа ответа.');
+          throw new Error(errPayload.error || t('speakingWorkspace.turnAnalyzeError'));
         }
       });
 
@@ -854,14 +864,14 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
       }
 
       if (!receivedResult) {
-        throw new Error('Сервер не вернул результат анализа речи.');
+        throw new Error(t('speakingWorkspace.turnStreamError'));
       }
 
       if (shouldFinalizeAfterStream) {
         await finalizeSession(shouldFinalizeAfterStream);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ошибка анализа ответа.');
+      setErrorMsg(err instanceof Error ? err.message : t('speakingWorkspace.turnAnalyzeError'));
       setCoachState(config.mode === 'exam' ? 'neutral_examiner' : 'idle');
     } finally {
       setProcessingTurn(false);
@@ -871,12 +881,12 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
 
   const finalizeSession = async (finalTurns: SpeakingTurnRecord[]) => {
     if (finalTurns.length === 0) {
-      setErrorMsg('Запишите хотя бы один ответ перед завершением.');
+      setErrorMsg(t('speakingWorkspace.noTurnsError'));
       return;
     }
     setEvaluatingSession(true);
     setCoachState('thinking');
-    beginProcessing('Итоговая диагностика Speaking', 70);
+    beginProcessing(t('speakingWorkspace.finalEvalLabel'), 70);
     try {
       const res = await authorizedFetch('/api/speaking/evaluate', {
         method: 'POST',
@@ -895,12 +905,12 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось сформировать итоговый отчёт.');
+      if (!res.ok) throw new Error(data.error || t('speakingWorkspace.finalReportError'));
 
       releaseScreenLock(true);
       onCompleted(data.session, data.userProfile);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ошибка итоговой оценки.');
+      setErrorMsg(err instanceof Error ? err.message : t('speakingWorkspace.finalReportError'));
     } finally {
       setEvaluatingSession(false);
       endProcessing();
@@ -912,9 +922,9 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
   return (
     <div className="min-h-screen bg-[#F8F9FB] flex flex-col">
       {/* Top Studio Bar */}
-      <div className="bg-white border-b border-slate-200 px-6 py-3">
-        <div className="max-w-[1160px] mx-auto flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-3 sm:px-6 py-2.5 sm:py-3">
+        <div className="max-w-[1160px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -923,133 +933,150 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                 releaseScreenLock(true);
                 onExit();
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+              aria-label={t('speakingWorkspace.exitAria')}
+              className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              Выйти
+              <span className="hidden sm:inline">{t('speakingWorkspace.exitBtn')}</span>
             </button>
-            <div className="h-4 w-px bg-slate-200" />
-            <div>
-              <p className="text-sm font-bold text-slate-900">{config.title}</p>
-              <p className="text-xs text-slate-500">
-                Part {currentStep.part} · Вопрос {stepIdx + 1} из {steps.length} ·{' '}
-                {config.mode === 'exam' ? 'Exam Mode (Нейтральный экзаменатор)' : config.mode}
+            <div className="h-4 w-px bg-slate-200 hidden sm:block shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-[175px] sm:max-w-xs md:max-w-md">
+                {config.title}
+              </p>
+              <p className="text-[11px] sm:text-xs text-slate-600 truncate">
+                {t('speakingWorkspace.questionOf', {
+                  part: currentStep.part,
+                  current: stepIdx + 1,
+                  total: steps.length,
+                })}
+                {!isExamMode ? ` · ${config.mode}` : ` · ${t('speakingHub.examModeTitle')}`}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <AIStatusIndicator compact />
-            {!strictFocusEnabled ? (
-              <button
-                type="button"
-                onClick={engageStrictFocus}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                Screen Lock
-              </button>
-            ) : (
-              <span
-                title={`Fullscreen: ${lockStatus.fullscreenActive ? 'ON' : 'OFF'} · Wake Lock: ${lockStatus.wakeLockActive ? 'ON' : 'OFF'} · Keyboard Lock: ${lockStatus.keyboardLocked ? 'ON' : 'Fallback'}`}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap shrink-0"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Screen Lock активен
-              </span>
-            )}
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono tabular-nums text-slate-700 whitespace-nowrap shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0 ml-auto">
+            {!isExamMode && <AIStatusIndicator compact />}
+            {!isExamMode &&
+              (!strictFocusEnabled ? (
+                <button
+                  type="button"
+                  onClick={engageStrictFocus}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  {t('speakingWorkspace.screenLockBtn')}
+                </button>
+              ) : (
+                <span
+                  title={`Fullscreen: ${lockStatus.fullscreenActive ? 'ON' : 'OFF'} · Wake Lock: ${lockStatus.wakeLockActive ? 'ON' : 'OFF'} · Keyboard Lock: ${lockStatus.keyboardLocked ? 'ON' : 'Fallback'}`}
+                  className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap shrink-0"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {t('speakingWorkspace.screenLockActive')}
+                </span>
+              ))}
+            <div className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono tabular-nums text-slate-700 whitespace-nowrap shrink-0">
               <Clock className="w-3.5 h-3.5" />
               {formatTimer(sessionElapsedSec)}
             </div>
 
-            {/* AI Confidence Score Circular Gauge */}
-            {(() => {
-              const radius = 12;
-              const circumference = 2 * Math.PI * radius;
-              const pct = confidenceStats.hasData ? confidenceStats.score : 0;
-              const dashOffset = circumference - (pct / 100) * circumference;
-              const strokeColor = !confidenceStats.hasData
-                ? '#CBD5E1'
-                : pct >= 75
-                ? '#059669'
-                : pct >= 50
-                ? '#D97706'
-                : '#DC2626';
-              const textColor = !confidenceStats.hasData
-                ? 'text-slate-500'
-                : pct >= 75
-                ? 'text-emerald-700'
-                : pct >= 50
-                ? 'text-amber-700'
-                : 'text-red-700';
+            {/* AI Confidence Score Circular Gauge (hidden in Distraction-Free Exam/Mock Mode) */}
+            {!isExamMode &&
+              (() => {
+                const radius = 12;
+                const circumference = 2 * Math.PI * radius;
+                const pct = confidenceStats.hasData ? confidenceStats.score : 0;
+                const dashOffset = circumference - (pct / 100) * circumference;
+                const strokeColor = !confidenceStats.hasData
+                  ? '#CBD5E1'
+                  : pct >= 75
+                  ? '#059669'
+                  : pct >= 50
+                  ? '#D97706'
+                  : '#DC2626';
+                const textColor = !confidenceStats.hasData
+                  ? 'text-slate-500'
+                  : pct >= 75
+                  ? 'text-emerald-700'
+                  : pct >= 50
+                  ? 'text-amber-700'
+                  : 'text-red-700';
 
-              const tooltipText = confidenceStats.hasData
-                ? `Confidence Score: ${pct}% (последний ответ: ${confidenceStats.latestScore}%) · Паузы: ${confidenceStats.totalPauses}, филлеры: ${confidenceStats.totalFillers}${confidenceStats.latestNote ? ` — ${confidenceStats.latestNote}` : ''}`
-                : 'Confidence Score появится после первого ответа — ИИ оценит уверенность речи по паузам и словам-паразитам';
+                const tooltipText = confidenceStats.hasData
+                  ? t('speakingWorkspace.confidenceTooltip', {
+                      pct,
+                      latest: confidenceStats.latestScore ?? pct,
+                      pauses: confidenceStats.totalPauses,
+                      fillers: confidenceStats.totalFillers,
+                      note: confidenceStats.latestNote ? ` — ${confidenceStats.latestNote}` : '',
+                    })
+                  : t('speakingWorkspace.confidenceTooltipPending');
 
-              return (
-                <div
-                  role="status"
-                  aria-label={tooltipText}
-                  title={tooltipText}
-                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-xs whitespace-nowrap shrink-0 liquid-glass-interactive"
-                >
-                  <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
-                    <svg
-                      className="w-8 h-8 -rotate-90"
-                      viewBox="0 0 32 32"
-                      aria-hidden="true"
-                    >
-                      <circle
-                        cx="16"
-                        cy="16"
-                        r={radius}
-                        fill="none"
-                        stroke="#E2E8F0"
-                        strokeWidth="3"
-                      />
-                      <circle
-                        cx="16"
-                        cy="16"
-                        r={radius}
-                        fill="none"
-                        stroke={strokeColor}
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeDasharray={circumference}
-                        strokeDashoffset={dashOffset}
-                        className="transition-[stroke-dashoffset,stroke] duration-500 ease-out"
-                      />
-                    </svg>
-                    <span
-                      className={`absolute inset-0 flex items-center justify-center text-[9px] font-bold font-mono tabular-nums ${
-                        confidenceStats.hasData ? 'text-slate-900' : 'text-slate-400'
-                      }`}
-                    >
-                      {confidenceStats.hasData ? pct : '—'}
-                    </span>
+                return (
+                  <div
+                    role="status"
+                    aria-label={tooltipText}
+                    title={tooltipText}
+                    className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-xs whitespace-nowrap shrink-0 liquid-glass-interactive"
+                  >
+                    <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
+                      <svg
+                        className="w-8 h-8 -rotate-90"
+                        viewBox="0 0 32 32"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="16"
+                          cy="16"
+                          r={radius}
+                          fill="none"
+                          stroke="#E2E8F0"
+                          strokeWidth="3"
+                        />
+                        <circle
+                          cx="16"
+                          cy="16"
+                          r={radius}
+                          fill="none"
+                          stroke={strokeColor}
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeDasharray={circumference}
+                          strokeDashoffset={dashOffset}
+                          className="transition-[stroke-dashoffset,stroke] duration-500 ease-out"
+                        />
+                      </svg>
+                      <span
+                        className={`absolute inset-0 flex items-center justify-center text-[9px] font-bold font-mono tabular-nums ${
+                          confidenceStats.hasData ? 'text-slate-900' : 'text-slate-500'
+                        }`}
+                      >
+                        {confidenceStats.hasData ? pct : '—'}
+                      </span>
+                    </div>
+                    <div className="leading-tight pr-0.5">
+                      <p className="text-[10px] font-semibold text-slate-600">
+                        {t('speakingWorkspace.confidenceTitle')}
+                      </p>
+                      <p className={`text-[11px] font-bold tabular-nums ${textColor}`}>
+                        {confidenceStats.hasData
+                          ? `${confidenceStats.tierLabel} · ${pct}%`
+                          : t('speakingWorkspace.confidencePending')}
+                      </p>
+                    </div>
                   </div>
-                  <div className="leading-tight pr-0.5">
-                    <p className="text-[10px] font-semibold text-slate-500">Confidence</p>
-                    <p className={`text-[11px] font-bold tabular-nums ${textColor}`}>
-                      {confidenceStats.hasData
-                        ? `${confidenceStats.tierLabel} · ${pct}%`
-                        : 'Ожидание'}
-                    </p>
-                  </div>
-                </div>
-              );
-            })()}
+                );
+              })()}
 
             {turns.length > 0 && (
               <button
                 type="button"
                 onClick={() => finalizeSession(turns)}
                 disabled={evaluatingSession || processingTurn}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[34px] px-3 sm:px-4 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
               >
-                Завершить и оценить
+                {t('speakingWorkspace.finishAndEvaluateShort')}
               </button>
             )}
           </div>
@@ -1070,21 +1097,21 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         }}
       />
 
-      {strictFocusEnabled && focusEvents.length > 0 && !isFocusLocked && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2">
+      {!isExamMode && strictFocusEnabled && focusEvents.length > 0 && !isFocusLocked && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2">
           <div className="max-w-[1160px] mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
             <span className="inline-flex items-center gap-2 font-medium">
               <Lock className="w-3.5 h-3.5 text-amber-700" />
-              Screen Lock активен · Зафиксировано выходов из окна: {focusEvents.length}
+              {t('speakingWorkspace.screenLockViolations', { count: focusEvents.length })}
             </span>
           </div>
         </div>
       )}
 
       {/* Main Studio Body */}
-      <div className="flex-1 max-w-[1040px] w-full mx-auto px-6 py-8 space-y-6">
+      <div className="flex-1 max-w-[1040px] w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6">
         {/* Coach / Examiner Card */}
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 text-center space-y-5 shadow-xs">
+        <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-8 text-center space-y-4 sm:space-y-5 shadow-xs">
           <div className="flex flex-col items-center gap-3">
             <CoachMascot
               state={coachState}
@@ -1098,16 +1125,16 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
             {config.mode !== 'exam' && (
               <span className="text-[11px] font-semibold text-slate-500">
                 {coachState === 'angry_fire'
-                  ? `Повторная ошибка (${mistakeStreak} подряд) — обратите внимание на подсказку`
+                  ? t('speakingWorkspace.mascotAngry', { streak: mistakeStreak })
                   : coachState === 'teasing'
-                  ? 'Замечена ошибка — разберёмся внимательнее'
+                  ? t('speakingWorkspace.mascotTeasing')
                   : coachState === 'calming_down'
-                  ? 'Отлично исправились — чистый ответ!'
+                  ? t('speakingWorkspace.mascotCalming')
                   : isSpeaking
-                  ? 'Озвучивает вопрос в реальном времени'
+                  ? t('speakingWorkspace.mascotSpeaking')
                   : isRecording
-                  ? 'Слушает ваш ответ…'
-                  : 'Готов к ответу'}
+                  ? t('speakingWorkspace.mascotListening')
+                  : t('speakingWorkspace.mascotReady')}
               </span>
             )}
 
@@ -1122,10 +1149,10 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
           </div>
 
           <div className="space-y-2 max-w-2xl mx-auto">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Speaking Part {currentStep.part} · {currentStep.topicTitle}
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+              {t('speakingWorkspace.partBadge', { part: currentStep.part })} · {currentStep.topicTitle}
             </p>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug">
+            <h2 className="text-lg sm:text-2xl font-bold text-slate-900 leading-snug">
               {currentStep.questionText}
             </h2>
           </div>
@@ -1134,13 +1161,17 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
           {currentStep.part === 2 && currentStep.cueCard && (
             <div className="max-w-lg mx-auto text-left p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700">Cue Card — You should say:</span>
+                <span className="text-xs font-bold text-slate-700">
+                  {t('speakingWorkspace.cueCardSay')}
+                </span>
                 {prepSecondsLeft > 0 ? (
                   <span className="text-xs font-mono font-bold text-amber-700">
-                    Подготовка: {formatTimer(prepSecondsLeft)}
+                    {t('speakingWorkspace.prepCountdown', { time: formatTimer(prepSecondsLeft) })}
                   </span>
                 ) : (
-                  <span className="text-xs font-semibold text-emerald-700">Время ответа (до 2 мин)</span>
+                  <span className="text-xs font-semibold text-emerald-700">
+                    {t('speakingWorkspace.speakingWindow')}
+                  </span>
                 )}
               </div>
               <ul className="list-disc pl-5 text-sm text-slate-800 space-y-1">
@@ -1152,7 +1183,8 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                 rows={2}
                 value={part2Notes}
                 onChange={(e) => setPart2Notes(e.target.value)}
-                placeholder="Черновик тезисов для 1-минутной подготовки (не оценивается ИИ)…"
+                aria-label={t('speakingWorkspace.part2NotesAria')}
+                placeholder={t('speakingWorkspace.part2NotesPlaceholder')}
                 className="w-full p-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none"
               />
             </div>
@@ -1160,16 +1192,17 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
 
           {/* AI Voice Toggle & Question Playback Controls */}
           <div className="flex flex-col items-center gap-3 pt-1">
+            {!isExamMode && (
             <div className="w-full max-w-2xl bg-slate-50 border border-slate-200/80 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 liquid-glass-interactive">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF4B3A]" />
-                <span>AI Voice:</span>
+                <span>{t('speakingWorkspace.aiVoiceLabel')}</span>
               </div>
 
               {/* Female / Male Neural Voice Profile Toggle */}
               <div
                 role="group"
-                aria-label="Переключатель мужского или женского голоса ИИ"
+                aria-label={t('speakingWorkspace.voiceGenderAria')}
                 className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70"
               >
                 <button
@@ -1181,7 +1214,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Женский
+                  {t('speakingWorkspace.femaleVoice')}
                 </button>
                 <button
                   type="button"
@@ -1192,13 +1225,13 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Мужской
+                  {t('speakingWorkspace.maleVoice')}
                 </button>
               </div>
 
               {/* Specific Neural Voice Selector for Active Gender */}
               <select
-                aria-label="Нейронный профиль голоса"
+                aria-label={t('speakingWorkspace.voiceProfileAria')}
                 value={selectedVoice}
                 onChange={(e) => handleVoiceProfileChange(e.target.value as CoachVoiceName)}
                 className="px-2.5 py-1 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 cursor-pointer"
@@ -1207,7 +1240,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                   isMaleVoiceProfile(selectedVoice) ? v.gender === 'male' : v.gender === 'female'
                 ).map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.label}
+                    {t(`speakingWorkspace.voices.${v.id}`)}
                   </option>
                 ))}
               </select>
@@ -1216,10 +1249,10 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
 
               {/* Speech Rate Adjustment */}
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 whitespace-nowrap">
-                <span>Темп</span>
+                <span>{t('speakingWorkspace.speedLabel')}</span>
                 <input
                   type="range"
-                  aria-label="Скорость речи ИИ"
+                  aria-label={t('speakingWorkspace.speechRateAria')}
                   min={0.8}
                   max={1.25}
                   step={0.05}
@@ -1232,6 +1265,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                 </span>
               </label>
             </div>
+            )}
 
             <button
               type="button"
@@ -1244,7 +1278,9 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
               ) : (
                 <Volume2 className="w-3.5 h-3.5 text-blue-700" />
               )}
-              {config.mode === 'exam' ? 'Повторить вопрос экзаменатора' : 'Прослушать вопрос'}
+              {config.mode === 'exam'
+                ? t('speakingWorkspace.repeatExaminerQ')
+                : t('speakingWorkspace.listenQuestion')}
             </button>
           </div>
         </div>
@@ -1257,7 +1293,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         )}
         {coachTip && config.mode === 'coaching' && (
           <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-xs text-purple-950">
-            <span className="font-bold">Заметка AI Coach по предыдущему ответу: </span>
+            <span className="font-bold">{t('speakingWorkspace.coachNotePrevTurn')}</span>
             {coachTip}
           </div>
         )}
@@ -1270,19 +1306,23 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
         {/* Microphone Push-to-Talk Control + Persistent Quick Notes Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Microphone / Recording Control Card */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-center space-y-5 liquid-glass-interactive">
+          <div
+            className={`${
+              isExamMode ? 'lg:col-span-12' : 'lg:col-span-7'
+            } bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 flex flex-col justify-center space-y-5 liquid-glass-interactive`}
+          >
             {evaluatingSession ? (
               <div className="py-8 flex flex-col items-center gap-3 text-slate-700">
                 <Loader2 className="w-7 h-7 animate-spin text-[#FF4B3A]" />
                 <p className="text-sm font-semibold text-center">
-                  Формируем итоговый диагностический отчёт по 4 критериям IELTS Speaking…
+                  {t('speakingWorkspace.evaluatingSessionText')}
                 </p>
               </div>
             ) : processingTurn ? (
               <div className="py-6 flex flex-col items-center gap-3 text-slate-700">
                 <Loader2 className="w-6 h-6 animate-spin text-blue-700" />
                 <p className="text-sm font-medium text-center">
-                  Расшифровываем аудиозапись, анализируем произношение, паузы и лексику…
+                  {t('speakingWorkspace.transcribingTurnText')}
                 </p>
               </div>
             ) : (
@@ -1291,9 +1331,9 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                   <>
                     {isRecording ? (
                       <div className="w-full max-w-md space-y-3 text-center">
-                        <div className="flex items-center justify-center gap-2 text-sm font-mono font-bold text-[#FF4B3A] tabular-nums">
+                        <div className="flex items-center justify-center gap-2 text-sm font-mono font-bold text-[var(--color-action-text)] tabular-nums">
                           <Mic className="w-4 h-4 text-[#FF4B3A]" />
-                          Запись: {formatTimer(recordSeconds)}
+                          {t('speakingWorkspace.recordingTimer', { time: formatTimer(recordSeconds) })}
                           {currentStep.part === 2 && ' / 02:00'}
                         </div>
                         <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
@@ -1306,22 +1346,22 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                           type="button"
                           aria-keyshortcuts="Space"
                           onClick={() => void stopRecording()}
-                          className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-bold text-white rounded-2xl cursor-pointer transition-all ${
+                          className={`inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 text-sm font-bold text-white rounded-2xl cursor-pointer transition-all ${
                             isSpaceHoldActive
-                              ? 'bg-[#FF4B3A] ring-4 ring-red-200 scale-[0.99]'
+                              ? 'bg-[var(--color-action)] ring-4 ring-red-200 scale-[0.99]'
                               : 'bg-slate-900 hover:bg-slate-800'
                           }`}
                         >
                           <Square className="w-4 h-4 fill-current" />
-                          Остановить и отправить ответ
-                          <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white/15 text-white/90 rounded border border-white/25">
+                          {t('speakingWorkspace.stopAndSend')}
+                          <kbd className="ml-1 hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white/15 text-white/90 rounded border border-white/25">
                             Space
                           </kbd>
                         </button>
                         <p className="text-[11px] text-slate-500">
                           {isSpaceHoldActive
-                            ? 'Push-to-Talk активен — отпустите клавишу Space после фразы для отправки'
-                            : 'Нажмите Space, чтобы завершить запись и отправить ответ'}
+                            ? t('speakingWorkspace.pttHoldHint')
+                            : t('speakingWorkspace.pttPressHint')}
                         </p>
                       </div>
                     ) : (
@@ -1330,20 +1370,20 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                           type="button"
                           aria-keyshortcuts="Space"
                           onClick={() => void startRecording()}
-                          className="inline-flex items-center gap-2.5 px-7 py-3.5 text-sm font-bold text-white bg-[#FF4B3A] rounded-2xl hover:bg-[#e84232] shadow-sm cursor-pointer"
+                          className="inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3.5 text-sm font-bold text-white bg-[var(--color-action)] rounded-2xl hover:bg-[var(--color-action-hover)] shadow-sm cursor-pointer"
                         >
                           <Mic className="w-4 h-4" />
                           {prepSecondsLeft > 0
-                            ? 'Начать монолог досрочно'
-                            : 'Записать голосовой ответ'}
-                          <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white/20 text-white rounded border border-white/30">
+                            ? t('speakingWorkspace.startMonologueEarly')
+                            : t('speakingWorkspace.recordVoiceAnswer')}
+                          <kbd className="ml-1 hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white/20 text-white rounded border border-white/30">
                             Space
                           </kbd>
                         </button>
                         <p className="text-[11px] text-slate-500 text-center">
                           {isSpeaking || isTtsLoading
-                            ? 'Дослушайте вопрос — затем нажмите или удерживайте Space для ответа'
-                            : 'Тренер ждёт ответ: нажмите или удерживайте Space (Push-to-Talk)'}
+                            ? t('speakingWorkspace.listenThenSpaceHint')
+                            : t('speakingWorkspace.waitSpacePttHint')}
                         </p>
                       </div>
                     )}
@@ -1354,7 +1394,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                       rows={3}
                       value={typedAnswer}
                       onChange={(e) => setTypedAnswer(e.target.value)}
-                      placeholder="Текстовый режим доступности (Practice / Coaching): введите ваш ответ на английском…"
+                      placeholder={t('speakingWorkspace.textFallbackPlaceholder')}
                       className="w-full p-3.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
                     />
                     <div className="flex justify-end">
@@ -1365,7 +1405,7 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                         className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-40 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        Отправить ответ
+                        {t('speakingWorkspace.sendAnswerBtn')}
                       </button>
                     </div>
                   </div>
@@ -1381,8 +1421,8 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                       >
                         <Keyboard className="w-3.5 h-3.5" />
                         {useTextFallback
-                          ? 'Вернуться к записи голосом'
-                          : 'Нет микрофона? Ввести ответ текстом (Accessibility)'}
+                          ? t('speakingWorkspace.backToVoiceBtn')
+                          : t('speakingWorkspace.noMicTextBtn')}
                       </button>
                     )}
 
@@ -1398,8 +1438,8 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                       >
                         <Mic className="w-3.5 h-3.5" />
                         {autoHandsFree
-                          ? 'Авто-ответ (Hands-free) включён'
-                          : 'Авто-ответ выключен'}
+                          ? t('speakingWorkspace.handsFreeOn')
+                          : t('speakingWorkspace.handsFreeOff')}
                       </button>
                     )}
                   </div>
@@ -1408,7 +1448,8 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
             )}
           </div>
 
-          {/* Persistent Quick Notes Card */}
+          {/* Persistent Quick Notes Card (hidden in Distraction-Free Exam Mode) */}
+          {!isExamMode && (
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-3 liquid-glass-interactive">
             <div className="flex items-center justify-between gap-2">
               <label
@@ -1416,26 +1457,127 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                 className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800"
               >
                 <PenLine className="w-3.5 h-3.5 text-[#FF4B3A] shrink-0" />
-                <span>Quick Notes · Идеи и ключевые слова</span>
+                <span>{t('speakingWorkspace.quickNotesTitle')}</span>
               </label>
 
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowBand8Blueprint((v) => !v)}
+                  aria-expanded={showBand8Blueprint}
+                  className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                    showBand8Blueprint
+                      ? 'bg-blue-700 border-blue-700 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Compass className="w-3 h-3" />
+                  <span>
+                    {showBand8Blueprint
+                      ? t('speakingBlueprint.toggleHide')
+                      : t('speakingBlueprint.toggleShow')}
+                  </span>
+                </button>
                 <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                  {quickNotes.trim() ? quickNotes.trim().split(/\s+/).length : 0} сл.
+                  {t('speakingWorkspace.wordsShort', {
+                    count: quickNotes.trim() ? quickNotes.trim().split(/\s+/).length : 0,
+                  })}
                 </span>
                 {quickNotes.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setQuickNotes('')}
                     className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                    title="Очистить заметки"
+                    title={t('speakingWorkspace.clearTitle')}
                   >
                     <RotateCcw className="w-3 h-3" />
-                    Очистить
+                    {t('speakingWorkspace.clearBtn')}
                   </button>
                 )}
               </div>
             </div>
+
+            {showBand8Blueprint && currentStep && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                <div className="space-y-0.5">
+                  <p className="font-bold text-slate-900">
+                    {currentStep.part === 1
+                      ? t('speakingBlueprint.part1Label')
+                      : currentStep.part === 2
+                      ? t('speakingBlueprint.part2Label')
+                      : t('speakingBlueprint.part3Label')}
+                  </p>
+                  <p className="font-medium text-blue-800">
+                    {currentStep.part === 1
+                      ? t('speakingBlueprint.part1Steps')
+                      : currentStep.part === 2
+                      ? t('speakingBlueprint.part2Steps')
+                      : t('speakingBlueprint.part3Steps')}
+                  </p>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    {currentStep.part === 1
+                      ? t('speakingBlueprint.part1Tip')
+                      : currentStep.part === 2
+                      ? t('speakingBlueprint.part2Tip')
+                      : t('speakingBlueprint.part3Tip')}
+                  </p>
+                </div>
+
+                <div className="space-y-1 pt-1 border-t border-slate-200/80">
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    {t('speakingBlueprint.insertToNotesHint')}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(currentStep.part === 1
+                      ? [
+                          'To be completely honest, ...',
+                          'What really appeals to me is ...',
+                          'Having said that, ...',
+                          'More often than not, ...',
+                        ]
+                      : currentStep.part === 2
+                      ? [
+                          'The moment that stands out most is ...',
+                          'What struck me at the time was ...',
+                          'Looking back on it now, ...',
+                          'Had I not experienced that, ...',
+                        ]
+                      : [
+                          'From a broader societal perspective, ...',
+                          'The primary driver behind this shift is ...',
+                          'While critics argue that ...,',
+                          'Over the next decade, ...',
+                        ]
+                    ).map((phrase) => {
+                      const added = blueprintAddedPhrase === phrase;
+                      return (
+                        <button
+                          key={phrase}
+                          type="button"
+                          onClick={() => {
+                            setQuickNotes((prev) =>
+                              prev.trim() ? `${prev.trimEnd()}\n• ${phrase}` : `• ${phrase}`
+                            );
+                            setBlueprintAddedPhrase(phrase);
+                            setTimeout(() => {
+                              setBlueprintAddedPhrase((cur) => (cur === phrase ? null : cur));
+                            }, 1200);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-800 bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50/70 rounded-lg cursor-pointer transition-colors"
+                        >
+                          {added ? (
+                            <Check className="w-3 h-3 text-emerald-700 shrink-0" />
+                          ) : (
+                            <Plus className="w-3 h-3 text-blue-700 shrink-0" />
+                          )}
+                          <span>{added ? t('speakingBlueprint.addedNotice') : phrase}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <textarea
               id="speaking-quick-notes"
@@ -1447,26 +1589,31 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                   e.currentTarget.blur();
                 }
               }}
-              placeholder="Набросайте ключевые слова, примеры или связки перед тем, как нажать Push-to-Talk…"
-              className="flex-1 w-full min-h-[108px] p-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl resize-y focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4B3A] focus:border-slate-300 leading-relaxed"
+              placeholder={t('speakingWorkspace.quickNotesPlaceholder')}
+              className="flex-1 w-full min-h-[108px] p-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl resize-y focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-action)] focus:border-slate-300 leading-relaxed"
             />
 
             <p className="text-[11px] text-slate-500 leading-snug">
-              Всегда перед глазами во время разговора · Нажмите <kbd className="px-1 py-0.5 font-mono text-[10px] bg-slate-100 border border-slate-200 rounded">Esc</kbd>, чтобы вернуть фокус на <kbd className="px-1 py-0.5 font-mono text-[10px] bg-slate-100 border border-slate-200 rounded">Space</kbd> Push-to-Talk
+              {t('speakingWorkspace.quickNotesEscHint')}{' '}
+              <kbd className="px-1 py-0.5 font-mono text-[10px] bg-slate-100 border border-slate-200 rounded">Esc</kbd>{' '}
+              {t('speakingWorkspace.quickNotesEscMid')}{' '}
+              <kbd className="px-1 py-0.5 font-mono text-[10px] bg-slate-100 border border-slate-200 rounded">Space</kbd>{' '}
+              {t('speakingWorkspace.quickNotesEscHintEnd')}
             </p>
           </div>
+          )}
         </div>
 
         {/* History Log: Band Score Sparkline (Last 10 Sessions) + Recorded Turns */}
-        {(recentBandTrend.length > 0 || turns.length > 0) && (
+        {((!isExamMode && recentBandTrend.length > 0) || turns.length > 0) && (
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 liquid-glass-interactive">
-            {recentBandTrend.length > 0 && trendStats && (
+            {!isExamMode && recentBandTrend.length > 0 && trendStats && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 min-w-[200px]">
                   <div className="flex items-center gap-2">
                     <TrendingUp className="w-4 h-4 text-[#FF4B3A] shrink-0" />
                     <p className="text-xs font-bold text-slate-800">
-                      Тренд Band Score (последние {recentBandTrend.length} сессий)
+                      {t('speakingWorkspace.bandTrendTitle', { count: recentBandTrend.length })}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-2.5">
@@ -1487,7 +1634,10 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
                       </span>
                     )}
                     <span className="text-[11px] text-slate-500 tabular-nums">
-                      Среднее: {trendStats.avg.toFixed(1)} · Цель: {userProfile.targetBand.toFixed(1)}
+                      {t('speakingWorkspace.bandAvgTarget', {
+                        avg: trendStats.avg.toFixed(1),
+                        target: userProfile.targetBand.toFixed(1),
+                      })}
                     </span>
                   </div>
                 </div>
@@ -1549,20 +1699,24 @@ export const SpeakingWorkspace: React.FC<SpeakingWorkspaceProps> = ({
             {turns.length > 0 && (
               <div className={recentBandTrend.length > 0 ? 'pt-3 border-t border-slate-100 space-y-3' : 'space-y-3'}>
                 <p className="text-xs font-semibold text-slate-500">
-                  Записано ответов в этой сессии: {turns.length}
+                  {t('speakingWorkspace.recordedTurnsCount', { count: turns.length })}
                 </p>
                 <div className="space-y-2">
-                  {turns.map((t, i) => (
+                  {turns.map((turn, i) => (
                     <div
-                      key={t.id}
+                      key={turn.id}
                       className="flex items-start gap-2.5 text-xs p-3 rounded-xl bg-slate-50 border border-slate-100"
                     >
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-800">
-                          Part {t.part} · Ответ {i + 1} ({t.durationSec} сек)
+                          {t('speakingWorkspace.turnRowTitle', {
+                            part: turn.part,
+                            num: i + 1,
+                            sec: turn.durationSec,
+                          })}
                         </p>
-                        <p className="text-slate-600 mt-0.5 line-clamp-2">{t.transcript}</p>
+                        <p className="text-slate-600 mt-0.5 line-clamp-2">{turn.transcript}</p>
                       </div>
                     </div>
                   ))}

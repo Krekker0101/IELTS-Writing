@@ -9,6 +9,7 @@ import type {
 } from '../src/types/ielts.ts';
 import { evaluateAchievements } from '../src/utils/achievements.ts';
 import { extractSentenceSnippetFromText } from '../src/utils/sentenceSnippet.ts';
+import { getUserLocalDateIso, shiftIsoDate } from '../src/utils/timezone.ts';
 import { getRubricDescriptorPhrases } from './ieltsRubricService.ts';
 
 export function syncDbAchievements(db: AppDatabase): AppDatabase {
@@ -436,12 +437,17 @@ export function updateEvaluationWithServerAnchors(
   };
 }
 
-export function awardStudyXp(profile: UserProfile, earnedXp: number): UserProfile {
-  const today = new Date().toISOString().slice(0, 10);
+export function awardStudyXp(
+  profile: UserProfile,
+  earnedXp: number,
+  timezoneOverride?: string | null
+): UserProfile {
+  const effectiveTz = timezoneOverride || profile.timezone;
+  const today = getUserLocalDateIso(effectiveTz);
   const lastDate = profile.lastActiveDate || '';
   let streakDays = profile.streakDays || 0;
   if (lastDate !== today) {
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const yesterday = shiftIsoDate(today, -1);
     streakDays = lastDate === yesterday ? streakDays + 1 : 1;
   } else {
     streakDays = Math.max(1, streakDays);
@@ -480,7 +486,8 @@ export function buildRankedLeaderboard(
     xp: Math.max(db.userProfile.xp || 0, overrideXp ?? 0),
     targetBand: db.userProfile.targetBand || 7.5,
     format: db.userProfile.format || 'academic',
-    lastActiveDate: db.userProfile.lastActiveDate || new Date().toISOString().slice(0, 10),
+    lastActiveDate:
+      db.userProfile.lastActiveDate || getUserLocalDateIso(db.userProfile.timezone),
     isCurrentUser: true,
   };
 

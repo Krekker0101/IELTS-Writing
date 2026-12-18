@@ -1,4 +1,5 @@
 import type {
+  AcademicWordSetId,
   SentenceEvaluationResult,
   ToeflAnalyticsSummary,
   ToeflAnswerPayload,
@@ -23,7 +24,7 @@ export interface ToeflBootstrapWithThemes extends ToeflBootstrapResponse {
 
 export async function fetchToeflBootstrap(): Promise<ToeflBootstrapWithThemes> {
   const res = await authorizedFetch('/api/toefl/bootstrap');
-  if (!res.ok) throw new Error('Failed to load TOEFL Game World');
+  if (!res.ok) throw new Error('Failed to load Academic Vocabulary');
   return res.json();
 }
 
@@ -32,6 +33,7 @@ export async function fetchToeflWords(params: {
   region?: string;
   state?: string;
   difficulty?: string;
+  wordSet?: AcademicWordSetId | 'all';
   limit?: number;
   offset?: number;
 }): Promise<{
@@ -43,11 +45,12 @@ export async function fetchToeflWords(params: {
   if (params.region && params.region !== 'all') sp.set('region', params.region);
   if (params.state && params.state !== 'all') sp.set('state', params.state);
   if (params.difficulty && params.difficulty !== 'all') sp.set('difficulty', params.difficulty);
+  if (params.wordSet && params.wordSet !== 'all') sp.set('wordSet', params.wordSet);
   if (params.limit) sp.set('limit', String(params.limit));
   if (params.offset) sp.set('offset', String(params.offset));
 
   const res = await authorizedFetch(`/api/toefl/words?${sp.toString()}`);
-  if (!res.ok) throw new Error('Failed to query TOEFL vocabulary');
+  if (!res.ok) throw new Error('Failed to query Academic Vocabulary');
   return res.json();
 }
 
@@ -59,6 +62,7 @@ async function readToeflError(res: Response, fallback: string): Promise<string> 
 export async function startToeflSession(params: {
   gameId: ToeflGameId;
   mode?: string;
+  wordSet?: AcademicWordSetId;
   regionIndex?: number;
   levelIndex?: number;
 }) {

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -23,7 +25,7 @@ interface CohesionMapPanelProps {
   paragraphAnalysis?: ParagraphAnalysisItem[];
   coherenceBand?: number;
   annotations: TextAnnotation[];
-  isRu: boolean;
+  isRu?: boolean;
   onJumpToAnnotation?: (annId: string) => void;
 }
 
@@ -50,7 +52,7 @@ const FALLBACK_STOP = new Set([
 function buildClientFallbackFlow(
   essayText: string,
   paragraphAnalysis: ParagraphAnalysisItem[] | undefined,
-  isRu: boolean
+  t: TFunction
 ): FlowAndCohesionCritique {
   const lower = essayText.toLowerCase();
   const extract = (list: readonly string[]) =>
@@ -119,16 +121,14 @@ function buildClientFallbackFlow(
       bridgingConcepts: shared,
       critique:
         linkType === 'abrupt_shift'
-          ? isRu
-            ? `Переход к абзацу ${i + 1} выглядит резким: мало общих концептов с абзацем ${i}.`
-            : `Transition into Paragraph ${i + 1} appears abrupt with minimal lexical bridging from Paragraph ${i}.`
-          : isRu
-          ? `Абзац ${i + 1} логически связан с предыдущим блоком${shared.length > 0 ? ` через ключевые понятия (${shared.slice(0, 3).join(', ')})` : ''}.`
-          : `Paragraph ${i + 1} builds upon Paragraph ${i}${shared.length > 0 ? ` through shared concepts (${shared.slice(0, 3).join(', ')})` : ''}.`,
+          ? t('cohesionMap.fallbackAbruptPara', { from: i, to: i + 1 })
+          : shared.length > 0
+          ? t('cohesionMap.fallbackBuildsShared', { from: i, to: i + 1, shared: shared.slice(0, 3).join(', ') })
+          : t('cohesionMap.fallbackBuildsPara', { to: i + 1 }),
     });
   }
 
-  const abruptCount = paragraphTransitions.filter((t) => t.linkType === 'abrupt_shift').length;
+  const abruptCount = paragraphTransitions.filter((tItem) => tItem.linkType === 'abrupt_shift').length;
   const fragmentationSeverity = abruptCount >= 2 ? 'severe' : abruptCount === 1 ? 'moderate' : 'none';
   const overallFlowScore = Math.max(
     25,
@@ -136,7 +136,7 @@ function buildClientFallbackFlow(
       95,
       Math.round(
         (paragraphTransitions.length > 0
-          ? paragraphTransitions.reduce((s, t) => s + t.continuityScore, 0) / paragraphTransitions.length
+          ? paragraphTransitions.reduce((s, tItem) => s + tItem.continuityScore, 0) / paragraphTransitions.length
           : 0.45) *
           85 +
           Math.min(15, refMatches.length * 2)
@@ -148,12 +148,8 @@ function buildClientFallbackFlow(
     overallFlowScore,
     cohesionBandCeilingImpact:
       fragmentationSeverity === 'none'
-        ? isRu
-          ? 'Тематическая целостность выдержана на уровне абзацев.'
-          : 'Paragraph-level thematic progression is intact.'
-        : isRu
-        ? 'Обнаружены резкие смысловые переходы между абзацами, ограничивающие Coherence & Cohesion.'
-        : 'Abrupt inter-paragraph shifts limit Coherence & Cohesion progression.',
+        ? t('cohesionMap.fallbackIntact')
+        : t('cohesionMap.fallbackAbruptLimit'),
     thematicFragmentationDetected: fragmentationSeverity !== 'none',
     fragmentationSeverity,
     fragmentationPenaltyApplied: fragmentationSeverity === 'severe' ? 1.0 : fragmentationSeverity === 'moderate' ? 0.5 : 0,
@@ -169,27 +165,11 @@ function buildClientFallbackFlow(
       repeatedMarkers: [],
     },
     paragraphTransitions,
-    strengths: [
-      isRu
-        ? `Зафиксировано ${refMatches.length} местоименных/указательных отсылок (this/such/their).`
-        : `Detected ${refMatches.length} referential cohesion links (this/such/their).`,
-    ],
+    strengths: [t('cohesionMap.fallbackRefCount', { count: refMatches.length })],
     weaknesses:
-      abruptCount > 0
-        ? [
-            isRu
-              ? `Выявлено ${abruptCount} резких смысловых перехода между абзацами.`
-              : `Detected ${abruptCount} abrupt thematic shift(s) across paragraphs.`,
-          ]
-        : [],
-    actionableFixes: [
-      isRu
-        ? 'Усиливайте связь абзацев через отсылки к предыдущей мысли в первом предложении нового блока.'
-        : 'Strengthen paragraph openings by explicitly linking back to the previous paragraph’s core idea.',
-    ],
-    summary: isRu
-      ? `Индекс связности текста: ${overallFlowScore}/100.`
-      : `Overall flow & cohesion index: ${overallFlowScore}/100.`,
+      abruptCount > 0 ? [t('cohesionMap.fallbackAbruptCount', { count: abruptCount })] : [],
+    actionableFixes: [t('cohesionMap.fallbackFix')],
+    summary: t('cohesionMap.fallbackSummary', { score: overallFlowScore }),
   };
 }
 
@@ -215,46 +195,34 @@ const LINK_STYLE_MAP: Record<
     dash?: string;
     textCls: string;
     surfaceCls: string;
-    labelRu: string;
-    labelEn: string;
   }
 > = {
   builds_on_previous: {
     stroke: '#059669',
     textCls: 'text-emerald-800',
     surfaceCls: 'bg-emerald-50/70 border-emerald-300',
-    labelRu: 'Развивает идею',
-    labelEn: 'Builds on prev',
   },
   contrastive_pivot: {
     stroke: '#0284C7',
     textCls: 'text-sky-800',
     surfaceCls: 'bg-sky-50/70 border-sky-300',
-    labelRu: 'Контрастный поворот',
-    labelEn: 'Contrastive pivot',
   },
   conclusive_synthesis: {
     stroke: '#475569',
     textCls: 'text-slate-800',
     surfaceCls: 'bg-slate-100/80 border-slate-300',
-    labelRu: 'Итоговый синтез',
-    labelEn: 'Synthesis',
   },
   repetitive_stall: {
     stroke: '#D97706',
     dash: '5 4',
     textCls: 'text-amber-800',
     surfaceCls: 'bg-amber-50/80 border-amber-300',
-    labelRu: 'Повтор / застой',
-    labelEn: 'Repetitive stall',
   },
   abrupt_shift: {
     stroke: '#DC2626',
     dash: '4 4',
     textCls: 'text-red-800',
     surfaceCls: 'bg-red-50/80 border-red-300',
-    labelRu: 'Тематический разрыв',
-    labelEn: 'Abrupt break',
   },
 };
 
@@ -272,12 +240,12 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
   paragraphAnalysis,
   coherenceBand,
   annotations,
-  isRu,
   onJumpToAnnotation,
 }) => {
+  const { t } = useTranslation();
   const flow = useMemo(
-    () => providedFlow ?? buildClientFallbackFlow(essayText, paragraphAnalysis, isRu),
-    [providedFlow, essayText, paragraphAnalysis, isRu]
+    () => providedFlow ?? buildClientFallbackFlow(essayText, paragraphAnalysis, t),
+    [providedFlow, essayText, paragraphAnalysis, t]
   );
   const transitions = flow.paragraphTransitions;
   const hasBreaksOrStalls = transitions.some(
@@ -382,42 +350,42 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
     () => [
       {
         key: 'additive',
-        label: isRu ? 'Дополнение' : 'Additive',
+        label: t('cohesionMap.markerCats.additive'),
         color: '#0284C7',
         items: flow.discourseMarkers.additive,
       },
       {
         key: 'contrastive',
-        label: isRu ? 'Контраст' : 'Contrastive',
+        label: t('cohesionMap.markerCats.contrastive'),
         color: '#7C3AED',
         items: flow.discourseMarkers.contrastive,
       },
       {
         key: 'causal',
-        label: isRu ? 'Причина / следствие' : 'Causal',
+        label: t('cohesionMap.markerCats.causal'),
         color: '#059669',
         items: flow.discourseMarkers.causal,
       },
       {
         key: 'exemplifying',
-        label: isRu ? 'Примеры' : 'Exemplifying',
+        label: t('cohesionMap.markerCats.exemplifying'),
         color: '#D97706',
         items: flow.discourseMarkers.exemplifying,
       },
       {
         key: 'sequencing',
-        label: isRu ? 'Порядок' : 'Sequencing',
+        label: t('cohesionMap.markerCats.sequencing'),
         color: '#475569',
         items: flow.discourseMarkers.sequencing,
       },
       {
         key: 'conclusive',
-        label: isRu ? 'Вывод' : 'Conclusive',
+        label: t('cohesionMap.markerCats.conclusive'),
         color: '#0F172A',
         items: flow.discourseMarkers.conclusive,
       },
     ],
-    [flow.discourseMarkers, isRu]
+    [flow.discourseMarkers, t]
   );
 
   const totalMarkersCount = markerGroups.reduce((sum, g) => sum + g.items.length, 0);
@@ -426,9 +394,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
   const severityHeader = (() => {
     if (flow.fragmentationSeverity === 'severe') {
       return {
-        text: isRu
-          ? `Выраженная фрагментация (−${flow.fragmentationPenaltyApplied.toFixed(1)} CC)`
-          : `Severe Fragmentation (−${flow.fragmentationPenaltyApplied.toFixed(1)} CC)`,
+        text: t('cohesionMap.fragSevere', { penalty: flow.fragmentationPenaltyApplied.toFixed(1) }),
         textCls: 'text-red-800',
         bannerCls: 'bg-red-50/80 border-red-200 text-red-950',
         icon: <XCircle className="w-4 h-4 text-red-700 shrink-0" />,
@@ -436,9 +402,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
     }
     if (flow.fragmentationSeverity === 'moderate') {
       return {
-        text: isRu
-          ? `Тематическая фрагментация (−${flow.fragmentationPenaltyApplied.toFixed(1)} CC)`
-          : `Thematic Fragmentation (−${flow.fragmentationPenaltyApplied.toFixed(1)} CC)`,
+        text: t('cohesionMap.fragModerate', { penalty: flow.fragmentationPenaltyApplied.toFixed(1) }),
         textCls: 'text-orange-800',
         bannerCls: 'bg-orange-50/80 border-orange-200 text-orange-950',
         icon: <AlertTriangle className="w-4 h-4 text-orange-700 shrink-0" />,
@@ -446,14 +410,14 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
     }
     if (flow.fragmentationSeverity === 'mild') {
       return {
-        text: isRu ? 'Небольшие сбои переходов' : 'Mild Flow Constraints',
+        text: t('cohesionMap.fragMild'),
         textCls: 'text-amber-800',
         bannerCls: 'bg-amber-50/70 border-amber-200 text-amber-950',
         icon: <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />,
       };
     }
     return {
-      text: isRu ? 'Целостная логическая прогрессия' : 'Cohesive Progression',
+      text: t('cohesionMap.fragNone'),
       textCls: 'text-emerald-800',
       bannerCls: 'bg-slate-50 border-slate-200 text-slate-800',
       icon: <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />,
@@ -475,15 +439,11 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <GitBranch className="w-4 h-4 text-sky-700 shrink-0" />
             <h2 className="text-lg font-semibold text-slate-900 text-balance">
-              {isRu
-                ? 'Карта связности, потока мыслей и дискурсивных маркеров'
-                : 'Flow & Cohesion Map'}
+              {t('cohesionMap.title')}
             </h2>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            {isRu
-              ? 'Интерактивная схема преемственности абзацев: нажмите на любой абзац или соединительный мостик, чтобы увидеть общие концепты, дискурсивные маркеры и разрывы логики.'
-              : 'Interactive paragraph progression diagram: click any paragraph node or connector bridge to inspect bridging concepts, discourse markers, and thematic breaks.'}
+            {t('cohesionMap.subtitle')}
           </p>
         </div>
 
@@ -495,7 +455,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
           </span>
           <span aria-hidden="true" className="text-slate-300">·</span>
           <span>
-            {isRu ? 'Поток' : 'Flow'}:{' '}
+            {t('cohesionMap.flowLabel')}:{' '}
             <strong className="text-slate-900">{flow.overallFlowScore}/100</strong>
           </span>
           {typeof coherenceBand === 'number' && (
@@ -521,7 +481,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <h3 className="text-sm font-semibold text-slate-900">
-              {isRu ? 'Визуальная карта прогрессии абзацев' : 'Visual Cohesion Map'}
+              {t('cohesionMap.visualMapTitle')}
             </h3>
             {hasBreaksOrStalls && (
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -534,7 +494,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {isRu ? 'Все переходы' : 'All Links'}
+                  {t('cohesionMap.allLinksBtn')}
                 </button>
                 <button
                   type="button"
@@ -545,7 +505,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {isRu ? 'Только разрывы' : 'Breaks Only'}
+                  {t('cohesionMap.breaksOnlyBtn')}
                 </button>
               </div>
             )}
@@ -559,7 +519,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
-                {isRu ? 'Назад' : 'Prev'}
+                {t('cohesionMap.prevBtn')}
               </button>
               <span className="text-xs font-mono tabular-nums text-slate-500 px-1.5">
                 {activeTransitionIndex >= 0
@@ -571,7 +531,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                 onClick={() => stepTransition(1)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {isRu ? 'Далее' : 'Next'}
+                {t('cohesionMap.nextBtn')}
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -589,9 +549,9 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
               const nextNode = paragraphNodes[idx + 1];
               const bridgeIdx = nextNode
                 ? transitions.findIndex(
-                    (t) =>
-                      t.fromParagraph === node.paragraphNumber &&
-                      t.toParagraph === nextNode.paragraphNumber
+                    (tr) =>
+                      tr.fromParagraph === node.paragraphNumber &&
+                      tr.toParagraph === nextNode.paragraphNumber
                   )
                 : -1;
               const bridge = bridgeIdx >= 0 ? transitions[bridgeIdx] : null;
@@ -610,18 +570,18 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                 node.incoming?.linkType === 'abrupt_shift'
                   ? {
                       icon: <XCircle className="w-3.5 h-3.5 text-red-700 shrink-0" />,
-                      label: isRu ? 'Разрыв связи' : 'Disconnected',
+                      label: t('cohesionMap.nodeDisconnected'),
                       borderCls: 'border-red-300',
                     }
                   : node.effectiveness === 'weak' || node.incoming?.linkType === 'repetitive_stall'
                   ? {
                       icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />,
-                      label: isRu ? 'Слабая связка' : 'Weak link',
+                      label: t('cohesionMap.nodeWeakLink'),
                       borderCls: 'border-amber-300',
                     }
                   : {
                       icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />,
-                      label: isRu ? 'Связано' : 'Connected',
+                      label: t('cohesionMap.nodeConnected'),
                       borderCls: 'border-slate-200',
                     };
 
@@ -645,12 +605,11 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                           P{node.paragraphNumber} · {node.role}
                         </span>
                         <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                          {node.wordCount} {isRu ? 'сл.' : 'w'}
+                          {node.wordCount} {t('errorMap.wordsSuffix')}
                         </span>
                       </div>
                       <p className="text-xs text-slate-700 leading-relaxed line-clamp-3">
-                        {node.mainIdea ||
-                          (isRu ? 'Содержательный абзац ответа.' : 'Essay body paragraph.')}
+                        {node.mainIdea || t('cohesionMap.defaultParaIdea')}
                       </p>
                     </div>
 
@@ -661,8 +620,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                       </span>
                       {node.coherenceAnnotations.length > 0 && (
                         <span className="font-mono tabular-nums text-amber-800 font-medium">
-                          {node.coherenceAnnotations.length}{' '}
-                          {isRu ? 'замеч.' : 'note(s)'}
+                          {node.coherenceAnnotations.length} {t('cohesionMap.notesCount')}
                         </span>
                       )}
                     </div>
@@ -683,11 +641,10 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                             ? `${bridgeStyle.surfaceCls} ring-2 ring-sky-600/25`
                             : 'bg-white border-slate-200 hover:border-slate-300'
                         }`}
-                        title={
-                          isRu
-                            ? `Переход Абзац ${bridge.fromParagraph} → Абзац ${bridge.toParagraph}`
-                            : `Transition P${bridge.fromParagraph} to P${bridge.toParagraph}`
-                        }
+                        title={t('cohesionMap.bridgeTitle', {
+                          from: bridge.fromParagraph,
+                          to: bridge.toParagraph,
+                        })}
                       >
                         {/* Desktop Horizontal SVG Vector Line */}
                         <div className="hidden lg:block w-full">
@@ -756,7 +713,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] font-medium text-slate-700 leading-tight truncate">
-                          {isRu ? bridgeStyle.labelRu : bridgeStyle.labelEn}
+                          {t(`cohesionMap.linkTypes.${bridge.linkType}`)}
                         </p>
                         {bridge.discourseMarkersUsed.length > 0 && (
                           <p className="text-[10px] font-mono text-sky-800 truncate">
@@ -779,17 +736,18 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {renderLinkIcon(activeTransition.linkType, 'w-4 h-4 shrink-0')}
                 <h4 className="text-sm font-semibold text-slate-900">
-                  {isRu
-                    ? `Переход: Абзац ${activeTransition.fromParagraph} (${activeTransition.fromRole}) → Абзац ${activeTransition.toParagraph} (${activeTransition.toRole})`
-                    : `Transition: Paragraph ${activeTransition.fromParagraph} (${activeTransition.fromRole}) → Paragraph ${activeTransition.toParagraph} (${activeTransition.toRole})`}
+                  {t('cohesionMap.transitionTitle', {
+                    from: activeTransition.fromParagraph,
+                    fromRole: activeTransition.fromRole,
+                    to: activeTransition.toParagraph,
+                    toRole: activeTransition.toRole,
+                  })}
                 </h4>
               </div>
 
               <div className="flex items-center gap-3">
                 <span className="text-xs font-medium text-slate-600">
-                  {isRu
-                    ? LINK_STYLE_MAP[activeTransition.linkType].labelRu
-                    : LINK_STYLE_MAP[activeTransition.linkType].labelEn}
+                  {t(`cohesionMap.linkTypes.${activeTransition.linkType}`)}
                 </span>
                 <div className="flex items-center gap-2">
                   <div className="w-24 h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -813,9 +771,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-slate-100 text-xs">
               <div className="space-y-1.5">
                 <p className="font-semibold text-slate-900">
-                  {isRu
-                    ? 'Связующие смысловые концепты (от предыдущего абзаца)'
-                    : 'Bridging Concepts (Carried From Previous Paragraph)'}
+                  {t('cohesionMap.bridgingTitle')}
                 </p>
                 {activeTransition.bridgingConcepts.length > 0 ? (
                   <p className="text-slate-700 leading-relaxed">
@@ -823,18 +779,14 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                   </p>
                 ) : (
                   <p className="text-red-700">
-                    {isRu
-                      ? 'Явных общих концептов с предыдущим абзацем не найдено — читателю приходится угадывать связь.'
-                      : 'No shared semantic concepts bridging this transition — topic linkage is abrupt.'}
+                    {t('cohesionMap.bridgingEmpty')}
                   </p>
                 )}
               </div>
 
               <div className="space-y-1.5">
                 <p className="font-semibold text-slate-900">
-                  {isRu
-                    ? 'Дискурсивные маркеры на границе абзаца'
-                    : 'Discourse Markers at Paragraph Boundary'}
+                  {t('cohesionMap.markersAtBoundaryTitle')}
                 </p>
                 {activeTransition.discourseMarkersUsed.length > 0 ? (
                   <p className="font-mono text-sky-900">
@@ -842,9 +794,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                   </p>
                 ) : (
                   <p className="text-slate-500">
-                    {isRu
-                      ? 'В начале нового абзаца нет явного маркера перехода (используется либо скрытая когезия, либо переход отсутствует).'
-                      : 'No explicit opening linker detected at this boundary.'}
+                    {t('cohesionMap.noOpeningMarker')}
                   </p>
                 )}
                 {(() => {
@@ -859,9 +809,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                       onClick={() => onJumpToAnnotation(firstAnn.id)}
                       className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900 underline underline-offset-2 cursor-pointer"
                     >
-                      {isRu
-                        ? 'Показать разрыв связности в тексте →'
-                        : 'Jump to flagged break in essay →'}
+                      {t('cohesionMap.jumpToBreak')}
                     </button>
                   );
                 })()}
@@ -874,18 +822,19 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
           <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <h4 className="text-sm font-semibold text-slate-900">
-                {isRu
-                  ? `Абзац ${activeParagraphNode.paragraphNumber} — ${activeParagraphNode.role}`
-                  : `Paragraph ${activeParagraphNode.paragraphNumber} — ${activeParagraphNode.role}`}
+                {t('cohesionMap.paraHeading', {
+                  num: activeParagraphNode.paragraphNumber,
+                  role: activeParagraphNode.role,
+                })}
               </h4>
               <span className="text-xs font-mono tabular-nums text-slate-600">
-                {activeParagraphNode.wordCount} {isRu ? 'слов' : 'words'} ·{' '}
-                {isRu ? 'эффективность' : 'effectiveness'}: {activeParagraphNode.effectiveness}
+                {activeParagraphNode.wordCount} {t('cohesionMap.wordsWord')} ·{' '}
+                {t('cohesionMap.effectivenessWord')}: {activeParagraphNode.effectiveness}
               </span>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed">
               <span className="font-semibold text-slate-900">
-                {isRu ? 'Центральная мысль: ' : 'Central topic: '}
+                {t('cohesionMap.centralTopic')}
               </span>
               {activeParagraphNode.mainIdea}
             </p>
@@ -893,13 +842,13 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100 text-xs">
                 {activeParagraphNode.strengths.length > 0 && (
                   <p className="text-emerald-800">
-                    <span className="font-semibold">{isRu ? 'Сильно: ' : 'Strength: '}</span>
+                    <span className="font-semibold">{t('cohesionMap.strengthLabel')}</span>
                     {activeParagraphNode.strengths.join('; ')}
                   </p>
                 )}
                 {activeParagraphNode.weaknesses.length > 0 && (
                   <p className="text-amber-800">
-                    <span className="font-semibold">{isRu ? 'Риск: ' : 'Issue: '}</span>
+                    <span className="font-semibold">{t('cohesionMap.issueLabel')}</span>
                     {activeParagraphNode.weaknesses.join('; ')}
                   </p>
                 )}
@@ -911,9 +860,9 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                 onClick={() => onJumpToAnnotation(activeParagraphNode.coherenceAnnotations[0].id)}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900 underline underline-offset-2 cursor-pointer"
               >
-                {isRu
-                  ? `Перейти к замечанию по связности (${activeParagraphNode.coherenceAnnotations.length}) →`
-                  : `Inspect coherence annotation (${activeParagraphNode.coherenceAnnotations.length}) →`}
+                {t('cohesionMap.inspectCoherenceNote', {
+                  count: activeParagraphNode.coherenceAnnotations.length,
+                })}
               </button>
             )}
           </div>
@@ -925,26 +874,25 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              {isRu
-                ? 'Баланс дискурсивных маркеров и референциальной когезии'
-                : 'Discourse Markers & Cohesive Referencing Balance'}
+              {t('cohesionMap.markersSectionTitle')}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isRu
-                ? `Задействовано ${activeCategoryCount} из 6 функциональных групп (${totalMarkersCount} маркеров)`
-                : `${activeCategoryCount} of 6 functional categories used (${totalMarkersCount} total markers)`}
+              {t('cohesionMap.markersBalanceSub', {
+                active: activeCategoryCount,
+                total: totalMarkersCount,
+              })}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 font-mono tabular-nums">
             <span>
-              {isRu ? 'Отсылки (this/such/their)' : 'Referencing (this/such/their)'}:{' '}
+              {t('cohesionMap.referencingLabel')}:{' '}
               <strong className="text-slate-900">
                 {flow.discourseMarkers.referencingPronounsCount}
               </strong>
             </span>
             <span aria-hidden="true" className="text-slate-300">·</span>
             <span>
-              {isRu ? 'Вводные клише в начале строк' : 'Sentence-initial linkers'}:{' '}
+              {t('cohesionMap.sentenceInitialLabel')}:{' '}
               <strong
                 className={
                   flow.discourseMarkers.mechanicalOpenerCount >= 4
@@ -1007,7 +955,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
                 </p>
               ) : (
                 <p className="text-xs text-slate-400">
-                  {isRu ? 'Не использованы' : 'None detected'}
+                  {t('cohesionMap.noneDetected')}
                 </p>
               )}
             </div>
@@ -1019,7 +967,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <p>
               <span className="font-semibold">
-                {isRu ? 'Повтор маркеров (снижает гибкость CC): ' : 'Overused markers (limits CC flexibility): '}
+                {t('cohesionMap.overusedMarkers')}
               </span>
               {flow.discourseMarkers.repeatedMarkers
                 .map((r) => `"${r.marker}" (×${r.count})`)
@@ -1033,7 +981,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-slate-200/80 text-xs">
         <div>
           <p className="font-semibold text-emerald-800 mb-1.5">
-            {isRu ? 'Сильные стороны связности' : 'Cohesion Strengths'}
+            {t('cohesionMap.strengthsTitle')}
           </p>
           <ul className="list-disc pl-4 space-y-1 text-slate-600 leading-relaxed">
             {flow.strengths.map((s, idx) => (
@@ -1043,16 +991,12 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
         </div>
         <div>
           <p className="font-semibold text-amber-800 mb-1.5">
-            {isRu ? 'Проблемы переходов' : 'Flow & Cohesion Weaknesses'}
+            {t('cohesionMap.weaknessesTitle')}
           </p>
           <ul className="list-disc pl-4 space-y-1 text-slate-600 leading-relaxed">
             {(flow.weaknesses.length > 0
               ? flow.weaknesses
-              : [
-                  isRu
-                    ? 'Критичных разрывов логики между абзацами не зафиксировано.'
-                    : 'No critical thematic breaks detected between paragraphs.',
-                ]
+              : [t('cohesionMap.noCriticalBreaks')]
             ).map((w, idx) => (
               <li key={idx}>{w}</li>
             ))}
@@ -1060,7 +1004,7 @@ export const CohesionMapPanel: React.FC<CohesionMapPanelProps> = ({
         </div>
         <div>
           <p className="font-semibold text-sky-800 mb-1.5">
-            {isRu ? 'Как усилить поток мыслей' : 'Actionable Fixes'}
+            {t('cohesionMap.actionableFixesTitle')}
           </p>
           <ul className="list-disc pl-4 space-y-1 text-slate-600 leading-relaxed">
             {flow.actionableFixes.map((fix, idx) => (

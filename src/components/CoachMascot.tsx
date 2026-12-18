@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CoachPersona, CoachVisualState } from '../types/ielts';
 
 interface CoachMascotProps {
@@ -383,6 +384,7 @@ export const CoachPersonaFan: React.FC<CoachPersonaFanProps> = ({
   onSelect,
   reducedMotion = false,
 }) => {
+  const { t } = useTranslation();
   const cards: Array<{
     id: CoachPersona;
     title: string;
@@ -393,24 +395,24 @@ export const CoachPersonaFan: React.FC<CoachPersonaFanProps> = ({
   }> = [
     {
       id: 'strict',
-      title: 'Требовательный',
-      subtitle: 'Чёткий, прямой и взыскательный. Подсвечивает общие фразы и просит точные примеры.',
+      title: t('coach.personaCardStrictTitle'),
+      subtitle: t('coach.personaCardStrictSub'),
       bgClass: 'bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white',
       ringClass: 'ring-purple-300',
       positionClass: reducedMotion ? '' : 'md:-rotate-3 md:translate-y-4',
     },
     {
       id: 'classic',
-      title: 'Классический',
-      subtitle: 'Сбалансированный, дружелюбный преподаватель для системной повседневной практики.',
-      bgClass: 'bg-[#FF4B3A] text-white',
+      title: t('coach.personaCardClassicTitle'),
+      subtitle: t('coach.personaCardClassicSub'),
+      bgClass: 'bg-[var(--color-action)] text-white',
       ringClass: 'ring-red-300',
       positionClass: reducedMotion ? '' : 'md:-translate-y-1 z-10',
     },
     {
       id: 'supportive',
-      title: 'Поддерживающий',
-      subtitle: 'Спокойная и бережная подача без лишнего давления. Помогает разговориться уверенно.',
+      title: t('coach.personaCardSupportiveTitle'),
+      subtitle: t('coach.personaCardSupportiveSub'),
       bgClass: 'bg-gradient-to-br from-amber-500 to-orange-500 text-white',
       ringClass: 'ring-amber-300',
       positionClass: reducedMotion ? '' : 'md:rotate-3 md:translate-y-4',
@@ -439,7 +441,7 @@ export const CoachPersonaFan: React.FC<CoachPersonaFanProps> = ({
                 <span className="text-xl font-bold tracking-tight">{card.title}</span>
                 {isSelected && (
                   <span className="text-[11px] font-semibold bg-white/25 px-2 py-0.5 rounded-md whitespace-nowrap">
-                    Выбран
+                    {t('coach.personaSelectedBadge')}
                   </span>
                 )}
               </div>
@@ -448,7 +450,7 @@ export const CoachPersonaFan: React.FC<CoachPersonaFanProps> = ({
               </p>
             </div>
             <p className="mt-4 text-xs font-semibold text-white/90">
-              {isSelected ? 'Активный характер AI Coach' : 'Нажмите, чтобы выбрать →'}
+              {isSelected ? t('coach.personaActiveFooter') : t('coach.personaSelectFooter')}
             </p>
           </button>
         );

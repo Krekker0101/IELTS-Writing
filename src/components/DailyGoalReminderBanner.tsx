@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, BellRing, CalendarCheck, CheckCircle2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 import type { FourSkillScheduledDay, SkillKey } from '../utils/localStudyPlan';
 
 interface DailyGoalReminderBannerProps {
@@ -11,7 +13,7 @@ interface DailyGoalReminderBannerProps {
 
 const DISMISS_KEY = 'ielts_lab_8pm_reminder_dismissed_v1';
 const NOTIFIED_KEY = 'ielts_lab_8pm_notified_date_v1';
-const REMINDER_HOUR = 20; // 8:00 PM local time
+const REMINDER_HOUR = 20;
 
 const SKILL_KEYS: SkillKey[] = ['listening', 'reading', 'writing', 'speaking'];
 
@@ -39,6 +41,7 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
   onCompleteAllToday,
   onStartQuickPractice,
 }) => {
+  const { t, i18n } = useTranslation();
   const [now, setNow] = useState<Date>(() => new Date());
   const [dismissedDate, setDismissedDate] = useState<string | null>(() =>
     readStorageFlag(DISMISS_KEY)
@@ -87,28 +90,30 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
   const isDismissedToday = dismissedDate === todayPlan.isoDate;
   const shouldShowBanner = isAfter8Pm && isGoalIncomplete && !isDismissedToday;
 
-  // Fire a single local browser Notification per day after 8 PM if permission was already granted
   useEffect(() => {
     if (!isAfter8Pm || !isGoalIncomplete) return;
     if (notificationPermission !== 'granted') return;
     if (readStorageFlag(NOTIFIED_KEY) === todayPlan.isoDate) return;
 
     try {
-      new Notification('Напоминание о дневной цели IELTS', {
-        body: `Уже после 20:00 — осталось ${remainingMinutes} мин из ${targetMinutes} мин плана на сегодня.`,
+      new Notification(t('dailyGoal.notifTitle'), {
+        body: t('dailyGoal.notifBody', {
+          remaining: remainingMinutes,
+          target: targetMinutes,
+        }),
         tag: `ielts-daily-goal-${todayPlan.isoDate}`,
       });
       writeStorageFlag(NOTIFIED_KEY, todayPlan.isoDate);
     } catch {
       // ignore environments that disallow direct Notification constructor
     }
-  }, [isAfter8Pm, isGoalIncomplete, notificationPermission, remainingMinutes, targetMinutes, todayPlan.isoDate]);
+  }, [isAfter8Pm, isGoalIncomplete, notificationPermission, remainingMinutes, targetMinutes, todayPlan.isoDate, t]);
 
   if (!shouldShowBanner) {
     return null;
   }
 
-  const timeFormatted = now.toLocaleTimeString('ru-RU', {
+  const timeFormatted = now.toLocaleTimeString(getIntlLocale(i18n.language), {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -124,8 +129,8 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
       const perm = await Notification.requestPermission();
       setNotificationPermission(perm);
       if (perm === 'granted' && readStorageFlag(NOTIFIED_KEY) !== todayPlan.isoDate) {
-        new Notification('Напоминание о дневной цели IELTS', {
-          body: `Осталось ${remainingMinutes} мин до выполнения плана на сегодня.`,
+        new Notification(t('dailyGoal.notifTitle'), {
+          body: t('dailyGoal.notifBodyShort', { remaining: remainingMinutes }),
           tag: `ielts-daily-goal-${todayPlan.isoDate}`,
         });
         writeStorageFlag(NOTIFIED_KEY, todayPlan.isoDate);
@@ -139,7 +144,7 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
     <section
       role="status"
       aria-live="polite"
-      aria-label="Вечернее напоминание о дневной цели"
+      aria-label={t('dailyGoal.eveningAria')}
       className="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 liquid-glass-interactive"
     >
       <div className="flex items-start gap-3.5 min-w-0">
@@ -150,25 +155,33 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800 font-mono tabular-nums">
             <span className="font-sans font-semibold text-amber-900">
-              Вечернее напоминание
+              {t('dailyGoal.eveningTag')}
             </span>
             <span aria-hidden="true">·</span>
-            <span>После 20:00 ({timeFormatted})</span>
+            <span>{t('dailyGoal.after8pm', { time: timeFormatted })}</span>
             <span aria-hidden="true">·</span>
             <span>{todayPlan.dateLabel}</span>
           </div>
 
           <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
-            Дневная цель ещё не завершена — осталось{' '}
-            <span className="font-mono tabular-nums text-[#FF4B3A]">{remainingMinutes} мин</span>{' '}
-            из <span className="font-mono tabular-nums">{targetMinutes} мин</span>
+            {t('dailyGoal.eveningHeadlinePre')}{' '}
+            <span className="font-mono tabular-nums text-[var(--color-action-text)]">
+              {t('common.minutesShort', { count: remainingMinutes })}
+            </span>{' '}
+            {t('dailyGoal.eveningHeadlineOf')}{' '}
+            <span className="font-mono tabular-nums">
+              {t('common.minutesShort', { count: targetMinutes })}
+            </span>
           </h2>
 
           <p className="text-xs text-slate-700 leading-relaxed">
-            Выполнено <span className="font-mono tabular-nums font-semibold">{completedMinutes}</span> мин.{' '}
+            {t('dailyGoal.eveningDonePre')}{' '}
+            <span className="font-mono tabular-nums font-semibold">{completedMinutes}</span>{' '}
+            {t('dailyGoal.eveningDoneUnit')}{' '}
             {incompleteLabels.length > 0 && (
               <>
-                Осталось закрыть: <span className="font-medium text-slate-900">{incompleteLabels.join(', ')}</span>.
+                {t('dailyGoal.eveningRemainingSkills')}{' '}
+                <span className="font-medium text-slate-900">{incompleteLabels.join(', ')}</span>.
               </>
             )}
           </p>
@@ -180,9 +193,9 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
           <button
             type="button"
             onClick={onStartQuickPractice}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Начать практику
+            {t('dailyGoal.startPracticeBtn')}
           </button>
         )}
 
@@ -192,7 +205,7 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-amber-200 hover:border-amber-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <CalendarCheck className="w-3.5 h-3.5 text-amber-600" />
-          Открыть план
+          {t('dailyGoal.openPlanBtn')}
         </button>
 
         {onCompleteAllToday && (
@@ -202,7 +215,7 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-amber-200 hover:border-amber-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-            Отметить выполненной
+            {t('dailyGoal.markDoneBtn')}
           </button>
         )}
 
@@ -213,7 +226,7 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-amber-900 bg-amber-100/80 hover:bg-amber-100 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Bell className="w-3.5 h-3.5" />
-            Уведомления в браузере
+            {t('dailyGoal.enableBrowserNotifBtn')}
           </button>
         )}
 
@@ -221,8 +234,8 @@ export const DailyGoalReminderBanner: React.FC<DailyGoalReminderBannerProps> = (
           type="button"
           onClick={handleDismiss}
           className="p-2 text-amber-800 hover:text-slate-900 hover:bg-amber-100 rounded-xl transition-colors shrink-0 cursor-pointer"
-          aria-label="Скрыть напоминание на сегодня"
-          title="Скрыть на сегодня"
+          aria-label={t('dailyGoal.dismissAria')}
+          title={t('dailyGoal.dismissTitle')}
         >
           <X className="w-4 h-4" />
         </button>

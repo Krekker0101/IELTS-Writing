@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Volume2, Zap } from 'lucide-react';
 import type { ToeflChallengeQuestion } from '../../../types/toefl';
 import { gameAudio, speakEnglishWord } from '../../../utils/gameAudio';
@@ -17,11 +18,13 @@ const SPEED_SECONDS: Record<RushSpeed, number> = {
 
 export const WordRushGame: React.FC<ToeflGameProps> = ({
   player,
+  wordSet,
   soundMuted,
   onToggleSound,
   onExit,
   onProgressUpdated,
 }) => {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<GameShellPhase>('title');
   const [speed, setSpeed] = useState<RushSpeed>('normal');
   const [sessionId, setSessionId] = useState('');
@@ -45,6 +48,7 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
     const started = await startToeflSession({
       gameId: 'word-rush',
       mode: speed,
+      wordSet,
     });
     setSessionId(started.session.sessionId);
     setQuestions(started.questions ?? []);
@@ -92,7 +96,11 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
       maxCombo: finalCombo,
       xpEarned: res.bonusXp,
       coinsEarned: res.bonusCoins,
-      subtitle: `${speed.toUpperCase()} wave · ${finalCorrect}/${total} accurate`,
+      subtitle: t('toefl.wordRush.waveSubtitle', {
+        speed: t(`toefl.wordRush.speeds.${speed}`),
+        correct: finalCorrect,
+        total,
+      }),
     });
     setPhase(!ranOutOfLives && accuracy >= 60 ? 'victory' : 'gameover');
   };
@@ -184,8 +192,8 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
   return (
     <GameShell
       gameId="word-rush"
-      title="Word Rush · Arcade Waves"
-      tagline="High-tempo translation, synonym, and definition waves. Build streak multipliers without sacrificing accuracy."
+      title={t('toefl.wordRush.title')}
+      tagline={t('toefl.wordRush.tagline')}
       phase={phase}
       themeId={player.activeTheme}
       soundMuted={soundMuted}
@@ -201,14 +209,20 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
       maxLives={3}
       timerLabel={`${timeLeft.toFixed(1)}s`}
       progressLabel={
-        phase === 'playing' ? `Wave ${index + 1}/${questions.length} · ${speed.toUpperCase()}` : undefined
+        phase === 'playing'
+          ? t('toefl.wordRush.progressLabel', {
+              current: index + 1,
+              total: questions.length,
+              speed: t(`toefl.wordRush.speeds.${speed}`),
+            })
+          : undefined
       }
       summary={summary}
       postGameExtra={
         missedLog.length > 0 ? (
           <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3.5 max-h-40 overflow-y-auto space-y-2 text-left">
             <p className="text-xs font-bold uppercase tracking-wider text-rose-300">
-              Words Marked for Revision
+              {t('toefl.wordRush.missedTitle')}
             </p>
             {missedLog.map((m, i) => (
               <div key={i} className="text-xs text-slate-300 border-b border-white/5 pb-1.5 last:border-0">
@@ -223,9 +237,11 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="font-semibold text-amber-300 inline-flex items-center gap-1.5">
               <Zap className="w-4 h-4" />
-              Select Arcade Speed
+              {t('toefl.wordRush.selectSpeed')}
             </span>
-            <span className="font-mono">Best: {player.highScores['word-rush']?.bestScore ?? 0}</span>
+            <span className="font-mono">
+              {t('toefl.wordRush.bestScore', { score: player.highScores['word-rush']?.bestScore ?? 0 })}
+            </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {(['relaxed', 'normal', 'fast', 'expert'] as RushSpeed[]).map((sp) => (
@@ -239,7 +255,7 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
                     : 'bg-white/5 hover:bg-white/15 text-slate-200 border-white/10'
                 }`}
               >
-                {sp} ({SPEED_SECONDS[sp]}s)
+                {t(`toefl.wordRush.speeds.${sp}`)} ({SPEED_SECONDS[sp]}s)
               </button>
             ))}
           </div>
@@ -265,7 +281,9 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
           <div className="rounded-3xl bg-slate-900/90 border border-white/15 p-6 sm:p-8 shadow-2xl space-y-5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-mono uppercase tracking-wider text-amber-300">
-                Multiplier x{Math.min(4, 1 + Math.floor(combo / 3))} · Press 1–4
+                {t('toefl.wordRush.multiplierHint', {
+                  mult: Math.min(4, 1 + Math.floor(combo / 3)),
+                })}
               </span>
               <button
                 type="button"
@@ -273,7 +291,7 @@ export const WordRushGame: React.FC<ToeflGameProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 min-h-10 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer"
               >
                 <Volume2 className="w-4 h-4 text-cyan-300" />
-                Audio
+                {t('toefl.wordRush.audioBtn')}
               </button>
             </div>
 

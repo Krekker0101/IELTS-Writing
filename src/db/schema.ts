@@ -41,6 +41,23 @@ export const users = pgTable(
     subscriptionExpiresAt: timestamp('subscription_expires_at'),
     giftedByEmail: text('gifted_by_email'),
     giftNote: text('gift_note'),
+    trialCheckUsed: boolean('trial_check_used').notNull().default(false),
+    trialCheckUsedAt: timestamp('trial_check_used_at'),
+    trialCheckResultJson: jsonb('trial_check_result_json').$type<Record<string, unknown> | null>(),
+    uiLanguage: text('ui_language').notNull().default('ru'),
+    timezone: text('timezone').notNull().default('Asia/Dushanbe'),
+    telegramChatId: text('telegram_chat_id'),
+    telegramUsername: text('telegram_username'),
+    telegramEnabled: boolean('telegram_enabled').notNull().default(false),
+    telegramReminderHour: integer('telegram_reminder_hour').notNull().default(19),
+    telegramLinkCode: text('telegram_link_code'),
+    telegramLinkExpiresAt: timestamp('telegram_link_expires_at'),
+    telegramLastDailySentDate: text('telegram_last_daily_sent_date'),
+    telegramLastStreakWarnDate: text('telegram_last_streak_warn_date'),
+    telegramLastWeeklySentWeek: text('telegram_last_weekly_sent_week'),
+    weeklyEmailOptIn: boolean('weekly_email_opt_in').notNull().default(false),
+    weeklyEmailLastSentWeek: text('weekly_email_last_sent_week'),
+    emailUnsubscribeToken: text('email_unsubscribe_token'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -48,6 +65,7 @@ export const users = pgTable(
     index('users_email_idx').on(table.email),
     index('users_role_idx').on(table.role),
     index('users_leaderboard_idx').on(table.streakDays, table.xp),
+    index('users_telegram_chat_idx').on(table.telegramChatId),
   ]
 );
 
@@ -455,6 +473,42 @@ export const complaints = pgTable(
   ]
 );
 
+export const funnelEvents = pgTable(
+  'funnel_events',
+  {
+    id: serial('id').primaryKey(),
+    eventName: text('event_name').notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id'),
+    source: text('source'),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('funnel_events_name_created_idx').on(table.eventName, table.createdAt),
+    index('funnel_events_user_created_idx').on(table.userId, table.createdAt),
+  ]
+);
+
+export const notificationLogs = pgTable(
+  'notification_logs',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    channel: text('channel').notNull(), // 'telegram' | 'email'
+    notificationType: text('notification_type').notNull(), // 'daily_reminder' | 'streak_warning' | 'weekly_report' | 'test'
+    status: text('status').notNull().default('sent'), // 'sent' | 'preview' | 'skipped' | 'error'
+    recipient: text('recipient'),
+    summary: text('summary').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('notification_logs_user_created_idx').on(table.userId, table.createdAt),
+  ]
+);
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   diagnostic: one(userDiagnostics, {
     fields: [users.id],
@@ -483,6 +537,15 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   speakingScores: many(speakingScores),
   mistakes: many(mistakes),
   complaints: many(complaints),
+  funnelEvents: many(funnelEvents),
+  notificationLogs: many(notificationLogs),
+}));
+
+export const notificationLogsRelations = relations(notificationLogs, ({ one }) => ({
+  user: one(users, {
+    fields: [notificationLogs.userId],
+    references: [users.id],
+  }),
 }));
 
 export const subscriptionsRelations = relations(subscriptions, ({ one }) => ({
@@ -576,6 +639,13 @@ export const mistakesRelations = relations(mistakes, ({ one }) => ({
 export const complaintsRelations = relations(complaints, ({ one }) => ({
   user: one(users, {
     fields: [complaints.userId],
+    references: [users.id],
+  }),
+}));
+
+export const funnelEventsRelations = relations(funnelEvents, ({ one }) => ({
+  user: one(users, {
+    fields: [funnelEvents.userId],
     references: [users.id],
   }),
 }));

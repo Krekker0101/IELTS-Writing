@@ -7,12 +7,16 @@ import type {
   UserProfile,
   VocabularyFlashcard,
 } from '../types/ielts.ts';
+import { translate } from '../i18n/index.ts';
+
+export type AchievementCategoryKey = 'daily' | 'endurance' | 'mastery';
 
 export interface AchievementDefinition {
   id: AchievementId;
   title: string;
   description: string;
-  category: 'Режим дня' | 'Выносливость' | 'Мастерство';
+  categoryKey: AchievementCategoryKey;
+  category: string;
   targetValue: number;
   unitLabel: string;
   rewardXpLabel: string;
@@ -25,83 +29,40 @@ export interface EvaluatedAchievement extends AchievementDefinition {
   progressPercent: number;
 }
 
-export const ACHIEVEMENT_DEFINITIONS: AchievementDefinition[] = [
-  {
-    id: 'first_step',
-    title: 'Первый шаг',
-    description: 'Завершите первую проверку Writing или Speaking с анализом ИИ.',
-    category: 'Выносливость',
-    targetValue: 1,
-    unitLabel: 'тест',
-    rewardXpLabel: 'Старт пути',
-  },
-  {
-    id: 'early_bird',
-    title: 'Ранняя пташка',
-    description: 'Завершите тренировку или дневную задачу до 09:00 утра.',
-    category: 'Режим дня',
-    targetValue: 1,
-    unitLabel: 'утр. сессия',
-    rewardXpLabel: 'Утренний фокус',
-  },
-  {
-    id: 'marathon_5',
-    title: 'Марафонец',
-    description: 'Пройдите 5 проверок Writing или Speaking подряд без нарушений фокусировки.',
-    category: 'Выносливость',
-    targetValue: 5,
-    unitLabel: 'тестов подряд',
-    rewardXpLabel: 'Серия 5×',
-  },
-  {
-    id: 'streak_7',
-    title: 'Неделя дисциплины',
-    description: 'Поддерживайте учебный ритм (Streak) 7 дней подряд.',
-    category: 'Выносливость',
-    targetValue: 7,
-    unitLabel: 'дней подряд',
-    rewardXpLabel: '7-дневный Streak',
-  },
-  {
-    id: 'band_7_plus',
-    title: 'Порог Band 7.0+',
-    description: 'Получите итоговый балл 7.0 или выше в Writing либо Speaking.',
-    category: 'Мастерство',
-    targetValue: 1,
-    unitLabel: 'работа 7.0+',
-    rewardXpLabel: 'Уровень C1',
-  },
-  {
-    id: 'polyglot_dual',
-    title: 'Мастер обоих модулей',
-    description: 'Завершите минимум по 1 проверке в Writing и в Speaking Lab.',
-    category: 'Мастерство',
-    targetValue: 2,
-    unitLabel: 'модуля',
-    rewardXpLabel: 'Баланс навыков',
-  },
-  {
-    id: 'error_slayer',
-    title: 'Охотник за ошибками',
-    description: 'Освойте 3 правила в Журнале ошибок или выучите 6 словарных карточек.',
-    category: 'Мастерство',
-    targetValue: 3,
-    unitLabel: 'освоено',
-    rewardXpLabel: 'Чистая речь',
-  },
-  {
-    id: 'night_owl',
-    title: 'Полуночник',
-    description: 'Проведите тренировку поздно вечером (после 21:00 по локальному времени).',
-    category: 'Режим дня',
-    targetValue: 1,
-    unitLabel: 'веч. сессия',
-    rewardXpLabel: 'Ночной режим',
-  },
+interface AchievementSpec {
+  id: AchievementId;
+  categoryKey: AchievementCategoryKey;
+  targetValue: number;
+}
+
+const ACHIEVEMENT_SPECS: AchievementSpec[] = [
+  { id: 'first_step', categoryKey: 'endurance', targetValue: 1 },
+  { id: 'early_bird', categoryKey: 'daily', targetValue: 1 },
+  { id: 'marathon_5', categoryKey: 'endurance', targetValue: 5 },
+  { id: 'streak_7', categoryKey: 'endurance', targetValue: 7 },
+  { id: 'band_7_plus', categoryKey: 'mastery', targetValue: 1 },
+  { id: 'polyglot_dual', categoryKey: 'mastery', targetValue: 2 },
+  { id: 'error_slayer', categoryKey: 'mastery', targetValue: 3 },
+  { id: 'night_owl', categoryKey: 'daily', targetValue: 1 },
 ];
 
+export function getAchievementDefinitions(): AchievementDefinition[] {
+  return ACHIEVEMENT_SPECS.map((spec) => ({
+    id: spec.id,
+    title: translate(`achievements.items.${spec.id}.title`),
+    description: translate(`achievements.items.${spec.id}.description`),
+    categoryKey: spec.categoryKey,
+    category: translate(`achievements.categories.${spec.categoryKey}`),
+    targetValue: spec.targetValue,
+    unitLabel: translate(`achievements.items.${spec.id}.unit`),
+    rewardXpLabel: translate(`achievements.items.${spec.id}.reward`),
+  }));
+}
+
+export const ACHIEVEMENT_DEFINITIONS: AchievementDefinition[] = getAchievementDefinitions();
+
 export const VALID_ACHIEVEMENT_IDS = new Set<AchievementId>(
-  ACHIEVEMENT_DEFINITIONS.map((d) => d.id)
+  ACHIEVEMENT_SPECS.map((d) => d.id)
 );
 
 export interface AchievementContext {
@@ -257,7 +218,7 @@ export function evaluateAchievements(ctx: AchievementContext): {
   const newlyUnlocked: UnlockedAchievement[] = [];
   const mergedMap = new Map<AchievementId, string>(storedMap);
 
-  const achievements: EvaluatedAchievement[] = ACHIEVEMENT_DEFINITIONS.map((def) => {
+  const achievements: EvaluatedAchievement[] = getAchievementDefinitions().map((def) => {
     const stat = rawValues[def.id];
     const existingUnlock = storedMap.get(def.id) ?? null;
     const unlocked = Boolean(existingUnlock) || stat.met;

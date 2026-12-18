@@ -34,11 +34,17 @@ function parseCliArgs(argv: string[]): {
   engine: 'external' | 'internal';
   model: 'primary' | 'fast';
   limit: number | null;
+  maxMae: number | null;
+  minWithinHalfPct: number | null;
+  jsonOut: string | null;
 } {
   let file = path.resolve(process.cwd(), 'calibration/essays.json');
   let engine: 'external' | 'internal' = isGeminiApiKeyConfigured() ? 'external' : 'internal';
   let model: 'primary' | 'fast' = 'primary';
   let limit: number | null = null;
+  let maxMae: number | null = null;
+  let minWithinHalfPct: number | null = null;
+  let jsonOut: string | null = null;
 
   for (const arg of argv) {
     if (arg.startsWith('--file=')) {
@@ -52,10 +58,18 @@ function parseCliArgs(argv: string[]): {
     } else if (arg.startsWith('--limit=')) {
       const n = Number(arg.slice('--limit='.length));
       if (Number.isFinite(n) && n > 0) limit = Math.floor(n);
+    } else if (arg.startsWith('--max-mae=')) {
+      const n = Number(arg.slice('--max-mae='.length));
+      if (Number.isFinite(n) && n > 0) maxMae = n;
+    } else if (arg.startsWith('--min-within-half=')) {
+      const n = Number(arg.slice('--min-within-half='.length));
+      if (Number.isFinite(n) && n >= 0) minWithinHalfPct = n;
+    } else if (arg.startsWith('--json-out=')) {
+      jsonOut = path.resolve(process.cwd(), arg.slice('--json-out='.length));
     }
   }
 
-  return { file, engine, model, limit };
+  return { file, engine, model, limit, maxMae, minWithinHalfPct, jsonOut };
 }
 
 function extractMetricsFromEvaluation(ev: TaskEvaluation): MetricVector {
@@ -101,7 +115,7 @@ async function main() {
     strictness: 'standard',
     feedbackLanguage: 'ru',
     externalModel: args.model,
-    examinerPersona: 'standard',
+    customExaminerNote: '',
   };
 
   console.log(`\n=== IELTS Writing Calibration Runner ===`);
@@ -126,6 +140,14 @@ async function main() {
   let passedWithinHalf = 0;
   let evaluatedCount = 0;
   let failedCount = 0;
+  const itemResults: Array<{
+    id: string;
+    predicted: MetricVector;
+    official: MetricVector;
+    absOverallError: number;
+    modelUsed: string;
+    promptVersion: string;
+  }> = [];
 
   for (let i = 0; i < dataset.length; i++) {
     const item = dataset[i];
@@ -155,6 +177,15 @@ async function main() {
       }
       evaluatedCount += 1;
 
+      itemResults.push({
+        id: item.id,
+        predicted: pred,
+        official: exp,
+        absOverallError: Math.abs(pred.overall - exp.overall),
+        modelUsed: ev.model_used ?? ev.engineUsed ?? 'internal',
+        promptVersion: ev.prompt_version ?? 'n/a',
+      });
+
       const quoteCounts = (ev.criteria ?? []).map((c) => c.evidenceQuotes?.length ?? 0).join('/');
       console.log(
         `   Model: ${ev.model_used ?? ev.engineUsed ?? 'internal'} | Prompt: ${ev.prompt_version ?? 'n/a'} | Range: ${ev.bandLow ?? '-'}-${ev.bandHigh ?? '-'} | Quotes: [${quoteCounts}]`
@@ -171,6 +202,10 @@ async function main() {
   }
 
   console.log(`\n=== Calibration Summary (${evaluatedCount}/${dataset.length} succeeded, ${failedCount} failed) ===`);
+  let overallMae = Number.POSITIVE_INFINITY;
+  let withinPct = 0;
+  const summaryMetrics: Record<string, { mae: number; bias: number }> = {};
+
   if (evaluatedCount > 0) {
     const keys: Array<{ key: keyof MetricVector; label: string }> = [
       { key: 'tr_ta', label: 'TA / TR' },
@@ -184,12 +219,49 @@ async function main() {
     for (const { key, label } of keys) {
       const mae = absErrors[key].reduce((a, b) => a + b, 0) / absErrors[key].length;
       const bias = signedErrors[key].reduce((a, b) => a + b, 0) / signedErrors[key].length;
+      summaryMetrics[key] = { mae: Number(mae.toFixed(3)), bias: Number(bias.toFixed(3)) };
+      if (key === 'overall') overallMae = mae;
       console.log(`${label}   | ${mae.toFixed(2)}   | ${fmtSigned(bias)}`);
     }
-    const withinPct = Math.round((passedWithinHalf / evaluatedCount) * 100);
+    withinPct = Math.round((passedWithinHalf / evaluatedCount) * 100);
     console.log(`\nWithin ±0.5 Overall Band: ${passedWithinHalf}/${evaluatedCount} (${withinPct}%)\n`);
   }
-  process.exit(failedCount > 0 && evaluatedCount === 0 ? 1 : 0);
+
+  if (args.jsonOut) {
+    fs.writeFileSync(
+      args.jsonOut,
+      JSON.stringify(
+        {
+          generatedAt: new Date().toISOString(),
+          engine: args.engine,
+          model: args.model,
+          evaluatedCount,
+          failedCount,
+          withinHalfBandPct: withinPct,
+          metrics: summaryMetrics,
+          items: itemResults,
+        },
+        null,
+        2
+      )
+    );
+  }
+
+  let regressionFailed = failedCount > 0 && evaluatedCount === 0;
+  if (args.maxMae !== null && overallMae > args.maxMae) {
+    console.error(
+      `[regression] OVERALL MAE ${overallMae.toFixed(2)} exceeded threshold --max-mae=${args.maxMae.toFixed(2)}`
+    );
+    regressionFailed = true;
+  }
+  if (args.minWithinHalfPct !== null && withinPct < args.minWithinHalfPct) {
+    console.error(
+      `[regression] Within ±0.5 Band (${withinPct}%) below threshold --min-within-half=${args.minWithinHalfPct}%`
+    );
+    regressionFailed = true;
+  }
+
+  process.exit(regressionFailed ? 1 : 0);
 }
 
 main().catch((err) => {

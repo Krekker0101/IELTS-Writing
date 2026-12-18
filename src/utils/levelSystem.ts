@@ -1,3 +1,5 @@
+import { translate } from '../i18n/index.ts';
+
 export interface LevelDefinition {
   level: number;
   minXp: number;
@@ -18,26 +20,38 @@ export interface LevelProgressInfo {
   progressPercent: number;
 }
 
-export const LEVEL_DEFINITIONS: LevelDefinition[] = [
-  { level: 1, minXp: 0, title: 'Старт', subtitle: 'Знакомство с форматом IELTS' },
-  { level: 2, minXp: 50, title: 'Практик', subtitle: 'Первые регулярные занятия' },
-  { level: 3, minXp: 125, title: 'Исследователь', subtitle: 'Стабильный учебный ритм' },
-  { level: 4, minXp: 250, title: 'Аналитик', subtitle: 'Точность и разбор ошибок' },
-  { level: 5, minXp: 450, title: 'Стратег', subtitle: 'Системный рост по критериям' },
-  { level: 6, minXp: 700, title: 'Эксперт', subtitle: 'Уверенная скорость и структура' },
-  { level: 7, minXp: 1000, title: 'Мастер IELTS', subtitle: 'Выход на высокий Band' },
-  { level: 8, minXp: 1400, title: 'Полиглот', subtitle: 'Свободная аргументация C1+' },
-  { level: 9, minXp: 1900, title: 'Виртуоз', subtitle: 'Точность уровня C2' },
-  { level: 10, minXp: 2500, title: 'Легенда IELTS', subtitle: 'Максимальная выдержка и мастерство' },
+const LEVEL_THRESHOLDS: Array<{ level: number; minXp: number }> = [
+  { level: 1, minXp: 0 },
+  { level: 2, minXp: 50 },
+  { level: 3, minXp: 125 },
+  { level: 4, minXp: 250 },
+  { level: 5, minXp: 450 },
+  { level: 6, minXp: 700 },
+  { level: 7, minXp: 1000 },
+  { level: 8, minXp: 1400 },
+  { level: 9, minXp: 1900 },
+  { level: 10, minXp: 2500 },
 ];
+
+export function getLevelDefinitions(): LevelDefinition[] {
+  return LEVEL_THRESHOLDS.map((item) => ({
+    level: item.level,
+    minXp: item.minXp,
+    title: translate(`levelUp.levels.${item.level}.title`),
+    subtitle: translate(`levelUp.levels.${item.level}.subtitle`),
+  }));
+}
+
+export const LEVEL_DEFINITIONS: LevelDefinition[] = getLevelDefinitions();
 
 const POST_CAP_STEP_XP = 600;
 const LAST_LEVEL_STORAGE_KEY = 'ielts_lab_last_seen_level_v1';
 
 export function getLevelProgress(rawXp: number): LevelProgressInfo {
   const totalXp = Math.max(0, Math.floor(Number.isFinite(rawXp) ? rawXp : 0));
+  const defs = getLevelDefinitions();
 
-  const maxDefined = LEVEL_DEFINITIONS[LEVEL_DEFINITIONS.length - 1];
+  const maxDefined = defs[defs.length - 1];
   if (totalXp >= maxDefined.minXp) {
     const extraLevels = Math.floor((totalXp - maxDefined.minXp) / POST_CAP_STEP_XP);
     const level = maxDefined.level + extraLevels;
@@ -65,12 +79,12 @@ export function getLevelProgress(rawXp: number): LevelProgressInfo {
     };
   }
 
-  let current = LEVEL_DEFINITIONS[0];
-  let next = LEVEL_DEFINITIONS[1];
+  let current = defs[0];
+  let next = defs[1];
 
-  for (let i = 0; i < LEVEL_DEFINITIONS.length - 1; i++) {
-    const def = LEVEL_DEFINITIONS[i];
-    const upcoming = LEVEL_DEFINITIONS[i + 1];
+  for (let i = 0; i < defs.length - 1; i++) {
+    const def = defs[i];
+    const upcoming = defs[i + 1];
     if (totalXp >= def.minXp && totalXp < upcoming.minXp) {
       current = def;
       next = upcoming;

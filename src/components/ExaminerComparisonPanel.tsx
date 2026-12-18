@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, Scale } from 'lucide-react';
 import type {
   ExaminerComparisonReport,
@@ -30,6 +31,7 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
   hasVipAccess = true,
   onOpenPricing,
 }) => {
+  const { t } = useTranslation();
   const [isRunning, setIsRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -59,12 +61,12 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
           onOpenPricing?.();
           return;
         }
-        throw new Error(data.error || 'Не удалось запустить второй движок оценивания.');
+        throw new Error(data.error || t('examinerCompare.runError'));
       }
       onSubmissionUpdated(data.submission as Submission);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Ошибка при запуске второго экзаменатора.'
+        err instanceof Error ? err.message : t('examinerCompare.runErrorFallback')
       );
     } finally {
       setIsRunning(false);
@@ -75,13 +77,11 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
     if (!hasVipAccess) {
       return (
         <VipUpgradePrompt
-          featureTitle="Двойная проверка Compare Both Engines (VIP)"
-          featureDescription="Сопоставление баллов Internal IELTS Examiner и External AI Examiner по каждому критерию, поиск расхождений и рекомендации по спорным моментам доступны по VIP-подписке."
-          highlights={[
-            'Таблица баллов 2 независимых движков по TR, CC, LR, GRA',
-            'Уникальные ошибки, найденные каждым экзаменатором',
-            'Сигналы уверенности оценки и зоны ручной проверки',
-          ]}
+          featureTitle={t('examinerCompare.vipTitle')}
+          featureDescription={t('examinerCompare.vipDesc')}
+          highlights={
+            t('examinerCompare.vipHighlights', { returnObjects: true }) as string[]
+          }
           onOpenPricing={() => onOpenPricing?.()}
         />
       );
@@ -93,21 +93,21 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
               <Scale className="w-4 h-4 text-blue-700" />
-              Двойная независимая проверка
+              {t('examinerCompare.kicker')}
             </div>
             <h2 className="text-lg font-semibold text-slate-900 mt-1">
-              Сравнение с вторым экзаменатором
+              {t('examinerCompare.title')}
             </h2>
             <p className="text-xs text-slate-600 mt-1 max-w-2xl">
-              Сейчас работа оценена движком{' '}
+              {t('examinerCompare.introPre')}
               <span className="font-semibold text-slate-800">
                 {currentEngine === 'internal' ? 'Internal IELTS Examiner' : 'External AI Examiner'}
               </span>
-              . Запустите{' '}
+              {t('examinerCompare.introMid')}
               <span className="font-semibold text-slate-800">
                 {missingEngine === 'external' ? 'External AI Examiner' : 'Internal IELTS Examiner'}
               </span>
-              , чтобы сопоставить баллы по каждому критерию, увидеть расхождения и общие ошибки.
+              {t('examinerCompare.introPost')}
             </p>
           </div>
 
@@ -120,14 +120,14 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
             {isRunning ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Запуск второго движка…
+                {t('examinerCompare.running')}
               </>
             ) : (
               <>
                 <Scale className="w-3.5 h-3.5" />
                 {missingEngine === 'external'
-                  ? 'Сравнить с External AI'
-                  : 'Сравнить с Internal Examiner'}
+                  ? t('examinerCompare.compareWithExternal')
+                  : t('examinerCompare.compareWithInternal')}
               </>
             )}
           </button>
@@ -148,10 +148,10 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Независимое сравнение двух движков · Разница не усредняется автоматически
+            {t('examinerCompare.reportKicker')}
           </p>
           <h2 className="text-xl font-semibold text-slate-900 mt-1">
-            Сравнение: Internal IELTS Examiner vs External AI Examiner
+            {t('examinerCompare.reportTitle')}
           </h2>
           <p className="text-xs text-slate-600 mt-1">{comparisonReport.confidenceSummary}</p>
         </div>
@@ -177,11 +177,11 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
         <table className="w-full text-xs border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-              <th className="text-left py-2.5 px-4 font-semibold">Критерий IELTS</th>
-              <th className="text-right py-2.5 px-4 font-semibold">Internal</th>
-              <th className="text-right py-2.5 px-4 font-semibold">External AI</th>
-              <th className="text-right py-2.5 px-4 font-semibold">Разница</th>
-              <th className="text-left py-2.5 px-4 font-semibold">Пояснение</th>
+              <th className="text-left py-2.5 px-4 font-semibold">{t('examinerCompare.colCriterion')}</th>
+              <th className="text-right py-2.5 px-4 font-semibold">{t('examinerCompare.colInternal')}</th>
+              <th className="text-right py-2.5 px-4 font-semibold">{t('examinerCompare.colExternal')}</th>
+              <th className="text-right py-2.5 px-4 font-semibold">{t('examinerCompare.colDiff')}</th>
+              <th className="text-left py-2.5 px-4 font-semibold">{t('examinerCompare.colExplanation')}</th>
             </tr>
           </thead>
           <tbody>
@@ -217,10 +217,10 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
         <div className="p-4 rounded-lg bg-emerald-50/50 border border-emerald-200 space-y-2">
           <p className="text-xs font-semibold text-emerald-900 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-            Согласованные выводы ({comparisonReport.agreements.length})
+            {t('examinerCompare.agreementsTitle', { count: comparisonReport.agreements.length })}
           </p>
           {comparisonReport.agreements.length === 0 ? (
-            <p className="text-xs text-emerald-800/80">Полного совпадения по критериям не отмечено.</p>
+            <p className="text-xs text-emerald-800/80">{t('examinerCompare.agreementsEmpty')}</p>
           ) : (
             <ul className="space-y-1.5 text-xs text-emerald-900 list-disc pl-4">
               {comparisonReport.agreements.map((ag, i) => (
@@ -233,10 +233,10 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
         <div className="p-4 rounded-lg bg-amber-50/50 border border-amber-200 space-y-2.5">
           <p className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4 text-amber-700" />
-            Расхождения между оценками ({comparisonReport.disagreements.length})
+            {t('examinerCompare.disagreementsTitle', { count: comparisonReport.disagreements.length })}
           </p>
           {comparisonReport.disagreements.length === 0 ? (
-            <p className="text-xs text-amber-800">Существенных расхождений не выявлено.</p>
+            <p className="text-xs text-amber-800">{t('examinerCompare.disagreementsEmpty')}</p>
           ) : (
             <div className="space-y-2.5">
               {comparisonReport.disagreements.map((d, i) => (
@@ -245,7 +245,7 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
                     <span className="font-semibold text-slate-900">{d.topic}</span>
                     {d.needsHumanReview && (
                       <span className="text-[11px] font-semibold text-red-700">
-                        Рекомендована проверка человеком
+                        {t('examinerCompare.humanReviewBadge')}
                       </span>
                     )}
                   </div>
@@ -265,10 +265,10 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         <div className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
           <p className="font-semibold text-slate-900">
-            Подтверждены обоими ({comparisonReport.sharedErrors.length})
+            {t('examinerCompare.sharedErrorsTitle', { count: comparisonReport.sharedErrors.length })}
           </p>
           {comparisonReport.sharedErrors.length === 0 ? (
-            <p className="text-slate-500">Нет совпадающих фрагментов.</p>
+            <p className="text-slate-500">{t('examinerCompare.sharedErrorsEmpty')}</p>
           ) : (
             <ul className="space-y-1 text-slate-700 list-disc pl-4">
               {comparisonReport.sharedErrors.map((err, i) => (
@@ -280,10 +280,12 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
 
         <div className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
           <p className="font-semibold text-slate-900">
-            Только Internal Examiner ({comparisonReport.internalOnlyErrors.length})
+            {t('examinerCompare.internalOnlyTitle', {
+              count: comparisonReport.internalOnlyErrors.length,
+            })}
           </p>
           {comparisonReport.internalOnlyErrors.length === 0 ? (
-            <p className="text-slate-500">Нет уникальных находок.</p>
+            <p className="text-slate-500">{t('examinerCompare.uniqueEmpty')}</p>
           ) : (
             <ul className="space-y-1 text-slate-700 list-disc pl-4">
               {comparisonReport.internalOnlyErrors.map((err, i) => (
@@ -295,10 +297,12 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
 
         <div className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
           <p className="font-semibold text-slate-900">
-            Только External AI ({comparisonReport.externalOnlyErrors.length})
+            {t('examinerCompare.externalOnlyTitle', {
+              count: comparisonReport.externalOnlyErrors.length,
+            })}
           </p>
           {comparisonReport.externalOnlyErrors.length === 0 ? (
-            <p className="text-slate-500">Нет уникальных находок.</p>
+            <p className="text-slate-500">{t('examinerCompare.uniqueEmpty')}</p>
           ) : (
             <ul className="space-y-1 text-slate-700 list-disc pl-4">
               {comparisonReport.externalOnlyErrors.map((err, i) => (
@@ -311,7 +315,7 @@ export const ExaminerComparisonPanel: React.FC<ExaminerComparisonPanelProps> = (
 
       {comparisonReport.humanReviewRecommendations.length > 0 && (
         <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
-          <p className="font-semibold text-slate-900">Рекомендации по интерпретации:</p>
+          <p className="font-semibold text-slate-900">{t('examinerCompare.recommendationsTitle')}</p>
           <ul className="list-disc pl-4 space-y-1">
             {comparisonReport.humanReviewRecommendations.map((rec, i) => (
               <li key={i}>{rec}</li>

@@ -8,6 +8,7 @@ import type {
   ToeflWordRecord,
 } from '../src/types/toefl.ts';
 import { TOEFL_REGIONS, TOEFL_WORDS } from './toeflData/index.ts';
+import { getLocalDatePartsInTimezone } from '../src/utils/timezone.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const VOCAB_FILE = path.join(DATA_DIR, 'toefl_vocab.json');
@@ -18,11 +19,17 @@ export interface ToeflProgressDb {
   sessions: Record<string, ToeflActiveSession>;
 }
 
-export function getTodayDateStr(date = new Date()): string {
+export function getTodayDateStr(date = new Date(), timezone?: string | null): string {
+  if (timezone) {
+    return getLocalDatePartsInTimezone(timezone, date).dateIso;
+  }
   return date.toISOString().slice(0, 10);
 }
 
-export function getIsoWeekStr(date = new Date()): string {
+export function getIsoWeekStr(date = new Date(), timezone?: string | null): string {
+  if (timezone) {
+    return getLocalDatePartsInTimezone(timezone, date).isoWeek;
+  }
   const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
@@ -78,7 +85,7 @@ export function createWeeklyMissions(weekStr: string): ToeflMission[] {
       id: `weekly-games-${weekStr}`,
       period: 'weekly',
       title: 'Arcade Marathon',
-      description: 'Complete 8 full game sessions across TOEFL Game World.',
+      description: 'Complete 8 full game sessions across Academic Vocabulary.',
       targetType: 'games_completed',
       targetValue: 8,
       progress: 0,
@@ -113,9 +120,9 @@ export function createWeeklyMissions(weekStr: string): ToeflMission[] {
   ];
 }
 
-function createInitialPlayerProgress(): ToeflPlayerProgress {
-  const today = getTodayDateStr();
-  const week = getIsoWeekStr();
+export function createInitialPlayerProgress(timezone?: string | null): ToeflPlayerProgress {
+  const today = getTodayDateStr(new Date(), timezone);
+  const week = getIsoWeekStr(new Date(), timezone);
   const regionProgress: ToeflPlayerProgress['regionProgress'] = {};
   for (let i = 1; i <= 18; i++) {
     regionProgress[i] = {

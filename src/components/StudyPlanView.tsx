@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
   ArrowRight,
@@ -39,6 +40,7 @@ import type {
   UserStudyPlanState,
 } from '../types/ielts';
 import type { AppRoute } from './SidebarNav';
+import { getIntlLocale } from '../i18n';
 import { authorizedFetch } from '../utils/apiFetch';
 import {
   addDays,
@@ -67,15 +69,15 @@ interface StudyPlanViewProps {
   onOpenDiagnosticWizard?: () => void;
 }
 
-const WEEK_DAYS = [
-  { id: 'Monday', label: 'Пн' },
-  { id: 'Tuesday', label: 'Вт' },
-  { id: 'Wednesday', label: 'Ср' },
-  { id: 'Thursday', label: 'Чт' },
-  { id: 'Friday', label: 'Пт' },
-  { id: 'Saturday', label: 'Сб' },
-  { id: 'Sunday', label: 'Вс' },
-];
+const WEEK_DAY_IDS = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+] as const;
 
 const BAND_CURRENT_OPTIONS = [4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5];
 const BAND_TARGET_OPTIONS = [5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0];
@@ -91,22 +93,7 @@ const SKILL_META: Array<{
   { key: 'listening', label: 'Listening', short: 'L', icon: Headphones, accentText: 'text-sky-700' },
   { key: 'reading', label: 'Reading', short: 'R', icon: BookOpen, accentText: 'text-emerald-700' },
   { key: 'writing', label: 'Writing', short: 'W', icon: PenTool, accentText: 'text-blue-700' },
-  { key: 'speaking', label: 'Speaking', short: 'S', icon: Mic, accentText: 'text-[#FF4B3A]' },
-];
-
-const MONTH_NAMES_RU = [
-  'Январь',
-  'Февраль',
-  'Март',
-  'Апрель',
-  'Май',
-  'Июнь',
-  'Июль',
-  'Август',
-  'Сентябрь',
-  'Октябрь',
-  'Ноябрь',
-  'Декабрь',
+  { key: 'speaking', label: 'Speaking', short: 'S', icon: Mic, accentText: 'text-[var(--color-action-text)]' },
 ];
 
 export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
@@ -119,6 +106,23 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
   onStudyPlanUpdated,
   onOpenDiagnosticWizard,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
+
+  const monthNames = useMemo(() => {
+    const raw = t('studyPlan.months', { returnObjects: true });
+    return Array.isArray(raw) ? (raw as string[]) : [];
+  }, [t]);
+
+  const weekDays = useMemo(
+    () =>
+      WEEK_DAY_IDS.map((id) => ({
+        id,
+        label: t(`studyPlan.weekdaysShort.${id}`),
+      })),
+    [t]
+  );
+
   const [planState, setPlanState] = useState<UserStudyPlanState>(() =>
     buildStudyPlanStateFromProfile(userProfile, studyPlan)
   );
@@ -223,7 +227,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         error?: string;
       };
       if (!res.ok || !data.plan || !data.userProfile) {
-        throw new Error(data.error || 'Не удалось пересчитать фокус подготовки.');
+        throw new Error(data.error || t('studyPlan.recalcFail'));
       }
       planRef.current = data.plan;
       setPlanState(data.plan);
@@ -231,7 +235,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
       setSyncStatus('saved');
       window.setTimeout(() => setSyncStatus('idle'), 1800);
     } catch (err) {
-      setRecalcError(err instanceof Error ? err.message : 'Ошибка пересчёта плана.');
+      setRecalcError(err instanceof Error ? err.message : t('studyPlan.recalcErr'));
       setSyncStatus('idle');
     } finally {
       setRecalculating(false);
@@ -282,7 +286,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
     }
   };
 
-  const scheduleDays = useMemo(() => buildFourSkillSchedule(planState, 90), [planState]);
+  const scheduleDays = useMemo(() => buildFourSkillSchedule(planState, 90), [planState, i18n.language]);
 
   const scheduleByIso = useMemo(() => {
     const map: Record<string, FourSkillScheduledDay> = {};
@@ -498,38 +502,38 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
       errorJournal,
       triggerSource: 'manual_recalculate',
     }).summary;
-  }, [planState, userProfile, submissions, speakingSessions, errorJournal]);
+  }, [planState, userProfile, submissions, speakingSessions, errorJournal, i18n.language]);
 
   return (
-    <div className="max-w-[1220px] mx-auto px-6 py-8 space-y-7">
+    <div className="max-w-[1220px] mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-7">
       {/* Hero Banner with Cloud Sync Status & Recalibrate Diagnostic Button */}
-      <section className="hero-pastel-mesh border border-slate-200/80 rounded-3xl px-6 py-7 sm:px-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 liquid-glass-interactive">
+      <section className="hero-pastel-mesh border border-slate-200/80 rounded-3xl px-4 py-5 sm:px-8 sm:py-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6 liquid-glass-interactive">
         <div className="space-y-2.5 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
             <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
               <Cloud className="w-3.5 h-3.5" />
-              Облачный профиль синхронизирован
+              {t('studyPlan.cloudSynced')}
             </span>
             <span aria-hidden="true">·</span>
             <span>
               {syncStatus === 'saving'
-                ? 'Сохранение…'
+                ? t('studyPlan.syncSaving')
                 : syncStatus === 'saved'
-                ? 'Сохранено в Cloud SQL'
-                : 'Персональный план привязан к аккаунту'}
+                ? t('studyPlan.syncSaved')
+                : t('studyPlan.syncBound')}
             </span>
           </div>
 
           <h1 className="text-2xl sm:text-4xl font-bold text-slate-900 tracking-tight text-balance">
-            Личное расписание IELTS по всем 4 навыкам
+            {t('studyPlan.heroTitle')}
           </h1>
 
           <p className="text-sm text-slate-600 leading-relaxed">
-            Индивидуальный маршрут на{' '}
+            {t('studyPlan.heroDescPre')}{' '}
             <span className="font-semibold text-slate-900">
-              Listening, Reading, Writing и Speaking
+              {t('studyPlan.heroDescSkills')}
             </span>{' '}
-            до экзамена ({planState.examDate}), откалиброванный под ваши баллы и дневной бюджет времени с разгрузкой за {taperDays} дня.
+            {t('studyPlan.heroDescPost', { date: planState.examDate, taper: taperDays })}
           </p>
 
           <div className="pt-1 flex flex-wrap items-center gap-2.5">
@@ -540,7 +544,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
               >
                 <Compass className="w-3.5 h-3.5 text-[#FF4B3A]" />
-                Переоценить уровень и пересобрать AI-план
+                {t('studyPlan.reassessBtn')}
               </button>
             )}
             <button
@@ -549,7 +553,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 bg-white/90 hover:bg-white border border-slate-200 rounded-xl transition-colors cursor-pointer"
             >
               <MapIcon className="w-3.5 h-3.5 text-blue-700" />
-              Интерактивная карта тем
+              {t('studyPlan.roadmapBtn')}
             </button>
           </div>
         </div>
@@ -558,17 +562,17 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         <div className="bg-white/90 border border-slate-200 rounded-2xl p-4 sm:min-w-[290px] space-y-3 shrink-0 liquid-glass-interactive">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="cloud-learner-name" className="text-xs font-semibold text-slate-500">
-              Имя в профиле
+              {t('studyPlan.profileNameLabel')}
             </label>
             {!confirmReset ? (
               <button
                 type="button"
                 onClick={() => setConfirmReset(true)}
                 className="text-[11px] font-medium text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
-                title="Сбросить отметки выполнения дней"
+                title={t('studyPlan.resetChecksTitle')}
               >
                 <RotateCcw className="w-3 h-3" />
-                Сбросить отметки
+                {t('studyPlan.resetChecksBtn')}
               </button>
             ) : (
               <div className="flex items-center gap-2 text-[11px]">
@@ -577,14 +581,14 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   onClick={handleResetProgressChecks}
                   className="font-semibold text-red-600 hover:underline cursor-pointer"
                 >
-                  Точно сбросить
+                  {t('studyPlan.confirmResetBtn')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmReset(false)}
                   className="text-slate-500 hover:text-slate-800 cursor-pointer"
                 >
-                  Отмена
+                  {t('common.cancel')}
                 </button>
               </div>
             )}
@@ -599,14 +603,14 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 debounce: true,
               })
             }
-            placeholder="Ваше имя"
+            placeholder={t('studyPlan.namePlaceholder')}
             className="w-full px-3 py-1.5 text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400"
           />
 
           <div className="flex items-center justify-between pt-1 text-xs font-mono tabular-nums text-slate-700 border-t border-slate-100">
             <span className="inline-flex items-center gap-1">
               <Flame className="w-3.5 h-3.5 text-[#FF4B3A]" />
-              {Math.max(userProfile.streakDays, planStats.streakDays)} дн.
+              {t('common.daysShort', { count: Math.max(userProfile.streakDays, planStats.streakDays) })}
             </span>
             <span aria-hidden="true" className="text-slate-300">
               |
@@ -618,29 +622,29 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
             <span aria-hidden="true" className="text-slate-300">
               |
             </span>
-            <span>{planStats.completedFullDays} полн. дн.</span>
+            <span>{t('studyPlan.fullDaysShort', { count: planStats.completedFullDays })}</span>
           </div>
         </div>
       </section>
 
       {/* Automated Study Plan Generator Telemetry Panel */}
       <section
-        aria-label="Адаптивный генератор учебного фокуса"
+        aria-label={t('studyPlan.adaptiveAria')}
         className="bg-white border border-slate-200 rounded-3xl p-6 space-y-5 liquid-glass-interactive"
       >
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 border-b border-slate-100 pb-5">
           <div className="space-y-2 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-mono tabular-nums">
-              <span className="font-sans font-semibold text-[#FF4B3A] inline-flex items-center gap-1.5">
-                <Target className="w-3.5 h-3.5" />
-                Адаптивный фокус дня
+              <span className="font-sans font-semibold text-[var(--color-action-text)] inline-flex items-center gap-1.5">
+                <Target className="w-3.5 h-3.5 text-[#FF4B3A]" />
+                {t('studyPlan.adaptiveBadge')}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{activeAdaptiveFocus.submissionsAnalyzed} эссе</span>
+              <span>{t('studyPlan.essaysCount', { count: activeAdaptiveFocus.submissionsAnalyzed })}</span>
               <span aria-hidden="true">·</span>
-              <span>{activeAdaptiveFocus.speakingSessionsAnalyzed} Speaking</span>
+              <span>{t('studyPlan.speakingCount', { count: activeAdaptiveFocus.speakingSessionsAnalyzed })}</span>
               <span aria-hidden="true">·</span>
-              <span>{activeAdaptiveFocus.activeErrorsCount} активных ошибок</span>
+              <span>{t('studyPlan.activeErrorsCount', { count: activeAdaptiveFocus.activeErrorsCount })}</span>
               {activeAdaptiveFocus.writingTrendDelta !== null &&
                 activeAdaptiveFocus.writingTrendDelta !== 0 && (
                   <>
@@ -681,12 +685,14 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${recalculating ? 'animate-spin' : ''}`} />
-              {recalculating ? 'Пересчёт…' : 'Пересчитать по последним работам'}
+              {recalculating ? t('studyPlan.recalculatingShort') : t('studyPlan.recalcProgressBtn')}
             </button>
             <span className="text-[11px] text-slate-500 font-mono tabular-nums">
               {planState.adaptiveFocus
-                ? `PostgreSQL · обновлено ${new Date(planState.adaptiveFocus.generatedAt).toLocaleDateString('ru-RU')}`
-                : 'Предпросмотр по текущим работам'}
+                ? t('studyPlan.pgUpdated', {
+                    date: new Date(planState.adaptiveFocus.generatedAt).toLocaleDateString(intlLocale),
+                  })
+                : t('studyPlan.previewLocal')}
             </span>
           </div>
         </div>
@@ -715,7 +721,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                     {meta.label}
                   </span>
                   <span className="text-xs font-mono font-bold tabular-nums text-slate-900">
-                    {item.allocatedMinutes} мин · {item.weightPercent}%
+                    {t('studyPlan.minsAndPct', {
+                      mins: item.allocatedMinutes,
+                      pct: item.weightPercent,
+                    })}
                   </span>
                 </div>
 
@@ -724,7 +733,9 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                     {item.effectiveBand.toFixed(1)} → {item.targetBand.toFixed(1)}
                   </span>
                   <span>
-                    {item.gapToTarget > 0 ? `+${item.gapToTarget.toFixed(1)} разрыв` : 'В цели'}
+                    {item.gapToTarget > 0
+                      ? t('studyPlan.gapShort', { gap: item.gapToTarget.toFixed(1) })
+                      : t('studyPlan.inTarget')}
                   </span>
                 </div>
 
@@ -738,21 +749,21 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-4 border-t border-slate-100">
           <div className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Тренды ошибок из журнала
+              {t('studyPlan.errorTrendsTitle')}
             </h3>
             {activeAdaptiveFocus.topErrorTrends.length === 0 ? (
               <p className="text-xs text-slate-600 py-2">
-                Активных повторяющихся ошибок нет — сохраняйте текущий баланс 4 навыков.
+                {t('studyPlan.noErrorTrends')}
               </p>
             ) : (
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-white">
                 {activeAdaptiveFocus.topErrorTrends.map((trend, idx) => {
                   const trendLabel =
                     trend.trend === 'worsening'
-                      ? 'Усиливается'
+                      ? t('studyPlan.trendWorsening')
                       : trend.trend === 'improving'
-                      ? 'Улучшается'
-                      : 'Повторяется';
+                      ? t('studyPlan.trendImproving')
+                      : t('studyPlan.trendPersistent');
                   const trendClass =
                     trend.trend === 'worsening'
                       ? 'bg-red-50 text-red-700 border-red-200'
@@ -784,7 +795,11 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] font-mono tabular-nums text-slate-500">
-                          {trend.category} · {trend.occurrences}× · {trend.normalizedPer1000Words} на 1000 сл.
+                          {t('studyPlan.repeatsRate', {
+                            category: trend.category,
+                            count: trend.occurrences,
+                            rate: trend.normalizedPer1000Words,
+                          })}
                         </p>
                       </div>
 
@@ -793,7 +808,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                         onClick={() => onNavigate(trend.recommendedRoute as AppRoute)}
                         className="text-xs font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        Отработать
+                        {t('studyPlan.drillBtn')}
                       </button>
                     </div>
                   );
@@ -804,7 +819,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
 
           <div className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Рекомендуемые акценты на сегодня
+              {t('studyPlan.todayFocusTitle')}
             </h3>
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-white">
               {activeAdaptiveFocus.priorityTodayDrills.map((drill, idx) => (
@@ -818,7 +833,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                         {drill.title}
                       </span>
                       <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {drill.minutes} мин
+                        {t('common.minutesShort', { count: drill.minutes })}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 leading-snug">{drill.details}</p>
@@ -826,9 +841,9 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate(drill.targetRoute as AppRoute)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-900 hover:text-[#FF4B3A] whitespace-nowrap shrink-0 cursor-pointer mt-0.5"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-900 hover:text-[var(--color-action-text)] whitespace-nowrap shrink-0 cursor-pointer mt-0.5"
                   >
-                    Открыть
+                    {t('common.open')}
                     <ArrowRight className="w-3 h-3" />
                   </button>
                 </div>
@@ -861,16 +876,19 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                       <AlertTriangle className="w-3.5 h-3.5" />
                     )}
                     {aiAnalysis.feasibilityVerdict === 'optimal'
-                      ? 'Оптимальный темп'
+                      ? t('studyPlan.verdictOptimal')
                       : aiAnalysis.feasibilityVerdict === 'intensive'
-                      ? 'Интенсивный темп'
-                      : 'Ускоренный режим (Stretch)'}
+                      ? t('studyPlan.verdictIntensive')
+                      : t('studyPlan.verdictStretch')}
                   </span>
                   <span className="font-mono text-slate-500">
-                    {aiAnalysis.totalStudyHoursAvailable} ч доступно / ~{aiAnalysis.requiredHoursEstimate} ч расчётная норма
+                    {t('studyPlan.hoursBudget', {
+                      avail: aiAnalysis.totalStudyHoursAvailable,
+                      req: aiAnalysis.requiredHoursEstimate,
+                    })}
                   </span>
                   <span className="font-mono text-slate-500">
-                    · +{aiAnalysis.weeklyBandGainNeeded} Band/нед.
+                    {t('studyPlan.bandPerWeek', { gain: aiAnalysis.weeklyBandGainNeeded })}
                   </span>
                 </div>
                 <h2 className="text-xl font-bold text-slate-900">
@@ -883,14 +901,14 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
 
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 lg:w-[290px] shrink-0 space-y-2">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Ежедневная пропорция минут
+                  {t('studyPlan.dailySplitCardTitle')}
                 </p>
                 <div className="grid grid-cols-4 gap-2 text-center font-mono tabular-nums">
                   {SKILL_META.map((m) => (
                     <div key={m.key} className="bg-white border border-slate-200 rounded-xl py-2 px-1">
                       <span className={`text-[11px] font-bold block ${m.accentText}`}>{m.short}</span>
                       <span className="text-xs font-bold text-slate-900">
-                        {aiAnalysis.dailyMinuteSplit[m.key]}м
+                        {aiAnalysis.dailyMinuteSplit[m.key]}
                       </span>
                     </div>
                   ))}
@@ -908,7 +926,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
                 <p className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
                   <Target className="w-3.5 h-3.5 text-[#FF4B3A]" />
-                  Выявленные узкие места
+                  {t('studyPlan.bottlenecksTitle')}
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   {aiAnalysis.bottlenecksSummary}
@@ -917,7 +935,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-200/70 space-y-1.5">
                 <p className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-blue-700" />
-                  Стратегия наставника
+                  {t('studyPlan.coachStrategyTitle')}
                 </p>
                 <p className="text-xs text-slate-700 leading-relaxed">
                   {aiAnalysis.coachAdvice}
@@ -929,7 +947,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
             {aiAnalysis.topPriorities.length > 0 && (
               <div className="space-y-3">
                 <h3 className="text-sm font-bold text-slate-900">
-                  Приоритеты роста по максимальному ROI
+                  {t('studyPlan.topRoiTitle')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {aiAnalysis.topPriorities.map((pr, idx) => (
@@ -943,11 +961,11 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                           <span
                             className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
                               pr.roiImpact === 'high'
-                                ? 'bg-red-50 text-[#FF4B3A]'
+                                ? 'bg-red-50 text-[var(--color-action-text)]'
                                 : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {pr.roiImpact === 'high' ? 'High ROI' : 'Support'}
+                            {pr.roiImpact === 'high' ? t('studyPlan.highRoi') : t('studyPlan.supportRoi')}
                           </span>
                         </div>
                         <p className="text-xs text-slate-600">{pr.reason}</p>
@@ -961,7 +979,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                           onClick={() => onNavigate(pr.targetRoute as AppRoute)}
                           className="self-start text-xs font-semibold text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer mt-1"
                         >
-                          Перейти к тренировке
+                          {t('studyPlan.goPracticeBtn')}
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -975,7 +993,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
             {aiAnalysis.personalizedPhases.length > 0 && (
               <div className="space-y-3 pt-2 border-t border-slate-100">
                 <h3 className="text-sm font-bold text-slate-900">
-                  Индивидуальная дорожная карта до экзамена
+                  {t('studyPlan.roadmapPhasesTitle')}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                   {aiAnalysis.personalizedPhases.map((ph) => (
@@ -985,8 +1003,8 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
-                          <span className="font-bold text-[#FF4B3A]">
-                            {ph.durationDays} дн.
+                          <span className="font-bold text-[var(--color-action-text)]">
+                            {t('common.daysShort', { count: ph.durationDays })}
                           </span>
                           <span>{ph.dateRangeLabel}</span>
                         </div>
@@ -1001,7 +1019,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                         <div className="pt-2 border-t border-slate-200/70 space-y-1">
                           {ph.keyDrills.slice(0, 2).map((d, i) => (
                             <p key={i} className="text-[11px] text-slate-700 leading-snug">
-                              • {d.title} ({d.frequencyPerWeek}×/нед.)
+                              {t('studyPlan.freqPerWeek', {
+                                title: d.title,
+                                freq: d.frequencyPerWeek,
+                              })}
                             </p>
                           ))}
                         </div>
@@ -1031,7 +1052,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
           {/* Overall Current Band */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-slate-700 block">
-              Общий балл сейчас (сбросит 4 навыка)
+              {t('studyPlan.currentBandAllLabel')}
             </label>
             <select
               value={planState.currentBand}
@@ -1040,7 +1061,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
             >
               {BAND_CURRENT_OPTIONS.map((b) => (
                 <option key={b} value={b}>
-                  Band {b.toFixed(1)} сейчас
+                  {t('studyPlan.currentBandOpt', { band: b.toFixed(1) })}
                 </option>
               ))}
             </select>
@@ -1049,7 +1070,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
           {/* Target Band */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-slate-700 block">
-              Желаемый балл (Цель)
+              {t('studyPlan.targetBandLabel')}
             </label>
             <select
               value={planState.targetBand}
@@ -1060,7 +1081,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
             >
               {BAND_TARGET_OPTIONS.filter((b) => b >= planState.currentBand).map((b) => (
                 <option key={b} value={b}>
-                  Цель: Band {b.toFixed(1)}
+                  {t('studyPlan.targetBandOpt', { band: b.toFixed(1) })}
                 </option>
               ))}
             </select>
@@ -1068,7 +1089,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
 
           {/* Format Academic vs General */}
           <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-700 block">Тип экзамена</label>
+            <label className="text-xs font-bold text-slate-700 block">{t('studyPlan.examTypeLabel')}</label>
             <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
               {(
                 [
@@ -1095,7 +1116,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
           {/* Exam Date */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-700">Дата экзамена</label>
+              <label className="text-xs font-bold text-slate-700">{t('studyPlan.examDateLabel')}</label>
               <div className="flex gap-1">
                 {[14, 21, 30, 45].map((d) => (
                   <button
@@ -1109,7 +1130,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                     }
                     className="text-[11px] font-mono font-semibold text-slate-600 hover:text-slate-900 px-1.5 py-0.5 bg-slate-100 rounded cursor-pointer"
                   >
-                    +{d}д
+                    {t('studyPlan.dayChip', { days: d })}
                   </button>
                 ))}
               </div>
@@ -1130,7 +1151,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
           {/* Pre-Exam Taper Buffer */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-slate-700 block">
-              Разгрузка перед экзаменом
+              {t('studyPlan.taperLabel')}
             </label>
             <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
               {([2, 3] as const).map((days) => (
@@ -1146,7 +1167,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  За {days} дня
+                  {t('studyPlan.taperDaysBtn', { days })}
                 </button>
               ))}
             </div>
@@ -1155,7 +1176,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
           {/* Daily Minutes */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-700">Минут в день (на 4 блока)</label>
+              <label className="text-xs font-bold text-slate-700">{t('studyPlan.dailyMinsLabel')}</label>
               {planState.dailyGoalMinutes < recommendedDailyMin && (
                 <button
                   type="button"
@@ -1165,9 +1186,9 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                       dailyGoalMinutes: recommendedDailyMin,
                     }))
                   }
-                  className="text-[11px] font-semibold text-[#FF4B3A] hover:underline cursor-pointer"
+                  className="text-[11px] font-semibold text-[var(--color-action-text)] hover:underline cursor-pointer"
                 >
-                  Рек.: {recommendedDailyMin} мин
+                  {t('studyPlan.recMinsBtn', { mins: recommendedDailyMin })}
                 </button>
               )}
             </div>
@@ -1185,7 +1206,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {mins}м
+                  {t('common.minutesShort', { count: mins })}
                 </button>
               ))}
             </div>
@@ -1197,14 +1218,14 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                Уровень по каждому из 4 модулей
+                {t('studyPlan.skillsBaselineTitle')}
               </h2>
               <p className="text-xs text-slate-500">
-                Расписание автоматически выделяет больше времени тем навыкам, где разрыв до цели Band {planState.targetBand.toFixed(1)} больше.
+                {t('studyPlan.skillsBaselineSub', { target: planState.targetBand.toFixed(1) })}
               </p>
             </div>
             <span className="text-xs font-mono tabular-nums text-slate-600">
-              Средний Band сейчас: {planState.currentBand.toFixed(1)}
+              {t('studyPlan.avgBandNow', { band: planState.currentBand.toFixed(1) })}
             </span>
           </div>
 
@@ -1231,7 +1252,9 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                       {meta.label}
                     </span>
                     <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                      {gap > 0 ? `+${gap.toFixed(1)} до цели` : 'Цель достигнута'}
+                      {gap > 0
+                        ? t('studyPlan.toGoalDelta', { gap: gap.toFixed(1) })
+                        : t('studyPlan.goalReached')}
                     </span>
                   </div>
 
@@ -1242,7 +1265,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   >
                     {BAND_CURRENT_OPTIONS.map((b) => (
                       <option key={b} value={b}>
-                        Сейчас Band {b.toFixed(1)}
+                        {t('studyPlan.skillNowOpt', { band: b.toFixed(1) })}
                       </option>
                     ))}
                   </select>
@@ -1253,7 +1276,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                       onClick={() => handleSkillBandChange(meta.key, siteAvg)}
                       className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer block"
                     >
-                      Подставить замер сайта: {siteAvg.toFixed(1)}
+                      {t('studyPlan.useSiteMeasure', { band: siteAvg.toFixed(1) })}
                     </button>
                   )}
                 </div>
@@ -1268,27 +1291,35 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         <div className="space-y-1.5 max-w-2xl">
           <p className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4" />
-            Комплексный маршрут L · R · W · S синхронизирован с облаком
+            {t('studyPlan.trajectoryBadge')}
           </p>
           <h2 className="text-xl font-bold">
-            Band {planState.currentBand.toFixed(1)} → Band {planState.targetBand.toFixed(1)} за {totalDaysToExam} дн.
+            {t('studyPlan.trajectoryHeadline', {
+              current: planState.currentBand.toFixed(1),
+              target: planState.targetBand.toFixed(1),
+              days: totalDaysToExam,
+            })}
           </h2>
           <p className="text-xs text-slate-300 leading-relaxed">
-            {activeTrainingDaysCount} дней активной подготовки по всем 4 секциям IELTS + {taperDays} дн. спокойного буфера перед экзаменом ({planState.examDate}). Раз в 7 дней — контрольный срез.
+            {t('studyPlan.trajectoryDesc', {
+              activeDays: activeTrainingDaysCount,
+              taperDays,
+              examDate: planState.examDate,
+            })}
           </p>
         </div>
 
         <div className="grid grid-cols-3 gap-3 shrink-0 font-mono tabular-nums">
           <div className="px-4 py-3 rounded-2xl bg-white/10">
-            <p className="text-[11px] text-slate-300">Разрыв</p>
+            <p className="text-[11px] text-slate-300">{t('studyPlan.statGap')}</p>
             <p className="text-xl font-bold mt-0.5">+{bandGap.toFixed(1)}</p>
           </div>
           <div className="px-4 py-3 rounded-2xl bg-white/10">
-            <p className="text-[11px] text-slate-300">Дней плана</p>
+            <p className="text-[11px] text-slate-300">{t('studyPlan.statPlanDays')}</p>
             <p className="text-xl font-bold mt-0.5">{scheduleDays.length}</p>
           </div>
           <div className="px-4 py-3 rounded-2xl bg-white/10">
-            <p className="text-[11px] text-slate-300">Модулей готово</p>
+            <p className="text-[11px] text-slate-300">{t('studyPlan.statModulesDone')}</p>
             <p className="text-xl font-bold mt-0.5">
               {completedInCurrentPlan}/{totalSkillTasksInPlan}
             </p>
@@ -1301,10 +1332,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              Ежедневное расписание подготовки (L / R / W / S)
+              {t('studyPlan.scheduleTitle')}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Переключайтесь между интерактивным календарём с рутиной дня и сводной таблицей на весь период.
+              {t('studyPlan.scheduleSub')}
             </p>
           </div>
 
@@ -1319,7 +1350,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               }`}
             >
               <CalendarIcon className="w-3.5 h-3.5 text-[#FF4B3A]" />
-              Календарь и дейли-рутина
+              {t('studyPlan.calendarTab')}
             </button>
             <button
               type="button"
@@ -1331,7 +1362,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               }`}
             >
               <TableIcon className="w-3.5 h-3.5 text-slate-700" />
-              Таблица ({scheduleDays.length} дн.)
+              {t('studyPlan.tableTab', { count: scheduleDays.length })}
             </button>
           </div>
         </div>
@@ -1345,18 +1376,18 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   type="button"
                   onClick={() => shiftMonth(-1)}
                   className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
-                  aria-label="Предыдущий месяц"
+                  aria-label={t('studyPlan.prevMonthAria')}
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <h3 className="text-base font-bold text-slate-900 min-w-[155px] text-center">
-                  {MONTH_NAMES_RU[calendarMonth.month]} {calendarMonth.year}
+                  {monthNames[calendarMonth.month] || ''} {calendarMonth.year}
                 </h3>
                 <button
                   type="button"
                   onClick={() => shiftMonth(1)}
                   className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
-                  aria-label="Следующий месяц"
+                  aria-label={t('studyPlan.nextMonthAria')}
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -1366,22 +1397,22 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 <button
                   type="button"
                   onClick={() => jumpToIsoOnCalendar(todayIso, true)}
-                  className="px-3.5 py-2 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl whitespace-nowrap cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl whitespace-nowrap cursor-pointer"
                 >
-                  Рутина на сегодня
+                  {t('studyPlan.todayRoutineBtn')}
                 </button>
                 <button
                   type="button"
                   onClick={() => jumpToIsoOnCalendar(planState.examDate, true)}
                   className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl whitespace-nowrap cursor-pointer"
                 >
-                  День экзамена
+                  {t('studyPlan.examDayBtn')}
                 </button>
               </div>
             </div>
 
             <div className="grid grid-cols-7 gap-2 text-center text-xs font-bold text-slate-500 pb-1">
-              {WEEK_DAYS.map((w) => (
+              {weekDays.map((w) => (
                 <div key={w.id}>{w.label}</div>
               ))}
             </div>
@@ -1432,7 +1463,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                           isExam
                             ? 'text-white'
                             : isToday
-                            ? 'text-[#FF4B3A]'
+                            ? 'text-[var(--color-action-text)]'
                             : 'text-slate-900'
                         }`}
                       >
@@ -1454,18 +1485,26 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                     <div className="space-y-1.5 w-full">
                       <div className="hidden sm:block text-[11px] leading-tight">
                         {isToday && !isExam ? (
-                          <span className="font-bold text-[#FF4B3A]">Сегодня · {day.totalMinutes}м</span>
+                          <span className="font-bold text-[var(--color-action-text)]">
+                            {t('studyPlan.todayMins', { mins: day.totalMinutes })}
+                          </span>
                         ) : isExam ? (
-                          <span className="font-bold text-emerald-300">Экзамен IELTS</span>
+                          <span className="font-bold text-emerald-300">{t('studyPlan.examIeltsCell')}</span>
                         ) : isTaper ? (
-                          <span className="font-semibold text-emerald-800">Буфер · {day.totalMinutes}м</span>
+                          <span className="font-semibold text-emerald-800">
+                            {t('studyPlan.taperCell', { mins: day.totalMinutes })}
+                          </span>
                         ) : day.isRestDay ? (
-                          <span className="font-medium text-slate-500">Отдых · {day.totalMinutes}м</span>
+                          <span className="font-medium text-slate-500">
+                            {t('studyPlan.restCell', { mins: day.totalMinutes })}
+                          </span>
                         ) : day.isMockDay ? (
-                          <span className="font-semibold text-blue-700">Mock · {day.totalMinutes}м</span>
+                          <span className="font-semibold text-blue-700">
+                            {t('studyPlan.mockCell', { mins: day.totalMinutes })}
+                          </span>
                         ) : (
                           <span className="text-slate-600 truncate block">
-                            L·R·W·S · {day.totalMinutes}м
+                            L·R·W·S · {t('common.minutesShort', { count: day.totalMinutes })}
                           </span>
                         )}
                       </div>
@@ -1476,7 +1515,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                           return (
                             <span
                               key={m.key}
-                              title={`${m.label}: ${done ? 'выполнено' : 'в плане'}`}
+                              title={`${m.label}: ${done ? t('common.completed') : t('common.active')}`}
                               className={`h-1.5 rounded-sm transition-colors ${
                                 done
                                   ? 'bg-emerald-500'
@@ -1496,10 +1535,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span>Нажмите на любой день в календаре, чтобы открыть Daily Routine и упражнения:</span>
-                <span className="font-semibold text-[#FF4B3A]">Сегодня</span>
+                <span>{t('studyPlan.legendHint')}</span>
+                <span className="font-semibold text-[var(--color-action-text)]">{t('studyPlan.todayWord')}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-semibold text-emerald-700">Буфер ({taperDays} дн.)</span>
+                <span className="font-semibold text-emerald-700">{t('studyPlan.taperLegend', { days: taperDays })}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-semibold text-slate-900">EXAM</span>
               </div>
@@ -1509,7 +1548,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   onClick={() => openDayModal(activeSelectedDay.isoDate)}
                   className="font-semibold text-blue-700 hover:underline cursor-pointer"
                 >
-                  Открыть выбранный день ({activeSelectedDay.dateLabel}) →
+                  {t('studyPlan.openSelectedDay', { date: activeSelectedDay.dateLabel })}
                 </button>
               )}
             </div>
@@ -1523,9 +1562,9 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                 {(
                   [
-                    { id: 'all', label: `Все дни (${scheduleDays.length})` },
-                    { id: 'active', label: 'Тренировки и отдых' },
-                    { id: 'taper', label: `Буфер (${taperDays} дн.) и экзамен` },
+                    { id: 'all', label: t('studyPlan.filterAllDays', { count: scheduleDays.length }) },
+                    { id: 'active', label: t('studyPlan.filterActiveRest') },
+                    { id: 'taper', label: t('studyPlan.filterTaperExam', { days: taperDays }) },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -1544,7 +1583,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               </div>
 
               <span className="text-xs text-slate-500">
-                Нажмите на любую задачу L/R/W/S, чтобы отметить выполнение, или откройте день в календаре
+                {t('studyPlan.tableHint')}
               </span>
             </div>
 
@@ -1552,12 +1591,12 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               <table className="w-full min-w-[960px] text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600">
-                    <th className="py-3 px-4 w-[165px]">Дата и фаза</th>
-                    <th className="py-3 px-3.5 text-sky-800">Listening (L)</th>
-                    <th className="py-3 px-3.5 text-emerald-800">Reading (R)</th>
-                    <th className="py-3 px-3.5 text-blue-800">Writing (W)</th>
-                    <th className="py-3 px-3.5 text-[#c93426]">Speaking (S)</th>
-                    <th className="py-3 px-4 text-right w-[135px]">План и статус</th>
+                    <th className="py-3 px-4 w-[165px]">{t('studyPlan.colDatePhase')}</th>
+                    <th className="py-3 px-3.5 text-sky-800">{t('studyPlan.colListening')}</th>
+                    <th className="py-3 px-3.5 text-emerald-800">{t('studyPlan.colReading')}</th>
+                    <th className="py-3 px-3.5 text-blue-800">{t('studyPlan.colWriting')}</th>
+                    <th className="py-3 px-3.5 text-[#c93426]">{t('studyPlan.colSpeaking')}</th>
+                    <th className="py-3 px-4 text-right w-[135px]">{t('studyPlan.colPlanStatus')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -1565,6 +1604,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                     const isExam = day.phase === 'exam';
                     const isTaper = day.phase === 'taper';
                     const isToday = day.offset === 0;
+                    const weekdayShort = new Date(`${day.isoDate}T00:00:00Z`).toLocaleDateString(
+                      intlLocale,
+                      { weekday: 'short', timeZone: 'UTC' }
+                    );
 
                     return (
                       <tr
@@ -1583,15 +1626,17 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                           <div className="space-y-1">
                             <div className="font-mono tabular-nums font-bold text-xs">
                               {isToday ? (
-                                <span className="text-[#FF4B3A]">Сегодня · {day.dateLabel}</span>
+                                <span className="text-[var(--color-action-text)]">
+                                  {t('studyPlan.todayWord')} · {day.dateLabel}
+                                </span>
                               ) : (
                                 <span>
-                                  Д{day.dayIndex} · {day.dateLabel}
+                                  {t('studyPlan.dayPrefix', { index: day.dayIndex, date: day.dateLabel })}
                                 </span>
                               )}
                             </div>
                             <div
-                              className={`text-[11px] ${
+                              className={`text-[11px] capitalize ${
                                 isExam
                                   ? 'text-emerald-300 font-semibold'
                                   : isTaper
@@ -1599,7 +1644,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                                   : 'text-slate-500'
                               }`}
                             >
-                              {day.weekdayShortRu} · {day.phaseLabel}
+                              {weekdayShort} · {day.phaseLabel}
                             </div>
                           </div>
                         </td>
@@ -1619,7 +1664,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                                       ? 'border-white/40 hover:border-white'
                                       : 'border-slate-300 hover:border-slate-500 bg-white'
                                   }`}
-                                  aria-label={`Отметить ${meta.label} на ${day.dateLabel}`}
+                                  aria-label={t('studyPlan.markSkillAria', { skill: meta.label, date: day.dateLabel })}
                                 >
                                   {item.completed && <Check className="w-3 h-3" />}
                                 </button>
@@ -1642,7 +1687,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                                         isExam ? 'text-slate-300' : 'text-slate-500'
                                       }`}
                                     >
-                                      {item.minutes} мин
+                                      {t('common.minutesShort', { count: item.minutes })}
                                     </span>
                                     {item.siteRoute && (
                                       <button
@@ -1652,7 +1697,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                                           isExam ? 'text-emerald-300' : 'text-blue-700'
                                         }`}
                                       >
-                                        Тренажёр
+                                        {t('studyPlan.trainerLink')}
                                         <ExternalLink className="w-2.5 h-2.5" />
                                       </button>
                                     )}
@@ -1666,7 +1711,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                         <td className="py-3.5 px-4 align-top text-right">
                           <div className="space-y-1.5">
                             <div className="font-mono tabular-nums font-bold">
-                              {day.completedCount}/4 · {day.totalMinutes}м
+                              {day.completedCount}/4 · {t('common.minutesShort', { count: day.totalMinutes })}
                             </div>
                             <div
                               className={`text-[11px] font-mono tabular-nums ${
@@ -1679,10 +1724,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                               type="button"
                               onClick={() => openDayModal(day.isoDate)}
                               className={`text-[11px] font-semibold hover:underline cursor-pointer ${
-                                isExam ? 'text-emerald-300' : 'text-[#FF4B3A]'
+                                isExam ? 'text-emerald-300' : 'text-[var(--color-action-text)]'
                               }`}
                             >
-                              Рутина дня →
+                              {t('studyPlan.dayRoutineLink')}
                             </button>
                           </div>
                         </td>
@@ -1701,14 +1746,14 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         <div className="flex items-center gap-2">
           <Coffee className="w-4 h-4 text-emerald-600" />
           <h2 className="text-base font-bold text-slate-900">
-            Дни восстановления в неделе (без потери ритма)
+            {t('studyPlan.restDaysTitle')}
           </h2>
         </div>
         <p className="text-xs text-slate-600">
-          В выбранные дни недели расписание автоматически переключается на лёгкую 25-минутную рутину по всем 4 навыкам (подкаст, короткая заметка, 3–4 фразы и 5-минутная беседа с AI Coach).
+          {t('studyPlan.restDaysDesc')}
         </p>
         <div className="flex flex-wrap gap-2 pt-1">
-          {WEEK_DAYS.map((d) => {
+          {weekDays.map((d) => {
             const active = planState.restDays.includes(d.id);
             return (
               <button
@@ -1746,15 +1791,15 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 <div className="flex items-center gap-2 text-xs text-slate-600 font-mono tabular-nums">
                   <span>
                     {modalDay.offset === 0
-                      ? 'Сегодня'
-                      : `День ${modalDay.dayIndex} из ${scheduleDays.length}`}
+                      ? t('studyPlan.todayWord')
+                      : t('studyPlan.modalDayOf', { index: modalDay.dayIndex, total: scheduleDays.length })}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>{modalDay.phaseLabel}</span>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-[#FF4B3A]" />
-                    {modalDay.totalMinutes} мин
+                    {t('common.minutesShort', { count: modalDay.totalMinutes })}
                   </span>
                 </div>
 
@@ -1762,7 +1807,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   type="button"
                   onClick={() => setModalIsoDate(null)}
                   className="p-2 -mr-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-colors cursor-pointer"
-                  aria-label="Закрыть окно Daily Routine"
+                  aria-label={t('studyPlan.closeModalAria')}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1777,7 +1822,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                     {modalDay.fullDateLabel}
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5 font-mono tabular-nums">
-                    Daily Routine и список упражнений · Ориентир Band {modalDay.projectedBand.toFixed(1)} · Выполнено {modalDay.completedCount}/4
+                    {t('studyPlan.modalSub', {
+                      band: modalDay.projectedBand.toFixed(1),
+                      done: modalDay.completedCount,
+                    })}
                   </p>
                 </div>
 
@@ -1790,7 +1838,9 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                       : 'bg-slate-900 text-white hover:bg-slate-800'
                   }`}
                 >
-                  {modalDay.completedCount === 4 ? 'Снять отметки дня' : 'Выполнить весь день'}
+                  {modalDay.completedCount === 4
+                    ? t('studyPlan.unmarkDayBtn')
+                    : t('studyPlan.completeDayBtn')}
                 </button>
               </div>
             </div>
@@ -1811,7 +1861,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                         type="button"
                         onClick={() => toggleSkillTask(item.taskKey)}
                         className="mt-0.5 shrink-0 cursor-pointer"
-                        aria-label={`Отметить упражнение ${item.skillLabel}`}
+                        aria-label={t('studyPlan.markExerciseAria', { skill: item.skillLabel })}
                       >
                         {item.completed ? (
                           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
@@ -1829,7 +1879,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                             {item.skillLabel}
                           </span>
                           <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
-                            {item.minutes} мин
+                            {t('common.minutesShort', { count: item.minutes })}
                           </span>
                         </div>
 
@@ -1846,7 +1896,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                         </p>
 
                         <p className="text-[11px] text-slate-500">
-                          Совет: {item.tip}
+                          {t('studyPlan.tipPrefix', { tip: item.tip })}
                         </p>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1863,7 +1913,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                               }}
                               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg whitespace-nowrap cursor-pointer"
                             >
-                              {item.siteRouteLabel ?? 'Открыть тренажёр'}
+                              {item.siteRouteLabel ?? t('studyPlan.openTrainerFallback')}
                               <ArrowRight className="w-3.5 h-3.5" />
                             </button>
                           )}
@@ -1880,14 +1930,14 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   htmlFor="modal-day-routine-note"
                   className="text-xs font-bold text-slate-700 block"
                 >
-                  Заметка и результаты упражнений за этот день (сохраняется в аккаунте)
+                  {t('studyPlan.dayNoteLabel')}
                 </label>
                 <textarea
                   id="modal-day-routine-note"
                   rows={2}
                   value={planState.dayNotes[modalDay.isoDate] ?? ''}
                   onChange={(e) => updateDayNote(modalDay.isoDate, e.target.value)}
-                  placeholder="Например: Cambridge 18 Listening — 33/40, повторить T/F/NG..."
+                  placeholder={t('studyPlan.dayNotePlaceholderFull')}
                   className="w-full px-3 py-2 text-xs text-slate-800 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-400 resize-y"
                 />
               </div>
@@ -1905,7 +1955,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
-                Предыдущий день
+                {t('studyPlan.prevDayBtn')}
               </button>
 
               <button
@@ -1918,7 +1968,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg cursor-pointer"
               >
-                Следующий день
+                {t('studyPlan.nextDayBtn')}
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>

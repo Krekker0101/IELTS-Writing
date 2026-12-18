@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle, BookOpen, Info, Quote, Target, X } from 'lucide-react';
 import type { CriterionDescriptorTooltipModel } from '../utils/ieltsBandDescriptors';
 
@@ -6,15 +7,15 @@ interface CriterionDescriptorTooltipProps {
   criterionName: string;
   model: CriterionDescriptorTooltipModel;
   align?: 'left' | 'right';
-  isRu: boolean;
+  isRu?: boolean;
 }
 
 export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProps> = ({
   criterionName,
   model,
   align = 'right',
-  isRu,
 }) => {
+  const { t } = useTranslation();
   const [isHovered, setIsHovered] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -88,11 +89,10 @@ export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProp
         type="button"
         aria-expanded={isOpen}
         aria-describedby={isOpen ? tooltipId : undefined}
-        aria-label={
-          isRu
-            ? `Info: официальный дескриптор IELTS для ${criterionName} (${model.awardedBand.toFixed(1)})`
-            : `Info: IELTS Public Band Descriptor for ${criterionName} (${model.awardedBand.toFixed(1)})`
-        }
+        aria-label={t('descriptorTooltip.btnAria', {
+          criterion: criterionName,
+          band: model.awardedBand.toFixed(1),
+        })}
         onClick={() => setIsPinned((prev) => !prev)}
         onFocus={() => setIsHovered(true)}
         onBlur={(e) => {
@@ -105,11 +105,7 @@ export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProp
             ? 'bg-blue-700 border-blue-700 text-white'
             : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50/70'
         }`}
-        title={
-          isRu
-            ? 'Info: ключевые фразы официального дескриптора IELTS и причины балла'
-            : 'Info: Official IELTS Public Band Descriptor phrases & score breakdown'
-        }
+        title={t('descriptorTooltip.btnTitle')}
       >
         <Info className="w-3.5 h-3.5 shrink-0" />
         <span>Info</span>
@@ -141,7 +137,7 @@ export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProp
                   setIsPinned(false);
                   setIsHovered(false);
                 }}
-                aria-label={isRu ? 'Закрыть подсказку' : 'Close descriptor tooltip'}
+                aria-label={t('descriptorTooltip.closeAria')}
                 className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
@@ -155,9 +151,7 @@ export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProp
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-950">
                 <Quote className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
                 <span>
-                  {isRu
-                    ? `Ключевые формулировки IELTS Public Band Descriptors (Band ${lowerInt})`
-                    : `IELTS Public Band Descriptor Key Phrases (Band ${lowerInt})`}
+                  {t('descriptorTooltip.officialPhrasesTitle', { band: lowerInt })}
                 </span>
               </div>
               <ul className="space-y-1">
@@ -178,7 +172,7 @@ export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProp
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800">
               <BookOpen className="w-3.5 h-3.5 text-blue-700 shrink-0" />
               <span>
-                {isRu ? 'Что означает эта оценка' : 'Why this Band mark applies'}
+                {t('descriptorTooltip.whyAppliesTitle')}
               </span>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed">{model.descriptorSummary}</p>
@@ -195,9 +189,7 @@ export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProp
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                 <span>
-                  {isRu
-                    ? 'Конкретные причины оценки в вашей работе'
-                    : 'Specific weaknesses behind this score'}
+                  {t('descriptorTooltip.weaknessesTitle')}
                 </span>
               </div>
               <ul className="list-disc pl-4 space-y-1 text-[11px] text-amber-950/90 leading-relaxed">
@@ -214,18 +206,14 @@ export const CriterionDescriptorTooltip: React.FC<CriterionDescriptorTooltipProp
               <Target className="w-3.5 h-3.5 text-blue-700 shrink-0" />
               <span>
                 {model.nextBandTarget !== null
-                  ? isRu
-                    ? `Путь к Band ${model.nextBandTarget.toFixed(1)}+`
-                    : `To reach Band ${model.nextBandTarget.toFixed(1)}+`
-                  : isRu
-                  ? 'Уровень Band 9.0'
-                  : 'Band 9.0 Benchmark'}
+                  ? t('descriptorTooltip.nextBandTitle', { band: model.nextBandTarget.toFixed(1) })
+                  : t('descriptorTooltip.band9BenchmarkTitle')}
               </span>
             </div>
             <p className="text-[11px] text-blue-950/90 leading-relaxed">{model.nextBandGap}</p>
             {model.nextBandKeyPhrases.length > 0 && (
               <p className="text-[11px] text-blue-900/80 italic leading-snug">
-                {isRu ? 'Целевой ориентир: ' : 'Target descriptor phrase: '}
+                {t('descriptorTooltip.targetPhraseLabel')}
                 “{model.nextBandKeyPhrases[0]}”
               </p>
             )}

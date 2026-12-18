@@ -1,11 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { BookOpen, ChevronLeft, ChevronRight, Search, Volume2 } from 'lucide-react';
-import type { ToeflWordRecord, WordProgressRecord } from '../../types/toefl';
+import { getIntlLocale } from '../../i18n';
+import type {
+  AcademicWordSetId,
+  AcademicWordSetMeta,
+  ToeflWordRecord,
+  WordProgressRecord,
+} from '../../types/toefl';
 import { speakEnglishWord } from '../../utils/gameAudio';
 import { fetchToeflWords } from './toeflApi';
 
 interface ToeflDictionaryExplorerProps {
   regions: Array<{ regionIndex: number; topic: string }>;
+  wordSetsCatalog?: AcademicWordSetMeta[];
+  initialWordSet?: AcademicWordSetId | 'all';
 }
 
 const STATE_STYLES: Record<string, string> = {
@@ -18,8 +27,15 @@ const STATE_STYLES: Record<string, string> = {
   needs_revision: 'bg-rose-500/15 text-rose-300 border-rose-400/40',
 };
 
-export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = ({ regions }) => {
+export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = ({
+  regions,
+  wordSetsCatalog = [],
+  initialWordSet = 'all',
+}) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
   const [query, setQuery] = useState('');
+  const [wordSetFilter, setWordSetFilter] = useState<AcademicWordSetId | 'all'>(initialWordSet);
   const [regionFilter, setRegionFilter] = useState('all');
   const [stateFilter, setStateFilter] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
@@ -31,10 +47,16 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
   const pageSize = 24;
 
   useEffect(() => {
+    setWordSetFilter(initialWordSet);
+    setPage(0);
+  }, [initialWordSet]);
+
+  useEffect(() => {
     let active = true;
     setLoading(true);
     void fetchToeflWords({
       q: query,
+      wordSet: wordSetFilter,
       region: regionFilter,
       state: stateFilter,
       difficulty: difficultyFilter,
@@ -52,14 +74,14 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
     return () => {
       active = false;
     };
-  }, [query, regionFilter, stateFilter, difficultyFilter, page]);
+  }, [query, wordSetFilter, regionFilter, stateFilter, difficultyFilter, page]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="space-y-5">
       {/* Filter Controls */}
-      <div className="rounded-3xl bg-slate-900/90 border border-white/10 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-4 gap-3">
+      <div className="rounded-3xl bg-slate-900/90 border border-white/10 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-5 gap-3">
         <div className="relative md:col-span-2">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -69,10 +91,30 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
               setQuery(e.target.value);
               setPage(0);
             }}
-            placeholder="Search English word, Tajik/Russian translation, or definition…"
+            placeholder={t('toefl.dictionary.searchPlaceholder')}
             className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-slate-950 border border-white/15 focus:border-cyan-400 focus:outline-none text-sm text-white"
           />
         </div>
+
+        <select
+          value={wordSetFilter}
+          onChange={(e) => {
+            setWordSetFilter(e.target.value as AcademicWordSetId | 'all');
+            setPage(0);
+          }}
+          className="min-h-11 px-3 rounded-xl bg-slate-950 border border-white/15 text-sm text-white"
+          aria-label={t('toefl.dictionary.wordSetAria')}
+        >
+          <option value="all">{t('toefl.dictionary.allWordSets')}</option>
+          {wordSetsCatalog.map((ws) => (
+            <option key={ws.id} value={ws.id}>
+              {t(`toefl.wordSetTitles.${ws.id}`, {
+                defaultValue: i18n.language === 'en' ? ws.title : ws.titleRu,
+              })}{' '}
+              ({ws.wordCount})
+            </option>
+          ))}
+        </select>
 
         <select
           value={regionFilter}
@@ -82,10 +124,10 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
           }}
           className="min-h-11 px-3 rounded-xl bg-slate-950 border border-white/15 text-sm text-white"
         >
-          <option value="all">All 18 Regions (1,800 Words)</option>
+          <option value="all">{t('toefl.dictionary.allRegions')}</option>
           {regions.map((r) => (
             <option key={r.regionIndex} value={String(r.regionIndex)}>
-              R{r.regionIndex}: {r.topic}
+              {t('toefl.dictionary.regionOption', { index: r.regionIndex, topic: r.topic })}
             </option>
           ))}
         </select>
@@ -99,14 +141,14 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
             }}
             className="flex-1 min-h-11 px-3 rounded-xl bg-slate-950 border border-white/15 text-sm text-white"
           >
-            <option value="all">All States</option>
-            <option value="new">New</option>
-            <option value="learning">Learning</option>
-            <option value="recognized">Recognized</option>
-            <option value="recalled">Recalled</option>
-            <option value="contextual">Contextual</option>
-            <option value="mastered">Mastered</option>
-            <option value="needs_revision">Needs Revision</option>
+            <option value="all">{t('toefl.dictionary.allStates')}</option>
+            <option value="new">{t('toefl.states.new')}</option>
+            <option value="learning">{t('toefl.states.learning')}</option>
+            <option value="recognized">{t('toefl.states.recognized')}</option>
+            <option value="recalled">{t('toefl.states.recalled')}</option>
+            <option value="contextual">{t('toefl.states.contextual')}</option>
+            <option value="mastered">{t('toefl.states.mastered')}</option>
+            <option value="needs_revision">{t('toefl.states.needs_revision')}</option>
           </select>
 
           <select
@@ -115,14 +157,14 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
               setDifficultyFilter(e.target.value);
               setPage(0);
             }}
-            className="w-28 min-h-11 px-2.5 rounded-xl bg-slate-950 border border-white/15 text-sm text-white"
+            className="w-24 min-h-11 px-2.5 rounded-xl bg-slate-950 border border-white/15 text-sm text-white"
           >
-            <option value="all">Tier All</option>
-            <option value="1">Tier 1</option>
-            <option value="2">Tier 2</option>
-            <option value="3">Tier 3</option>
-            <option value="4">Tier 4</option>
-            <option value="5">Tier 5</option>
+            <option value="all">{t('toefl.dictionary.tierAll')}</option>
+            <option value="1">{t('toefl.dictionary.tierOption', { tier: 1 })}</option>
+            <option value="2">{t('toefl.dictionary.tierOption', { tier: 2 })}</option>
+            <option value="3">{t('toefl.dictionary.tierOption', { tier: 3 })}</option>
+            <option value="4">{t('toefl.dictionary.tierOption', { tier: 4 })}</option>
+            <option value="5">{t('toefl.dictionary.tierOption', { tier: 5 })}</option>
           </select>
         </div>
       </div>
@@ -131,7 +173,10 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 font-mono">
         <span className="inline-flex items-center gap-1.5">
           <BookOpen className="w-4 h-4 text-cyan-300" />
-          Showing {items.length} of {total.toLocaleString()} matching words
+          {t('toefl.dictionary.showingCount', {
+            shown: items.length,
+            total: total.toLocaleString(intlLocale),
+          })}
         </span>
         <div className="flex items-center gap-2">
           <button
@@ -143,7 +188,7 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
             <ChevronLeft className="w-4 h-4" />
           </button>
           <span className="tabular-nums">
-            Page {page + 1} / {totalPages}
+            {t('toefl.dictionary.pageLabel', { page: page + 1, totalPages })}
           </span>
           <button
             type="button"
@@ -158,7 +203,9 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
 
       {/* Dictionary Cards Grid */}
       {loading ? (
-        <div className="py-16 text-center text-sm text-cyan-300">Loading verified TOEFL records…</div>
+        <div className="py-16 text-center text-sm text-cyan-300">
+          {t('toefl.dictionary.loadingRecords')}
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {items.map((w) => {
@@ -174,9 +221,22 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
                       <h4 className="text-lg font-extrabold text-white">{w.word}</h4>
                       <span className="text-xs font-mono text-cyan-300">{w.ipa}</span>
                       <span className="text-[11px] font-mono text-slate-400">{w.partOfSpeech}</span>
+                      {w.fromUserMistake && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-400/35">
+                          {t('toefl.dictionary.fromMistakesBadge')}
+                        </span>
+                      )}
                     </div>
+                    {w.mistakeHint && (
+                      <p className="text-[11px] text-rose-300 font-mono mt-0.5">{w.mistakeHint}</p>
+                    )}
                     <p className="text-xs text-slate-400 font-mono">
-                      {w.id} · Region {w.regionIndex} · Tier {w.difficulty}
+                      {t('toefl.dictionary.wordMeta', {
+                        id: w.id,
+                        region: w.regionIndex,
+                        tier: w.difficulty,
+                      })}
+                      {w.wordSets && w.wordSets.length > 0 ? ` · ${w.wordSets.join(', ')}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -185,13 +245,13 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
                         STATE_STYLES[st] ?? STATE_STYLES.new
                       }`}
                     >
-                      {st.replace('_', ' ')}
+                      {t(`toefl.states.${st}`, { defaultValue: st.replace('_', ' ') })}
                     </span>
                     <button
                       type="button"
                       onClick={() => speakEnglishWord(w.word)}
                       className="w-9 h-9 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-cyan-300 cursor-pointer"
-                      aria-label={`Pronounce ${w.word}`}
+                      aria-label={t('toefl.dictionary.pronounceAria', { word: w.word })}
                     >
                       <Volume2 className="w-4 h-4" />
                     </button>
@@ -201,8 +261,12 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
                 <p className="text-xs text-slate-200 leading-relaxed">{w.definition}</p>
 
                 <div className="rounded-xl bg-slate-950/75 border border-white/5 px-3 py-2 text-xs space-y-0.5">
-                  <p className="text-emerald-300">TJ: {w.tajikTranslation}</p>
-                  <p className="text-sky-300">RU: {w.russianTranslation}</p>
+                  <p className="text-emerald-300">
+                    {t('toefl.dictionary.tjPrefix')} {w.tajikTranslation}
+                  </p>
+                  <p className="text-sky-300">
+                    {t('toefl.dictionary.ruPrefix')} {w.russianTranslation}
+                  </p>
                 </div>
 
                 <p className="text-xs text-slate-300 italic">“{w.exampleSentence}”</p>
@@ -210,12 +274,13 @@ export const ToeflDictionaryExplorer: React.FC<ToeflDictionaryExplorerProps> = (
                 <div className="text-[11px] text-slate-400 space-y-0.5 pt-1 border-t border-white/5">
                   {w.synonyms.length > 0 && (
                     <p>
-                      <strong className="text-slate-300">Synonyms:</strong> {w.synonyms.join(', ')}
+                      <strong className="text-slate-300">{t('toefl.dictionary.synonymsLabel')}</strong>{' '}
+                      {w.synonyms.join(', ')}
                     </p>
                   )}
                   {w.collocations.length > 0 && (
                     <p>
-                      <strong className="text-slate-300">Collocations:</strong>{' '}
+                      <strong className="text-slate-300">{t('toefl.dictionary.collocationsLabel')}</strong>{' '}
                       {w.collocations.join(' · ')}
                     </p>
                   )}

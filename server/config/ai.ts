@@ -46,6 +46,9 @@ export const PROMPT_VERSIONS = {
   live_coach: 'live_coach.v2',
   live_utterance: 'live_utterance.v3',
   toefl_sentence: 'toefl_sentence.v3',
+  trial_check_writing: 'trial_check_writing.v1',
+  trial_check_speaking: 'trial_check_speaking.v1',
+  writing_outline: 'writing_outline.v1',
 } as const;
 
 export type AiFeatureKey = keyof typeof PROMPT_VERSIONS;

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { AIStatusIndicator } from './AIStatusIndicator';
 import type { AppRoute } from './SidebarNav';
 
@@ -10,13 +11,14 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ currentRoute, onNavigate }) => {
+  const { t } = useTranslation();
   const navItems: { id: AppRoute; label: string }[] = [
-    { id: 'home', label: 'Главная' },
+    { id: 'home', label: t('nav.home') },
     { id: 'practice1', label: 'Task 1' },
     { id: 'practice2', label: 'Task 2' },
-    { id: 'topics', label: 'Мои темы' },
-    { id: 'progress', label: 'Прогресс' },
-    { id: 'admin', label: 'Админ' },
+    { id: 'topics', label: t('nav.topics') },
+    { id: 'progress', label: t('nav.progressShort') },
+    { id: 'admin', label: t('nav.adminShort') },
   ];
 
   return (
@@ -60,7 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, onNavigate }) => {
             onClick={() => onNavigate('mock')}
             className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Начать Mock Test
+            {t('nav.startMockBtn')}
           </button>
         </div>
       </div>

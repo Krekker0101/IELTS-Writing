@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   PanelLeft,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { AppRoute } from './SidebarNav';
 
 export const ONBOARDING_STORAGE_KEY = 'ielts_lab_onboarding_completed_v1';
@@ -41,52 +42,6 @@ interface OnboardingStep {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const ONBOARDING_STEPS: OnboardingStep[] = [
-  {
-    id: 'sidebar',
-    route: 'home',
-    selector: '[data-onboarding="sidebar"]',
-    fallbackSelector: '[data-onboarding="mobile-nav"]',
-    sectionTag: 'Sidebar',
-    title: 'Навигация и панель уровня',
-    description:
-      'В боковой панели собраны все разделы подготовки: План обучения, Mock Tests, Practice Tasks, Speaking Studio, AI Coach и Аналитика.',
-    highlights: [
-      'Отслеживайте текущий уровень XP и прогресс до цели Band',
-      'Запускайте голосовые команды или повторяйте этот гид в любой момент',
-    ],
-    icon: PanelLeft,
-  },
-  {
-    id: 'mock',
-    route: 'mock',
-    selector: '[data-onboarding="mock-test-list-view"]',
-    sectionTag: 'MockTestListView',
-    title: 'Полноценные Writing Mock Tests',
-    description:
-      'Симуляции реального экзамена IELTS (Task 1 + Task 2) с общим 60-минутным таймером для Academic и General Training.',
-    highlights: [
-      'Режим экзамена активирует Screen Lock API (Fullscreen, Wake Lock и Keyboard Lock)',
-      'Автосохранение черновиков и развёрнутый AI-разбор по 4 критериям',
-    ],
-    icon: FileSpreadsheet,
-  },
-  {
-    id: 'progress',
-    route: 'progress',
-    selector: '[data-onboarding="progress-view"]',
-    sectionTag: 'ProgressView',
-    title: 'Динамика Band Score и аналитика',
-    description:
-      'График изменения баллов за последние 30 дней по четырём официальным критериям IELTS для Writing и Speaking.',
-    highlights: [
-      'Сравнивайте прогресс по TA/TR, Coherence, Lexical Resource и Grammar',
-      'Тренируйте флеш-карточки лексики и закрывайте слабые места из журнала ошибок',
-    ],
-    icon: BarChart3,
-  },
-];
-
 interface RectBox {
   top: number;
   left: number;
@@ -109,6 +64,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
   onClose,
   reducedMotion = false,
 }) => {
+  const { t } = useTranslation();
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({
@@ -119,7 +75,53 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const lastScrolledStepRef = useRef<string | null>(null);
 
-  const step = ONBOARDING_STEPS[stepIndex] ?? ONBOARDING_STEPS[0];
+  const steps: OnboardingStep[] = useMemo(
+    () => [
+      {
+        id: 'sidebar',
+        route: 'home',
+        selector: '[data-onboarding="sidebar"]',
+        fallbackSelector: '[data-onboarding="mobile-nav"]',
+        sectionTag: 'Sidebar',
+        title: t('onboarding.tourSteps.sidebar.title'),
+        description: t('onboarding.tourSteps.sidebar.description'),
+        highlights: [
+          t('onboarding.tourSteps.sidebar.h1'),
+          t('onboarding.tourSteps.sidebar.h2'),
+        ],
+        icon: PanelLeft,
+      },
+      {
+        id: 'mock',
+        route: 'mock',
+        selector: '[data-onboarding="mock-test-list-view"]',
+        sectionTag: 'MockTestListView',
+        title: t('onboarding.tourSteps.mock.title'),
+        description: t('onboarding.tourSteps.mock.description'),
+        highlights: [
+          t('onboarding.tourSteps.mock.h1'),
+          t('onboarding.tourSteps.mock.h2'),
+        ],
+        icon: FileSpreadsheet,
+      },
+      {
+        id: 'progress',
+        route: 'progress',
+        selector: '[data-onboarding="progress-view"]',
+        sectionTag: 'ProgressView',
+        title: t('onboarding.tourSteps.progress.title'),
+        description: t('onboarding.tourSteps.progress.description'),
+        highlights: [
+          t('onboarding.tourSteps.progress.h1'),
+          t('onboarding.tourSteps.progress.h2'),
+        ],
+        icon: BarChart3,
+      },
+    ],
+    [t]
+  );
+
+  const step = steps[stepIndex] ?? steps[0];
 
   const resolveTargetElement = useCallback((currentStep: OnboardingStep): HTMLElement | null => {
     const primary = document.querySelector(currentStep.selector) as HTMLElement | null;
@@ -183,7 +185,6 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
     [open, reducedMotion, resolveTargetElement, step]
   );
 
-  // Reset to step 0 when opened
   useEffect(() => {
     if (open) {
       setStepIndex(0);
@@ -191,7 +192,6 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
     }
   }, [open]);
 
-  // Navigate to the route associated with the active step
   useEffect(() => {
     if (!open) return;
     if (currentRoute !== step.route) {
@@ -199,7 +199,6 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
     }
   }, [open, currentRoute, step.route, onNavigate]);
 
-  // Measure target element after route/step render settles
   useEffect(() => {
     if (!open) return;
     let rafId = 0;
@@ -213,7 +212,6 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
     };
   }, [open, stepIndex, currentRoute, measureTarget]);
 
-  // Re-measure on resize and scroll
   useEffect(() => {
     if (!open) return;
     let rafPending = false;
@@ -253,13 +251,13 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
   );
 
   const handleNext = useCallback(() => {
-    if (stepIndex >= ONBOARDING_STEPS.length - 1) {
+    if (stepIndex >= steps.length - 1) {
       handleComplete(true);
       return;
     }
     lastScrolledStepRef.current = null;
     setStepIndex((prev) => prev + 1);
-  }, [handleComplete, stepIndex]);
+  }, [handleComplete, stepIndex, steps.length]);
 
   const handlePrev = useCallback(() => {
     if (stepIndex <= 0) return;
@@ -267,7 +265,6 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
     setStepIndex((prev) => prev - 1);
   }, [stepIndex]);
 
-  // Keyboard shortcuts while onboarding is open
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -325,7 +322,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
   }
 
   const StepIcon = step.icon;
-  const isLastStep = stepIndex === ONBOARDING_STEPS.length - 1;
+  const isLastStep = stepIndex === steps.length - 1;
 
   return (
     <div
@@ -334,14 +331,12 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
       aria-modal="true"
       aria-labelledby="onboarding-step-title"
     >
-      {/* Click-blocking transparent layer */}
       <div
         className="fixed inset-0 bg-transparent"
         onClick={() => handleComplete(false)}
         aria-hidden="true"
       />
 
-      {/* Spotlight cutout frame */}
       {targetRect ? (
         <div
           aria-hidden="true"
@@ -363,7 +358,6 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
         />
       )}
 
-      {/* Floating Tour Card */}
       <div
         ref={popoverRef}
         onClick={(e) => e.stopPropagation()}
@@ -382,8 +376,12 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
               <StepIcon className="w-4 h-4 text-[#FF4B3A]" />
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#FF4B3A]">
-                Шаг {stepIndex + 1} из {ONBOARDING_STEPS.length} · {step.sectionTag}
+              <p className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--color-action-text)]">
+                {t('onboarding.stepCounter', {
+                  current: stepIndex + 1,
+                  total: steps.length,
+                })}{' '}
+                · {step.sectionTag}
               </p>
               <h2
                 id="onboarding-step-title"
@@ -397,7 +395,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
           <button
             type="button"
             onClick={() => handleComplete(false)}
-            aria-label="Закрыть гид"
+            aria-label={t('onboarding.closeAria')}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -416,9 +414,8 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
         </ul>
 
         <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-          {/* Step dots */}
           <div className="flex items-center gap-1.5" aria-hidden="true">
-            {ONBOARDING_STEPS.map((item, idx) => (
+            {steps.map((item, idx) => (
               <span
                 key={item.id}
                 className={`h-1.5 rounded-full transition-all ${
@@ -438,7 +435,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
               onClick={() => handleComplete(false)}
               className="px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
             >
-              Пропустить
+              {t('onboarding.skip')}
             </button>
 
             {stepIndex > 0 && (
@@ -448,23 +445,23 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                Назад
+                {t('onboarding.back')}
               </button>
             )}
 
             <button
               type="button"
               onClick={handleNext}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e54030] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
             >
               {isLastStep ? (
                 <>
                   <Check className="w-3.5 h-3.5" />
-                  Начать работу
+                  {t('onboarding.finish')}
                 </>
               ) : (
                 <>
-                  Далее
+                  {t('onboarding.next')}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </>
               )}

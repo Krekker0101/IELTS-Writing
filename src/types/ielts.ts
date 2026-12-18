@@ -761,6 +761,14 @@ export interface SpeakingTurnRecord {
   examinerNote?: string;
 }
 
+export interface SpeakingImprovedTurnItem {
+  turnId?: string;
+  part?: SpeakingPartNumber | number;
+  questionText: string;
+  improvedTranscript: string;
+  keyUpgrades?: string[];
+}
+
 export interface SpeakingEvaluation {
   speakingBand: number;
   bandLow?: number;
@@ -774,6 +782,9 @@ export interface SpeakingEvaluation {
   coachObservation?: string;
   uncertaintyNote?: string;
   objectiveMetrics?: SpeakingObjectiveMetricsSummary;
+  improvedAnswer?: string;
+  improvedAnswerNotes?: string;
+  improvedTurns?: SpeakingImprovedTurnItem[];
   model_used?: string;
   prompt_version?: string;
 }
@@ -990,11 +1001,37 @@ export interface UserStudyPlanState {
   updatedAt: string;
 }
 
+export type UiLanguageCode = 'ru' | 'en' | 'tg';
+export type FutureUiLanguageCode = 'ru' | 'en' | 'tg' | 'uz' | 'kk';
+
+export interface NotificationSettingsState {
+  timezone: string;
+  uiLanguage: UiLanguageCode;
+  telegramBotUsername?: string | null;
+  telegramBotConfigured: boolean;
+  telegramLinked: boolean;
+  telegramEnabled: boolean;
+  telegramUsername?: string | null;
+  telegramReminderHour: number;
+  weeklyEmailOptIn: boolean;
+  emailConfigured: boolean;
+  recentLogs?: Array<{
+    id: number;
+    channel: 'telegram' | 'email';
+    notificationType: string;
+    status: string;
+    summary: string;
+    createdAt: string;
+  }>;
+}
+
 export interface UserProfile {
   name: string;
   email?: string;
   photoUrl?: string;
   onboardingCompleted?: boolean;
+  uiLanguage?: UiLanguageCode;
+  timezone?: string;
   format: IeltsFormat;
   currentBand?: number;
   skillBands?: SkillBandsMap;
@@ -1018,6 +1055,7 @@ export interface UserProfile {
   fontSize: 'normal' | 'large';
   highContrast: boolean;
   reducedMotion: boolean;
+  reducedTransparency?: boolean;
   showHeroBanner: boolean;
   leaderboardUsername?: string;
   showUsernameOnLeaderboard?: boolean;
@@ -1087,6 +1125,7 @@ export interface UserAccessState {
   currencyCode: string;
   subscription: UserSubscriptionSummary;
   entitlements?: UserEntitlements;
+  trialCheckUsed?: boolean;
 }
 
 export interface AdminUserRow {
@@ -1269,4 +1308,153 @@ export interface MasteryQuizPayload {
   model_used?: string;
   prompt_version?: string;
   createdAt: string;
+}
+
+export type FunnelEventName =
+  | 'landing_view'
+  | 'signup'
+  | 'trial_check_done'
+  | 'paywall_view'
+  | 'checkout_start'
+  | 'payment_success';
+
+export interface PublicPlanCatalogItem {
+  id: 'free' | 'sprint' | 'standard' | 'pro';
+  isPaid: boolean;
+  hidden: boolean;
+  displayOrder: number;
+  nameRu: string;
+  taglineRu: string;
+  badgeRu: string;
+  audienceRu: string;
+  examDateDriven: boolean;
+  recommendedDays: number | null;
+  examDateUsed: string | null;
+  daysUntilExamRaw: number | null;
+  defaultPeriod: 'days' | 'week' | 'month' | 'year' | null;
+  allowedPeriods: Array<'days' | 'week' | 'month' | 'year'>;
+  usdPerDay: number | null;
+  pricesUsd: Partial<Record<'week' | 'month' | 'year', number>>;
+  previewUsd: number;
+  previewLocal: number;
+  previewCurrencyCode: string;
+  previewFormatted: string;
+  featuresRu: string[];
+  limits: PlanLimits;
+}
+
+export interface TrialCheckErrorPreview {
+  originalPhrase: string;
+  correction: string;
+  category: string;
+  explanation: string;
+}
+
+export interface TrialCheckCriterionPreview {
+  name: string;
+  band: number;
+  explanation: string;
+  evidenceQuotes?: string[];
+  whyNotHigherBand?: string;
+}
+
+export interface TrialCheckResult {
+  mode: 'writing' | 'speaking';
+  promptText: string;
+  text: string;
+  wordCount: number;
+  overallBand: number;
+  bandLow: number;
+  bandHigh: number;
+  summaryTeaser: string;
+  topTwoErrors: TrialCheckErrorPreview[];
+  totalErrorsFound: number;
+  totalCriteriaCount: number;
+  isVipUnlocked: boolean;
+  modelUsed?: string;
+  promptVersion?: string;
+  createdAt: string;
+  criteriaBreakdown?: TrialCheckCriterionPreview[];
+  actionPlanSteps?: string[];
+  sentenceRewrites?: TrialCheckErrorPreview[];
+  lockedPreview: {
+    criteriaNames: string[];
+    hiddenPlanStepsCount: number;
+    hiddenCorrectionsCount: number;
+  };
+}
+
+export interface AdminFunnelStageRow {
+  eventName: FunnelEventName;
+  labelRu: string;
+  count: number;
+  uniqueActors: number;
+  conversionFromPrevPercent: number;
+  conversionFromLandingPercent: number;
+  dropOffPercent: number;
+}
+
+export interface AdminFunnelAnalyticsResponse {
+  days: number;
+  sinceIso: string;
+  totals: {
+    landingViews: number;
+    signups: number;
+    trialChecksDone: number;
+    paywallViews: number;
+    checkoutStarts: number;
+    paymentSuccesses: number;
+    overallConversionPercent: number;
+    trialToPaymentPercent: number;
+  };
+  stages: AdminFunnelStageRow[];
+  dailySeries: Array<{
+    date: string;
+    landing_view: number;
+    signup: number;
+    trial_check_done: number;
+    paywall_view: number;
+    checkout_start: number;
+    payment_success: number;
+  }>;
+  recentEvents: Array<{
+    id: number;
+    eventName: FunnelEventName;
+    userId: number | null;
+    userEmail: string | null;
+    source: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface OutlineCoachParagraphSlot {
+  id: string;
+  role: string;
+  targetWords: string;
+  coachingNote: string;
+  thesisOrGoal: string;
+  starterFrameEn: string;
+  keyConnectors: string[];
+}
+
+export interface Band8UpgradeDrillItem {
+  id: string;
+  focusCriterion: 'TA/TR' | 'CC' | 'LR' | 'GRA';
+  calqueWarning: string;
+  weakSentenceEn: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  insertPhraseEn: string;
+}
+
+export interface WritingOutlineCoachPayload {
+  strategySummary: string;
+  thesisStarterEn: string;
+  paragraphPlan: OutlineCoachParagraphSlot[];
+  band8Lexis: Array<{ phraseEn: string; usageNote: string }>;
+  drills: Band8UpgradeDrillItem[];
+  sourceEngine: 'external_ai' | 'local_coach';
+  model_used: string;
+  prompt_version: string;
 }

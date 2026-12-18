@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CoachPersona, CoachVisualState, CoachVoiceName } from '../types/ielts';
 import { authorizedFetch } from '../utils/apiFetch';
+import { translate } from '../i18n';
 
 export type TurnCoachPhase =
   | 'idle'
@@ -77,7 +78,7 @@ function blobToBase64(blob: Blob): Promise<string> {
       const commaIdx = result.indexOf(',');
       resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
     };
-    reader.onerror = () => reject(new Error('Не удалось прочитать аудиозапись.'));
+    reader.onerror = () => reject(new Error(translate('coach.turnAudioReadErr')));
     reader.readAsDataURL(blob);
   });
 }
@@ -423,10 +424,10 @@ export function useTurnCoachSession() {
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok || contentType.includes('application/json')) {
           const errData = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errData.error || 'Не удалось получить ответ AI Coach.');
+          throw new Error(errData.error || translate('coach.turnResponseErr'));
         }
         if (!res.body) {
-          throw new Error('Браузер не поддерживает потоковый ответ.');
+          throw new Error(translate('coach.turnStreamErr'));
         }
 
         const reader = res.body.getReader();
@@ -523,7 +524,7 @@ export function useTurnCoachSession() {
             audioUnavailable = true;
           } else if (eventName === 'error') {
             const errObj = data as { error?: string };
-            throw new Error(errObj.error || 'Ошибка AI Coach.');
+            throw new Error(errObj.error || translate('coach.wsStreamErr'));
           }
         };
 
@@ -561,7 +562,7 @@ export function useTurnCoachSession() {
         streamEndedRef.current = true;
 
         if (!receivedAnyReply) {
-          throw new Error('Тренер не успел ответить. Попробуйте ещё раз.');
+          throw new Error(translate('coach.turnTimeoutErr'));
         }
 
         if (audioUnavailable || (receivedAudioChunks === 0 && pendingDecodeCount === 0)) {
@@ -572,7 +573,7 @@ export function useTurnCoachSession() {
         }
       } catch (err) {
         if (ctrl.signal.aborted || sessionTokenRef.current !== token) return;
-        setErrorMsg(err instanceof Error ? err.message : 'Ошибка соединения с AI Coach.');
+        setErrorMsg(err instanceof Error ? err.message : translate('coach.turnConnErr'));
         setPhaseSynced('error');
         setCoachEmotion('reconnecting');
       }
@@ -732,7 +733,7 @@ export function useTurnCoachSession() {
         await runTurnRequest({ action: 'start' });
       } catch (err) {
         setErrorMsg(
-          err instanceof Error ? err.message : 'Не удалось запустить голосовой режим тренера.'
+          err instanceof Error ? err.message : translate('coach.turnVoiceStartErr')
         );
         setPhaseSynced('error');
         setCoachEmotion('reconnecting');
@@ -746,7 +747,7 @@ export function useTurnCoachSession() {
 
     const blob = await stopRecorderOnly();
     if (!blob || blob.size < 450) {
-      setErrorMsg('Запись слишком короткая — скажите ответ вслух или отправьте текстом ниже.');
+      setErrorMsg(translate('coach.turnShortErr'));
       startUserListeningTurn(sessionTokenRef.current);
       return;
     }

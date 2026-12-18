@@ -8,6 +8,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { IeltsFormat, LeaderboardEntry, UserProfile } from '../types/ielts';
 import { getLevelProgress } from '../utils/levelSystem';
 import { authorizedFetch } from '../utils/apiFetch';
@@ -30,6 +31,8 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
   initialEntries = [],
   onUpdateProfile,
 }) => {
+  const { t } = useTranslation();
+
   const [serverPeers, setServerPeers] = useState<LeaderboardEntry[]>(() =>
     initialEntries.filter((e) => !e.isCurrentUser && e.id !== 'current-user')
   );
@@ -39,7 +42,6 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
   const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
   const [scope, setScope] = useState<ScopeFilter>('top');
 
-  // Optional username editor state
   const [isEditingUsername, setIsEditingUsername] = useState(false);
   const [usernameDraft, setUsernameDraft] = useState(
     userProfile.leaderboardUsername ?? ''
@@ -59,7 +61,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
 
     authorizedFetch(`/api/leaderboard?${params.toString()}`)
       .then(async (res) => {
-        if (!res.ok) throw new Error('Не удалось загрузить рейтинг.');
+        if (!res.ok) throw new Error(t('leaderboard.loadError'));
         return (await res.json()) as {
           entries: RankedEntry[];
           currentUserRank: number;
@@ -76,9 +78,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
       })
       .catch((err) => {
         if (!active) return;
-        setFetchError(
-          err instanceof Error ? err.message : 'Ошибка загрузки рейтинга.'
-        );
+        setFetchError(err instanceof Error ? err.message : t('leaderboard.loadError'));
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -94,6 +94,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
     userProfile.showUsernameOnLeaderboard,
     userProfile.format,
     userProfile.targetBand,
+    t,
   ]);
 
   const rankedAll = useMemo<RankedEntry[]>(() => {
@@ -195,8 +196,8 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
       setIsEditingUsername(false);
       setSaveFeedback(
         cleaned.length > 0 && showUsernameDraft
-          ? `Username «${cleaned}» отображается в рейтинге`
-          : 'Вы участвуете анонимно'
+          ? t('leaderboard.usernameUpdated', { name: cleaned })
+          : t('leaderboard.participatingAnon')
       );
       window.setTimeout(() => setSaveFeedback(null), 3000);
     } finally {
@@ -214,7 +215,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
     try {
       await onUpdateProfile({ showUsernameOnLeaderboard: nextShow });
       setSaveFeedback(
-        nextShow ? 'Ваш username теперь виден в рейтинге' : 'Username скрыт'
+        nextShow ? t('leaderboard.usernameNowVisible') : t('leaderboard.usernameHidden')
       );
       window.setTimeout(() => setSaveFeedback(null), 2500);
     } finally {
@@ -233,26 +234,28 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
 
   return (
     <section
-      aria-label="Глобальный рейтинг по серии дней"
+      aria-label={t('leaderboard.sectionAria')}
       className="bg-white border border-slate-200 rounded-2xl overflow-hidden liquid-glass-interactive"
     >
-      {/* Header Row */}
-      <div className="px-6 py-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="px-4 sm:px-6 py-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center shrink-0">
             <Trophy className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-slate-900">
-              Глобальный рейтинг по Streak
+              {t('leaderboard.sectionTitle')}
             </h2>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span>Ранжирование по непрерывной серии занятий</span>
+              <span>{t('leaderboard.rankingSub')}</span>
               {currentUserRow && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-800">
-                    Ваше место #{currentUserRow.rank} из {rankedAll.length}
+                    {t('leaderboard.rankOfTotal', {
+                      rank: currentUserRow.rank,
+                      total: rankedAll.length,
+                    })}
                   </span>
                 </>
               )}
@@ -260,9 +263,9 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                 <>
                   <span aria-hidden="true">·</span>
                   <span>
-                    До #{nextRankEntry.rank} осталось{' '}
-                    <span className="font-mono tabular-nums font-semibold text-[#FF4B3A]">
-                      {streakGap} дн.
+                    {t('leaderboard.gapToNextPre', { rank: nextRankEntry.rank })}{' '}
+                    <span className="font-mono tabular-nums font-semibold text-[var(--color-action-text)]">
+                      {t('common.daysShort', { count: streakGap })}
                     </span>
                   </span>
                 </>
@@ -270,7 +273,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-semibold text-emerald-700">
-                    Лидер рейтинга
+                    {t('leaderboard.leaderBadge')}
                   </span>
                 </>
               ) : null}
@@ -278,16 +281,15 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
           </div>
         </div>
 
-        {/* Interactive Filters */}
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <div
             role="group"
-            aria-label="Фильтр по формату IELTS"
+            aria-label={t('leaderboard.formatFilterAria')}
             className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
           >
             {(
               [
-                { id: 'all', label: 'Все' },
+                { id: 'all', label: t('leaderboard.allFilter') },
                 { id: 'academic', label: 'Academic' },
                 { id: 'general', label: 'General' },
               ] as const
@@ -309,7 +311,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
 
           <div
             role="group"
-            aria-label="Диапазон участников"
+            aria-label={t('leaderboard.scopeAria')}
             className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
           >
             <button
@@ -321,7 +323,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Топ-10
+              {t('leaderboard.top10')}
             </button>
             <button
               type="button"
@@ -332,31 +334,30 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Рядом со мной
+              {t('leaderboard.aroundMe')}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Optional Username Control Strip */}
-      <div className="px-6 py-3.5 bg-slate-50/70 border-b border-slate-100">
+      <div className="px-4 sm:px-6 py-3.5 bg-slate-50/70 border-b border-slate-100">
         {!isEditingUsername ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-slate-600 flex flex-wrap items-center gap-2">
               {activePublicUsername ? (
                 <>
-                  <span>Вы отображаетесь в таблице как</span>
+                  <span>{t('leaderboard.displayedAs')}</span>
                   <span className="font-semibold text-slate-900">
                     {activePublicUsername}
                   </span>
                 </>
               ) : (
                 <span>
-                  Сейчас вы отображаетесь как{' '}
+                  {t('leaderboard.displayedAnonPrefix')}{' '}
                   <span className="font-semibold text-slate-900">
-                    Анонимный участник
+                    {t('leaderboard.anonParticipant')}
                   </span>
-                  . Укажите username по желанию, чтобы мотивировать себя и других.
+                  {t('leaderboard.displayedAnonSuffix')}
                 </span>
               )}
               {saveFeedback && (
@@ -374,7 +375,9 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" />
-                {userProfile.leaderboardUsername ? 'Изменить username' : 'Указать username'}
+                {userProfile.leaderboardUsername
+                  ? t('leaderboard.editUsername')
+                  : t('leaderboard.setUsername')}
               </button>
               <button
                 type="button"
@@ -385,12 +388,12 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                 {userProfile.showUsernameOnLeaderboard ? (
                   <>
                     <EyeOff className="w-3.5 h-3.5 text-slate-500" />
-                    Скрыть имя
+                    {t('leaderboard.hideName')}
                   </>
                 ) : (
                   <>
                     <Eye className="w-3.5 h-3.5 text-slate-500" />
-                    Показывать имя
+                    {t('leaderboard.showName')}
                   </>
                 )}
               </button>
@@ -403,7 +406,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
           >
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
               <label htmlFor="leaderboard-username-input" className="sr-only">
-                Username для рейтинга
+                {t('leaderboard.usernameInputAria')}
               </label>
               <input
                 id="leaderboard-username-input"
@@ -411,7 +414,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                 maxLength={24}
                 value={usernameDraft}
                 onChange={(e) => setUsernameDraft(e.target.value)}
-                placeholder="Например, Alex_Band8 (необязательно)"
+                placeholder={t('leaderboard.usernamePlaceholder')}
                 className="w-full sm:max-w-[260px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FF4B3A]/30 focus:border-[#FF4B3A]"
               />
               <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
@@ -421,7 +424,7 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                   onChange={(e) => setShowUsernameDraft(e.target.checked)}
                   className="w-4 h-4 rounded border-slate-300 text-[#FF4B3A] focus:ring-[#FF4B3A]"
                 />
-                <span>Показывать мой username в таблице</span>
+                <span>{t('leaderboard.showMyUsernameCheckbox')}</span>
               </label>
             </div>
 
@@ -429,10 +432,10 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
               <button
                 type="submit"
                 disabled={isSavingUsername}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#FF4B3A] rounded-lg hover:bg-[#e84232] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[var(--color-action)] rounded-lg hover:bg-[var(--color-action-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <Check className="w-3.5 h-3.5" />
-                Сохранить
+                {t('common.save')}
               </button>
               <button
                 type="button"
@@ -440,14 +443,13 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                Отмена
+                {t('common.cancel')}
               </button>
             </div>
           </form>
         )}
       </div>
 
-      {/* Table Content */}
       {isLoading ? (
         <div className="divide-y divide-slate-100">
           {Array.from({ length: 5 }).map((_, idx) => (
@@ -470,14 +472,14 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
       ) : visibleEntries.length === 0 ? (
         <div className="px-6 py-8 text-center space-y-2">
           <p className="text-sm font-medium text-slate-700">
-            Нет участников в выбранном фильтре
+            {t('leaderboard.noMatchFilter')}
           </p>
           <button
             type="button"
             onClick={() => setFormatFilter('all')}
-            className="text-xs font-semibold text-[#FF4B3A] hover:underline cursor-pointer"
+            className="text-xs font-semibold text-[var(--color-action-text)] hover:underline cursor-pointer"
           >
-            Показать всех участников
+            {t('leaderboard.showAllParticipants')}
           </button>
         </div>
       ) : (
@@ -486,9 +488,13 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
             <thead>
               <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500">
                 <th className="py-2.5 pl-6 pr-3 w-14">#</th>
-                <th className="py-2.5 px-3">Участник</th>
-                <th className="py-2.5 px-3 hidden sm:table-cell">Направление</th>
-                <th className="py-2.5 px-3 text-right hidden md:table-cell">Опыт</th>
+                <th className="py-2.5 px-3">{t('leaderboard.learnerCol')}</th>
+                <th className="py-2.5 px-3 hidden sm:table-cell">
+                  {t('leaderboard.directionCol')}
+                </th>
+                <th className="py-2.5 px-3 text-right hidden md:table-cell">
+                  {t('leaderboard.xpColLabel')}
+                </th>
                 <th className="py-2.5 pl-3 pr-6 text-right">Streak</th>
               </tr>
             </thead>
@@ -519,12 +525,13 @@ export const GlobalLeaderboard: React.FC<GlobalLeaderboardProps> = ({
 };
 
 const LeaderboardRow: React.FC<{ entry: RankedEntry }> = ({ entry }) => {
+  const { t } = useTranslation();
   const levelInfo = getLevelProgress(entry.xp);
   const displayName = entry.showUsername && entry.username
     ? entry.username
     : entry.isCurrentUser
-    ? 'Вы (никнейм скрыт)'
-    : 'Анонимный участник';
+    ? t('leaderboard.youHidden')
+    : t('leaderboard.anonParticipant');
 
   const rankStyle =
     entry.rank === 1
@@ -561,8 +568,8 @@ const LeaderboardRow: React.FC<{ entry: RankedEntry }> = ({ entry }) => {
             {displayName}
           </span>
           {entry.isCurrentUser && entry.showUsername && entry.username && (
-            <span className="text-xs font-semibold text-[#FF4B3A] shrink-0">
-              · Вы
+            <span className="text-xs font-semibold text-[var(--color-action-text)] shrink-0">
+              {t('leaderboard.youTag')}
             </span>
           )}
         </div>
@@ -574,12 +581,12 @@ const LeaderboardRow: React.FC<{ entry: RankedEntry }> = ({ entry }) => {
           ·
         </span>
         <span className="font-mono tabular-nums">
-          Цель {entry.targetBand.toFixed(1)}
+          {t('leaderboard.targetPrefix', { band: entry.targetBand.toFixed(1) })}
         </span>
       </td>
 
       <td className="py-3 px-3 text-right hidden md:table-cell text-xs text-slate-600 font-mono tabular-nums whitespace-nowrap">
-        Ур. {levelInfo.level} · {entry.xp} XP
+        {t('leaderboard.levelPrefix', { level: levelInfo.level, xp: entry.xp })}
       </td>
 
       <td className="py-3 pl-3 pr-6 text-right whitespace-nowrap">
@@ -593,7 +600,7 @@ const LeaderboardRow: React.FC<{ entry: RankedEntry }> = ({ entry }) => {
                 : 'text-slate-300'
             }`}
           />
-          {entry.streakDays} дн.
+          {t('common.daysShort', { count: entry.streakDays })}
         </span>
       </td>
     </tr>

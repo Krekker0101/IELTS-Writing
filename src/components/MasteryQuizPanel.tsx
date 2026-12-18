@@ -11,6 +11,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { MasteryQuizPayload, MasteryQuizQuestion } from '../types/ielts';
 
 interface MasteryQuizPanelProps {
@@ -25,13 +26,6 @@ interface MasteryQuizPanelProps {
   sectionRef?: React.RefObject<HTMLDivElement | null>;
 }
 
-const QUESTION_TYPE_LABELS: Record<MasteryQuizQuestion['questionType'], string> = {
-  context_replacement: 'Замена в контексте',
-  academic_upgrade: 'Академический регистр',
-  error_identification: 'Поиск ошибки',
-  precision_match: 'Точность лексики',
-};
-
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
@@ -45,6 +39,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
   onClose,
   sectionRef,
 }) => {
+  const { t } = useTranslation();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answersByQuestionId, setAnswersByQuestionId] = useState<Record<string, number>>({});
   const [showSummary, setShowSummary] = useState(false);
@@ -78,7 +73,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
   return (
     <div
       ref={sectionRef}
-      aria-label="Mastery Quiz по словам из журнала ошибок"
+      aria-label={t('masteryQuiz.ariaLabel')}
       className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
     >
       {/* Header */}
@@ -86,20 +81,20 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <GraduationCap className="w-4 h-4 text-blue-700 shrink-0" />
-            <span>Mastery Quiz</span>
+            <span>{t('masteryQuiz.kicker')}</span>
             <span aria-hidden="true">·</span>
-            <span>5 вопросов по словам из вашего журнала ошибок</span>
+            <span>{t('masteryQuiz.metaSub')}</span>
             {quiz && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums text-slate-700">
-                  {correctCount}/{totalCount} верно
+                  {t('masteryQuiz.correctShort', { correct: correctCount, total: totalCount })}
                 </span>
               </>
             )}
           </div>
           <h3 className="text-lg font-semibold text-slate-900">
-            Проверка усвоения проблемной лексики
+            {t('masteryQuiz.title')}
           </h3>
         </div>
 
@@ -119,7 +114,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
               }`}
             >
               <Cpu className="w-3.5 h-3.5" />
-              Internal
+              {t('masteryQuiz.engineInternal')}
             </button>
             <button
               type="button"
@@ -135,7 +130,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              External AI
+              {t('masteryQuiz.engineExternal')}
             </button>
           </div>
 
@@ -150,13 +145,13 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
             ) : (
               <RotateCcw className="w-3.5 h-3.5" />
             )}
-            Новый квиз
+            {t('masteryQuiz.newQuizBtn')}
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть Mastery Quiz"
+            aria-label={t('masteryQuiz.closeAria')}
             className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
@@ -172,7 +167,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
             onClick={() => onRegenerate(engine)}
             className="font-semibold text-red-900 underline cursor-pointer whitespace-nowrap shrink-0"
           >
-            Повторить
+            {t('masteryQuiz.retryBtn')}
           </button>
         </div>
       )}
@@ -181,10 +176,10 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
         <div className="py-12 flex flex-col items-center justify-center text-center gap-3">
           <Loader2 className="w-6 h-6 text-blue-700 animate-spin" />
           <p className="text-sm font-medium text-slate-800">
-            Формируем 5 вопросов по словам из вашего журнала ошибок…
+            {t('masteryQuiz.loadingTitle')}
           </p>
           <p className="text-xs text-slate-500">
-            Подбираем реальные фразы и точные академические замены уровня IELTS Band 7.5+.
+            {t('masteryQuiz.loadingSub')}
           </p>
         </div>
       ) : !quiz || totalCount === 0 ? null : showSummary ? (
@@ -195,17 +190,17 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
               <Award className="w-6 h-6 text-blue-700 shrink-0 mt-0.5" />
               <div>
                 <p className="text-base font-semibold text-slate-900">
-                  Результат Mastery Quiz:{' '}
+                  {t('masteryQuiz.summaryTitle')}{' '}
                   <span className="font-mono tabular-nums">
                     {correctCount}/{totalCount} ({accuracyPercent}%)
                   </span>
                 </p>
                 <p className="text-xs text-slate-600 mt-1">
                   {correctCount === totalCount
-                    ? 'Отлично! Все 5 слов из журнала ошибок выбраны безошибочно — серия закрепления обновлена.'
+                    ? t('masteryQuiz.summaryPerfect')
                     : correctCount >= 3
-                    ? 'Хороший результат! Повторите оставшиеся слова ниже и закрепите их следующим квизом.'
-                    : 'Рекомендуем ещё раз просмотреть объяснения и пройти новый набор вопросов.'}
+                    ? t('masteryQuiz.summaryGood')
+                    : t('masteryQuiz.summaryRetry')}
                 </p>
               </div>
             </div>
@@ -216,7 +211,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
                 onClick={() => setShowSummary(false)}
                 className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
               >
-                Разбор вопросов
+                {t('masteryQuiz.reviewQuestionsBtn')}
               </button>
               <button
                 type="button"
@@ -224,7 +219,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Пройти новый квиз
+                {t('masteryQuiz.takeNewQuizBtn')}
               </button>
             </div>
           </div>
@@ -260,12 +255,12 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
                     {isRight ? (
                       <span className="inline-flex items-center gap-1 text-emerald-700">
                         <CheckCircle2 className="w-4 h-4" />
-                        Верно
+                        {t('masteryQuiz.verdictCorrect')}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-red-700">
                         <XCircle className="w-4 h-4" />
-                        Повторить
+                        {t('masteryQuiz.verdictReview')}
                       </span>
                     )}
                   </div>
@@ -291,9 +286,14 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
                     key={q.id}
                     type="button"
                     onClick={() => setCurrentIndex(idx)}
-                    aria-label={`Вопрос ${idx + 1}${
-                      isDone ? (isCorrect ? ' — верно' : ' — ошибка') : ''
-                    }`}
+                    aria-label={t('masteryQuiz.questionAria', {
+                      num: idx + 1,
+                      suffix: isDone
+                        ? isCorrect
+                          ? t('masteryQuiz.questionAriaCorrect')
+                          : t('masteryQuiz.questionAriaWrong')
+                        : '',
+                    })}
                     className={`flex-1 h-8 rounded-lg border text-xs font-mono tabular-nums font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                       isActive
                         ? 'border-blue-700 bg-blue-50 text-blue-900'
@@ -317,22 +317,26 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
             </div>
 
             <span className="text-xs font-mono tabular-nums text-slate-500 shrink-0">
-              Вопрос {currentIndex + 1} из {totalCount} · Отвечено {answeredCount}/{totalCount}
+              {t('masteryQuiz.questionCounter', {
+                current: currentIndex + 1,
+                total: totalCount,
+                answered: answeredCount,
+              })}
             </span>
           </div>
 
           {/* Unboxed word metadata */}
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span className="font-semibold text-slate-800">
-              Слово из журнала: «{activeQuestion.targetWord}»
+              {t('masteryQuiz.wordFromJournal', { word: activeQuestion.targetWord })}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{QUESTION_TYPE_LABELS[activeQuestion.questionType]}</span>
+            <span>{t(`masteryQuiz.types.${activeQuestion.questionType}`)}</span>
             <span aria-hidden="true">·</span>
             <span>{activeQuestion.category}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
-              Повторений: ×{activeQuestion.occurrences}
+              {t('masteryQuiz.repeatsCount', { count: activeQuestion.occurrences })}
             </span>
           </div>
 
@@ -393,13 +397,13 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
                         {isAnswered && isCorrectOpt && (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap shrink-0">
                             <CheckCircle2 className="w-4 h-4" />
-                            Верно
+                            {t('masteryQuiz.optionCorrect')}
                           </span>
                         )}
                         {isAnswered && isPicked && !isCorrectOpt && (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 whitespace-nowrap shrink-0">
                             <XCircle className="w-4 h-4" />
-                            Ошибка
+                            {t('masteryQuiz.optionWrong')}
                           </span>
                         )}
                       </button>
@@ -431,7 +435,7 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
                           onClick={() => setCurrentIndex((prev) => prev + 1)}
                           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          Следующий вопрос
+                          {t('masteryQuiz.nextQuestionBtn')}
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       ) : (
@@ -441,7 +445,9 @@ export const MasteryQuizPanel: React.FC<MasteryQuizPanelProps> = ({
                           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <Award className="w-3.5 h-3.5" />
-                          {answeredCount === totalCount ? 'Итоги квиза' : 'Завершить просмотр'}
+                          {answeredCount === totalCount
+                            ? t('masteryQuiz.quizSummaryBtn')
+                            : t('masteryQuiz.finishPreviewBtn')}
                         </button>
                       )}
                     </div>

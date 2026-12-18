@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Shield, Snowflake, Sparkles, Zap } from 'lucide-react';
 import { gameAudio } from '../../../utils/gameAudio';
 import { GameShell, type GameShellPhase, type GameSummaryStats } from '../GameShell';
@@ -41,11 +42,13 @@ interface Particle {
 
 export const WordDefenderGame: React.FC<ToeflGameProps> = ({
   player,
+  wordSet,
   soundMuted,
   onToggleSound,
   onExit,
   onProgressUpdated,
 }) => {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<GameShellPhase>('title');
   const [sessionId, setSessionId] = useState('');
   const [waves, setWaves] = useState<DefenderWaveSpec[]>([]);
@@ -156,12 +159,12 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
         xpEarned: res.bonusXp,
         coinsEarned: res.bonusCoins,
         subtitle: victory
-          ? `All ${wavesRef.current.length} atmospheric waves defended!`
-          : `City shield breached at wave ${st.waveIdx + 1}.`,
+          ? t('toefl.wordDefender.victorySubtitle', { total: wavesRef.current.length })
+          : t('toefl.wordDefender.defeatSubtitle', { wave: st.waveIdx + 1 }),
       });
       setPhase(victory ? 'victory' : 'gameover');
     },
-    [onProgressUpdated]
+    [onProgressUpdated, t]
   );
 
   const advanceWaveOrEnd = useCallback(
@@ -200,7 +203,12 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
         setMaxCombo(nextMax);
         setCorrectCount(stateRef.current.correctCount);
         setScore(stateRef.current.score);
-        setBannerNote(`Intercepted "${wave.targetWord}" +${gained} PTS`);
+        setBannerNote(
+          t('toefl.wordDefender.interceptedBanner', {
+            word: wave.targetWord,
+            points: gained,
+          })
+        );
         setTypedIntercept('');
 
         if (capsule.isGolden) {
@@ -234,13 +242,18 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
         if (stateRef.current.shieldActive) {
           stateRef.current.shieldActive = false;
           setShieldActive(false);
-          setBannerNote('Shield absorbed decoy penalty!');
+          setBannerNote(t('toefl.wordDefender.shieldAbsorbedBanner'));
         } else {
           stateRef.current.combo = 0;
           stateRef.current.lives -= 1;
           setCombo(0);
           setLives(stateRef.current.lives);
-          setBannerNote(`Decoy "${capsule.label}"! Look for: ${wave.clueText}`);
+          setBannerNote(
+            t('toefl.wordDefender.decoyBanner', {
+              label: capsule.label,
+              clue: wave.clueText,
+            })
+          );
           if (stateRef.current.lives <= 0) {
             void submitToeflAnswer({
               sessionId: sessionIdRef.current,
@@ -254,11 +267,11 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
         }
       }
     },
-    [advanceWaveOrEnd, endDefender, onProgressUpdated, prefersReducedMotion]
+    [advanceWaveOrEnd, endDefender, onProgressUpdated, prefersReducedMotion, t]
   );
 
   const startDefender = async () => {
-    const started = await startToeflSession({ gameId: 'word-defender' });
+    const started = await startToeflSession({ gameId: 'word-defender', wordSet });
     const loadedWaves = (started.waves ?? []) as DefenderWaveSpec[];
     sessionIdRef.current = started.session.sessionId;
     wavesRef.current = loadedWaves;
@@ -288,7 +301,7 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
     setEmpCharges(1);
     setFreezeTimer(0);
     setTypedIntercept('');
-    setBannerNote('Click or type the matching falling word capsule before it hits bottom!');
+    setBannerNote(t('toefl.wordDefender.initialBanner'));
     setSummary(null);
     particlesRef.current = [];
     if (loadedWaves.length > 0) spawnWaveCapsules(loadedWaves[0]);
@@ -336,7 +349,9 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
           if (stateRef.current.shieldActive) {
             stateRef.current.shieldActive = false;
             setShieldActive(false);
-            setBannerNote(`Shield saved city from "${missedTarget.label}"!`);
+            setBannerNote(
+              t('toefl.wordDefender.shieldSavedBanner', { word: missedTarget.label })
+            );
             advanceWaveOrEnd(stateRef.current.waveIdx + 1);
           } else {
             stateRef.current.combo = 0;
@@ -445,7 +460,7 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [phase, advanceWaveOrEnd, endDefender, onProgressUpdated, prefersReducedMotion]);
+  }, [phase, advanceWaveOrEnd, endDefender, onProgressUpdated, prefersReducedMotion, t]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -471,7 +486,7 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
     setFreezeCharges((c) => c - 1);
     stateRef.current.freezeUntil = Date.now() + 5000;
     gameAudio.playPowerup();
-    setBannerNote('Cryo Freeze activated: capsules slowed for 5s!');
+    setBannerNote(t('toefl.wordDefender.freezeBanner'));
   };
 
   const triggerEmp = () => {
@@ -490,15 +505,15 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
     if (match) {
       handleCapsuleHit(match);
     } else {
-      setBannerNote(`No falling capsule named "${typedIntercept.trim()}"`);
+      setBannerNote(t('toefl.wordDefender.noMatchBanner', { input: typedIntercept.trim() }));
     }
   };
 
   return (
     <GameShell
       gameId="word-defender"
-      title="Word Defender · Sky Guard Arcade"
-      tagline="Defend the lexicon skyline! Click or type the falling word capsule that matches each incoming clue. Trigger Freeze & EMP power-ups and golden bonus waves."
+      title={t('toefl.wordDefender.title')}
+      tagline={t('toefl.wordDefender.tagline')}
       phase={phase}
       themeId={player.activeTheme}
       soundMuted={soundMuted}
@@ -512,9 +527,13 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
       combo={combo}
       lives={lives}
       maxLives={4}
-      timerLabel={freezeTimer > 0 ? `FROZEN ${freezeTimer}s` : undefined}
+      timerLabel={
+        freezeTimer > 0 ? t('toefl.wordDefender.frozenTimer', { sec: freezeTimer }) : undefined
+      }
       progressLabel={
-        phase === 'playing' ? `Wave ${waveIdx + 1}/${waves.length}` : undefined
+        phase === 'playing'
+          ? t('toefl.wordDefender.progressLabel', { current: waveIdx + 1, total: waves.length })
+          : undefined
       }
       summary={summary}
     >
@@ -524,17 +543,17 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
           <div className="rounded-2xl bg-slate-900/95 border border-white/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider">
-                <span className="text-cyan-300">Target Clue</span>
+                <span className="text-cyan-300">{t('toefl.wordDefender.targetClue')}</span>
                 {currentWave.isGolden && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40">
                     <Sparkles className="w-3 h-3" />
-                    GOLDEN BONUS WAVE
+                    {t('toefl.wordDefender.goldenWave')}
                   </span>
                 )}
                 {shieldActive && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
                     <Shield className="w-3 h-3" />
-                    SHIELD READY
+                    {t('toefl.wordDefender.shieldReady')}
                   </span>
                 )}
               </div>
@@ -551,7 +570,7 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
                 className="min-h-11 px-3.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
                 <Snowflake className="w-4 h-4" />
-                Freeze ({freezeCharges})
+                {t('toefl.wordDefender.freezeBtn', { count: freezeCharges })}
               </button>
               <button
                 type="button"
@@ -560,7 +579,7 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
                 className="min-h-11 px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-bold text-amber-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
                 <Zap className="w-4 h-4" />
-                EMP ({empCharges})
+                {t('toefl.wordDefender.empBtn', { count: empCharges })}
               </button>
             </div>
           </div>
@@ -582,14 +601,14 @@ export const WordDefenderGame: React.FC<ToeflGameProps> = ({
               type="text"
               value={typedIntercept}
               onChange={(e) => setTypedIntercept(e.target.value)}
-              placeholder="Or type falling word + Enter to intercept…"
+              placeholder={t('toefl.wordDefender.inputPlaceholder')}
               className="w-full sm:flex-1 min-h-11 px-4 rounded-xl bg-slate-900 border border-white/15 focus:border-cyan-400 focus:outline-none text-sm font-mono text-white"
             />
             <button
               type="submit"
               className="w-full sm:w-auto min-h-11 px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold cursor-pointer"
             >
-              Intercept
+              {t('toefl.wordDefender.interceptBtn')}
             </button>
             <span className="text-xs text-slate-400 truncate max-w-xs">{bannerNote}</span>
           </form>

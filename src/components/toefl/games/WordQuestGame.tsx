@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   CheckCircle2,
   Compass,
@@ -10,6 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type {
+  AcademicWordSetId,
   ToeflAnalyticsSummary,
   ToeflChallengeQuestion,
   ToeflPlayerProgress,
@@ -25,6 +27,7 @@ import {
 export interface ToeflGameProps {
   player: ToeflPlayerProgress;
   regions: Array<{ regionIndex: number; topic: string; description: string; wordCount: number }>;
+  wordSet?: AcademicWordSetId;
   soundMuted: boolean;
   onToggleSound: () => void;
   onExit: () => void;
@@ -34,11 +37,13 @@ export interface ToeflGameProps {
 export const WordQuestGame: React.FC<ToeflGameProps> = ({
   player,
   regions,
+  wordSet,
   soundMuted,
   onToggleSound,
   onExit,
   onProgressUpdated,
 }) => {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<GameShellPhase>('title');
   const [selectedRegion, setSelectedRegion] = useState<number>(() => {
     const unlocked = Object.values(player.regionProgress)
@@ -80,6 +85,7 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
     try {
       const started = await startToeflSession({
         gameId: 'word-quest',
+        wordSet,
         regionIndex: regionIdx,
         levelIndex: levelIdx,
       });
@@ -130,9 +136,12 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
       coinsEarned: res.bonusCoins,
       subtitle: passed
         ? isBoss
-          ? `Region ${selectedRegion} Boss defeated! Next region unlocked.`
-          : `Level ${selectedLevel} cleared in ${activeRegionMeta?.topic}.`
-        : 'Score at least 65% accuracy with remaining hearts to clear this stage.',
+          ? t('toefl.wordQuest.passSubtitleBoss', { region: selectedRegion })
+          : t('toefl.wordQuest.passSubtitleLevel', {
+              level: selectedLevel,
+              topic: activeRegionMeta?.topic ?? '',
+            })
+        : t('toefl.wordQuest.failSubtitle'),
     });
     setPhase(passed ? 'victory' : 'gameover');
   };
@@ -188,8 +197,8 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
   return (
     <GameShell
       gameId="word-quest"
-      title="Word Quest · 18-Region Odyssey"
-      tagline="Journey across 18 curated academic provinces (100 words each). Master stages and defeat Regional Bosses to unlock new lands."
+      title={t('toefl.wordQuest.title')}
+      tagline={t('toefl.wordQuest.tagline')}
       phase={phase}
       themeId={player.activeTheme}
       soundMuted={soundMuted}
@@ -205,7 +214,13 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
       maxLives={selectedLevel === 5 ? 3 : 4}
       progressLabel={
         phase === 'playing' && activeRegionMeta
-          ? `Region ${selectedRegion}: ${activeRegionMeta.topic} · Level ${selectedLevel}/5 · Q${index + 1}/${questions.length}`
+          ? t('toefl.wordQuest.progressLabel', {
+              region: selectedRegion,
+              topic: activeRegionMeta.topic,
+              level: selectedLevel,
+              current: index + 1,
+              total: questions.length,
+            })
           : undefined
       }
       summary={summary}
@@ -216,10 +231,12 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
             <div className="flex items-center justify-between text-xs text-slate-400 mb-2.5">
               <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
                 <Compass className="w-4 h-4" />
-                Select Province (1–18)
+                {t('toefl.wordQuest.selectProvince')}
               </span>
               <span className="font-mono tabular-nums">
-                {Object.values(player.regionProgress).filter((r) => r.unlocked).length}/18 Unlocked
+                {t('toefl.wordQuest.unlockedRatio', {
+                  unlocked: Object.values(player.regionProgress).filter((r) => r.unlocked).length,
+                })}
               </span>
             </div>
             <div className="grid grid-cols-6 gap-2">
@@ -244,7 +261,10 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
                         ? 'bg-white/5 hover:bg-white/15 text-white border-white/15 cursor-pointer'
                         : 'bg-slate-900/60 text-slate-600 border-white/5 cursor-not-allowed'
                     }`}
-                    title={`Region ${reg.regionIndex}: ${reg.topic}`}
+                    title={t('toefl.wordQuest.regionButtonTitle', {
+                      index: reg.regionIndex,
+                      topic: reg.topic,
+                    })}
                   >
                     <span>R{reg.regionIndex}</span>
                     {rp?.bossDefeated ? (
@@ -266,7 +286,10 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h4 className="text-sm font-bold text-white">
-                    Region {activeRegionMeta.regionIndex}: {activeRegionMeta.topic}
+                    {t('toefl.wordQuest.regionHeading', {
+                      index: activeRegionMeta.regionIndex,
+                      topic: activeRegionMeta.topic,
+                    })}
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">{activeRegionMeta.description}</p>
                 </div>
@@ -294,14 +317,18 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
                           : 'bg-slate-950/60 text-slate-600 border-white/5 cursor-not-allowed'
                       }`}
                     >
-                      <span>{isBoss ? 'BOSS' : `Lv ${lvl}`}</span>
+                      <span>
+                        {isBoss ? t('toefl.wordQuest.bossShort') : t('toefl.wordQuest.levelShort', { level: lvl })}
+                      </span>
                     </button>
                   );
                 })}
               </div>
             </div>
           )}
-          {loading && <p className="text-xs text-cyan-300 text-center">Generating adaptive stage…</p>}
+          {loading && (
+            <p className="text-xs text-cyan-300 text-center">{t('toefl.wordQuest.generatingStage')}</p>
+          )}
         </div>
       }
     >
@@ -311,7 +338,9 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs font-mono tabular-nums text-slate-400">
               <span>
-                {selectedLevel === 5 ? 'Regional Boss Encounter' : `Stage ${selectedLevel} Challenge`}
+                {selectedLevel === 5
+                  ? t('toefl.wordQuest.bossEncounter')
+                  : t('toefl.wordQuest.stageChallenge', { level: selectedLevel })}
               </span>
               <span>
                 {index + 1} / {questions.length}
@@ -329,7 +358,11 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
           <div className="rounded-3xl bg-slate-900/90 border border-white/15 p-6 sm:p-8 shadow-2xl space-y-5">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-mono uppercase tracking-wider text-cyan-300">
-                {currentQuestion.dimension} challenge
+                {t('toefl.wordQuest.dimensionChallenge', {
+                  dimension: t(`toefl.analytics.dimensions.${currentQuestion.dimension}`, {
+                    defaultValue: currentQuestion.dimension,
+                  }),
+                })}
               </span>
               <button
                 type="button"
@@ -337,7 +370,7 @@ export const WordQuestGame: React.FC<ToeflGameProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 min-h-10 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer"
               >
                 <Volume2 className="w-4 h-4 text-cyan-300" />
-                Listen ({currentQuestion.ipa})
+                {t('toefl.wordQuest.listenBtn', { ipa: currentQuestion.ipa })}
               </button>
             </div>
 

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Check,
   CheckCircle2,
   Clock,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { ToeflImportReport } from '../types/toefl';
 import type {
+  AdminFunnelAnalyticsResponse,
   AdminPromoCodesResponse,
   AdminUserRow,
   AdminUsersAnalyticsResponse,
@@ -54,7 +56,10 @@ import {
   getTierDisplayLabel,
   type BillingPeriod,
   type PaidSubscriptionTier,
+  type SubscriptionTier,
 } from '../utils/pricing';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
 
 type StaffRoleChoice = 'user' | 'manager' | 'admin';
 
@@ -95,10 +100,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onComplaintUpdated,
   onSettingsUpdated,
 }) => {
+  const { t, i18n } = useTranslation();
+  const intlLocale = getIntlLocale(i18n.language);
   const [activeTab, setActiveTab] = useState<
     | 'users'
     | 'staff'
     | 'promos'
+    | 'funnel'
     | 'tasks'
     | 'mocks'
     | 'speaking'
@@ -107,6 +115,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
     | 'toefl-vocab'
     | 'settings'
   >('users');
+  const [funnelDays, setFunnelDays] = useState<7 | 30 | 90 | 365>(30);
+  const [funnelData, setFunnelData] = useState<AdminFunnelAnalyticsResponse | null>(null);
+  const [loadingFunnel, setLoadingFunnel] = useState(false);
+  const [funnelError, setFunnelError] = useState<string | null>(null);
   const [usersAnalytics, setUsersAnalytics] = useState<AdminUsersAnalyticsResponse | null>(null);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -208,6 +220,37 @@ export const AdminView: React.FC<AdminViewProps> = ({
       successRate: number;
     };
   } | null>(null);
+  const [systemHealth, setSystemHealth] = useState<{
+    readiness: {
+      status: 'ok' | 'degraded';
+      timestamp: string;
+      uptimeSec: number;
+      checks: {
+        database: { ok: boolean; latencyMs: number; error?: string };
+        geminiConfigured: boolean;
+        audioStorageDriver: string;
+      };
+    };
+    metrics: {
+      uptimeSec: number;
+      requests: {
+        total: number;
+        status2xx: number;
+        status4xx: number;
+        status5xx: number;
+        avgLatencyMs: number;
+      };
+      aiErrors: number;
+      memoryMb: { rss: number; heapUsed: number };
+      recentAlerts: Array<{
+        id: string;
+        severity: 'warning' | 'critical';
+        code: string;
+        message: string;
+        createdAt: string;
+      }>;
+    };
+  } | null>(null);
 
   const loadToeflSummary = async () => {
     try {
@@ -269,7 +312,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         await loadToeflSummary();
       }
     } catch (err) {
-      setToeflError(err instanceof Error ? err.message : 'Ошибка загрузки файла');
+      setToeflError(err instanceof Error ? err.message : t('admin.errFileUpload'));
     } finally {
       setToeflImporting(false);
     }
@@ -278,9 +321,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const loadCalibrationAndUsage = async () => {
     setLoadingCal(true);
     try {
-      const [calRes, usageRes] = await Promise.all([
+      const [calRes, usageRes, healthRes] = await Promise.all([
         authorizedFetch('/api/calibration/run'),
         authorizedFetch('/api/ai/usage'),
+        authorizedFetch('/api/admin/system-health'),
       ]);
       if (calRes.ok) {
         const calData = await calRes.json();
@@ -289,6 +333,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
       if (usageRes.ok) {
         const usageData = await usageRes.json();
         setAiUsage(usageData);
+      }
+      if (healthRes.ok) {
+        const healthData = await healthRes.json();
+        setSystemHealth(healthData);
       }
     } finally {
       setLoadingCal(false);
@@ -308,12 +356,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
       const res = await authorizedFetch('/api/admin/users');
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось загрузить аналитику пользователей.');
+        throw new Error(data.error || t('admin.errLoadUsers'));
       }
       setUsersAnalytics(data as AdminUsersAnalyticsResponse);
     } catch (err) {
       setUsersError(
-        err instanceof Error ? err.message : 'Ошибка загрузки списка пользователей.'
+        err instanceof Error ? err.message : t('admin.errLoadUsers')
       );
     } finally {
       setLoadingUsers(false);
@@ -333,11 +381,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
       const res = await authorizedFetch('/api/admin/promo-codes');
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось загрузить промокоды.');
+        throw new Error(data.error || t('admin.errLoadPromos'));
       }
       setPromoData(data as AdminPromoCodesResponse);
     } catch (err) {
-      setPromoError(err instanceof Error ? err.message : 'Ошибка загрузки промокодов.');
+      setPromoError(err instanceof Error ? err.message : t('admin.errLoadPromos'));
     } finally {
       setLoadingPromos(false);
     }
@@ -348,6 +396,29 @@ export const AdminView: React.FC<AdminViewProps> = ({
       void loadPromoCodes();
     }
   }, [activeTab, promoData, loadingPromos, promoError]);
+
+  const loadFunnelAnalytics = async (days = funnelDays) => {
+    setLoadingFunnel(true);
+    setFunnelError(null);
+    try {
+      const res = await authorizedFetch(`/api/admin/funnel?days=${days}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || t('admin.errLoadFunnel'));
+      }
+      setFunnelData(data as AdminFunnelAnalyticsResponse);
+    } catch (err) {
+      setFunnelError(err instanceof Error ? err.message : t('admin.errLoadFunnel'));
+    } finally {
+      setLoadingFunnel(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'funnel' && !funnelData && !loadingFunnel && !funnelError) {
+      void loadFunnelAnalytics(funnelDays);
+    }
+  }, [activeTab, funnelData, loadingFunnel, funnelError, funnelDays]);
 
   const handleGenerateRandomPromo = () => {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -391,21 +462,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось создать промокод.');
+        throw new Error(data.error || t('admin.errCreatePromo'));
       }
       if (data.data) setPromoData(data.data);
       else await loadPromoCodes();
 
       setPromoBanner(
-        `Промокод ${data.promo?.code ?? ''} создан (${getTierDisplayLabel(promoTier)} · ${getPeriodDisplayLabel(
-          effectivePeriod,
-          promoDays
-        )}).`
+        t('admin.promoCreatedBanner', {
+          code: data.promo?.code ?? '',
+          tier: getTierDisplayLabel(promoTier),
+          period: getPeriodDisplayLabel(effectivePeriod, promoDays),
+        })
       );
       setPromoCodeInput('');
       setPromoNote('');
     } catch (err) {
-      setPromoError(err instanceof Error ? err.message : 'Ошибка создания промокода.');
+      setPromoError(err instanceof Error ? err.message : t('admin.errCreatePromo'));
     } finally {
       setPromoBusy(false);
     }
@@ -422,12 +494,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
       });
       const data = (await res.json()) as { data?: AdminPromoCodesResponse; error?: string };
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось обновить статус промокода.');
+        throw new Error(data.error || t('admin.errTogglePromo'));
       }
       if (data.data) setPromoData(data.data);
       else await loadPromoCodes();
     } catch (err) {
-      setPromoError(err instanceof Error ? err.message : 'Ошибка изменения статуса промокода.');
+      setPromoError(err instanceof Error ? err.message : t('admin.errTogglePromo'));
     } finally {
       setTogglingPromoId(null);
     }
@@ -442,12 +514,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
       });
       const data = (await res.json()) as { data?: AdminPromoCodesResponse; error?: string };
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось удалить промокод.');
+        throw new Error(data.error || t('admin.errDeletePromo'));
       }
       if (data.data) setPromoData(data.data);
       else await loadPromoCodes();
     } catch (err) {
-      setPromoError(err instanceof Error ? err.message : 'Ошибка удаления промокода.');
+      setPromoError(err instanceof Error ? err.message : t('admin.errDeletePromo'));
     } finally {
       setDeletingPromoId(null);
     }
@@ -461,7 +533,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         setCopiedPromoId((prev) => (prev === promo.id ? null : prev));
       }, 1800);
     } catch {
-      setPromoBanner(`Скопируйте промокод вручную: ${promo.code}`);
+      setPromoBanner(t('admin.copyManualBanner', { code: promo.code }));
     }
   };
 
@@ -488,11 +560,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const q = userSearch.trim().toLowerCase();
     if (!q) return usersAnalytics.users;
     return usersAnalytics.users.filter((u) => {
-      const countryName = getCountryConfig(u.countryCode).countryNameRu;
-      const hay = `${u.displayName ?? ''} ${u.email} ${u.countryCode} ${countryName} ${u.currencyCode} ${u.role} ${u.subscription.tier}`.toLowerCase();
+      const cfg = getCountryConfig(u.countryCode);
+      const localizedCountry = t(`pricing.countries.${u.countryCode}`, {
+        defaultValue: cfg.countryNameEn,
+      });
+      const hay = `${u.displayName ?? ''} ${u.email} ${u.countryCode} ${localizedCountry} ${cfg.countryNameRu} ${cfg.countryNameEn} ${u.currencyCode} ${u.role} ${u.subscription.tier}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [usersAnalytics, userSearch]);
+  }, [usersAnalytics, userSearch, t]);
 
   const handleOpenGiftModal = (targetUser: AdminUserRow) => {
     setGiftTarget(targetUser);
@@ -520,18 +595,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось подарить подписку.');
+        throw new Error(data.error || t('admin.errGiftVip'));
       }
       setGiftBanner(
-        `Подарок VIP (${getTierDisplayLabel(giftTier)} · ${getPeriodDisplayLabel(
-          giftPeriod,
-          giftDays
-        )}) успешно отправлен пользователю ${giftTarget.email}.`
+        t('admin.giftSentBanner', {
+          tier: getTierDisplayLabel(giftTier),
+          period: getPeriodDisplayLabel(giftPeriod, giftDays),
+          email: giftTarget.email,
+        })
       );
       setGiftTarget(null);
       await loadUsersAnalytics();
     } catch (err) {
-      setUsersError(err instanceof Error ? err.message : 'Ошибка отправки подарка VIP.');
+      setUsersError(err instanceof Error ? err.message : t('admin.errGiftVip'));
     } finally {
       setGiftBusy(false);
     }
@@ -546,11 +622,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось отменить подписку.');
+        throw new Error(data.error || t('admin.errRevokeVip'));
       }
       await loadUsersAnalytics();
     } catch (err) {
-      setUsersError(err instanceof Error ? err.message : 'Ошибка отмены подписки.');
+      setUsersError(err instanceof Error ? err.message : t('admin.errRevokeVip'));
     } finally {
       setRevokingUserId(null);
     }
@@ -576,14 +652,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось обновить права доступа.');
+        throw new Error(data.error || t('admin.errStaffUpdate'));
       }
       setStaffFeedback({
         ok: true,
         text:
           roleInput === 'user'
-            ? `Права персонала для ${emailInput.trim()} сняты.`
-            : `Роль «${roleInput === 'admin' ? 'Администратор' : 'Менеджер'}» назначена для ${emailInput.trim()}.`,
+            ? t('admin.roleRevokedMsg', { email: emailInput.trim() })
+            : t('admin.roleAssignedMsg', {
+                role: roleInput === 'admin' ? t('admin.roleNameAdmin') : t('admin.roleNameManager'),
+                email: emailInput.trim(),
+              }),
       });
       setStaffEmail('');
       setStaffNote('');
@@ -591,7 +670,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     } catch (err) {
       setStaffFeedback({
         ok: false,
-        text: err instanceof Error ? err.message : 'Ошибка назначения роли.',
+        text: err instanceof Error ? err.message : t('admin.errStaffUpdate'),
       });
     } finally {
       setStaffBusy(false);
@@ -601,7 +680,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const handleImageFile = (file: File | undefined) => {
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
-      setTaskError('Размер изображения не должен превышать 5 МБ.');
+      setTaskError(t('admin.errImageSize'));
       return;
     }
     const reader = new FileReader();
@@ -615,7 +694,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     e.preventDefault();
     setTaskError(null);
     if (!title.trim() || !promptText.trim()) {
-      setTaskError('Заполните название и текст задания.');
+      setTaskError(t('admin.errTaskFields'));
       return;
     }
     const res = await authorizedFetch('/api/tasks', {
@@ -635,7 +714,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     });
     const data = await res.json();
     if (!res.ok) {
-      setTaskError(data.error || 'Ошибка создания задания.');
+      setTaskError(data.error || t('admin.errCreateTask'));
       return;
     }
     onTaskCreated(data as WritingTask);
@@ -715,38 +794,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const openComplaintsCount = complaints.filter((c) => c.status === 'open').length;
 
   return (
-    <div className="max-w-[1240px] mx-auto px-6 py-10 space-y-8">
+    <div className="max-w-[1240px] mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-8">
       <div>
         <p className="text-xs font-medium text-slate-500">
-          Управление библиотекой · Mock Tests · Настройки ИИ · Жалобы
+          {t('admin.kicker')}
         </p>
         <h1 className="text-3xl font-semibold text-slate-900 mt-1">
-          Административная панель
+          {t('admin.heading')}
         </h1>
       </div>
 
       {/* Aggregated Platform Stats (Section 19) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Заданий в базе</p>
+          <p className="text-xs text-slate-500">{t('admin.statTasks')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {tasks.length}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Mock Tests</p>
+          <p className="text-xs text-slate-500">{t('admin.statMocks')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {mockTests.length}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Средний Band (по работам)</p>
+          <p className="text-xs text-slate-500">{t('admin.statAvgBand')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {avgBand}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Открытых жалоб на ИИ</p>
+          <p className="text-xs text-slate-500">{t('admin.statOpenComplaints')}</p>
           <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {openComplaintsCount}
           </p>
@@ -760,39 +839,42 @@ export const AdminView: React.FC<AdminViewProps> = ({
             {
               id: 'users',
               label: usersAnalytics
-                ? `Юзеры, страны и подарки (${usersAnalytics.totalUsers})`
-                : 'Юзеры, страны и подарки',
+                ? t('admin.tabs.usersCount', { count: usersAnalytics.totalUsers })
+                : t('admin.tabs.users'),
             },
             {
               id: 'staff',
               label: usersAnalytics
-                ? `Админы и менеджеры (${usersAnalytics.adminUsersCount + usersAnalytics.managerUsersCount})`
-                : 'Админы и менеджеры',
+                ? t('admin.tabs.staffCount', {
+                    count: usersAnalytics.adminUsersCount + usersAnalytics.managerUsersCount,
+                  })
+                : t('admin.tabs.staff'),
             },
             {
               id: 'promos',
               label: promoData
-                ? `Промокоды VIP (${promoData.activeCodesCount})`
-                : 'Промокоды VIP',
+                ? t('admin.tabs.promosCount', { count: promoData.activeCodesCount })
+                : t('admin.tabs.promos'),
             },
-            { id: 'tasks', label: 'Writing задания' },
-            { id: 'mocks', label: 'Writing Mock Tests' },
-            { id: 'speaking', label: `Speaking (${speakingTopics.length})` },
-            { id: 'complaints', label: `Жалобы на ИИ (${openComplaintsCount})` },
-            { id: 'calibration', label: 'Калибровка и AI Мониторинг' },
-            { id: 'toefl-vocab', label: 'TOEFL 1,800 Словарь' },
-            { id: 'settings', label: 'Настройки проверки' },
+            { id: 'funnel', label: t('admin.tabs.funnel') },
+            { id: 'tasks', label: t('admin.tabs.tasks') },
+            { id: 'mocks', label: t('admin.tabs.mocks') },
+            { id: 'speaking', label: t('admin.tabs.speaking', { count: speakingTopics.length }) },
+            { id: 'complaints', label: t('admin.tabs.complaints', { count: openComplaintsCount }) },
+            { id: 'calibration', label: t('admin.tabs.calibration') },
+            { id: 'toefl-vocab', label: t('admin.tabs.toeflVocab') },
+            { id: 'settings', label: t('admin.tabs.settings') },
           ] as const
-        ).map((t) => (
+        ).map((tabItem) => (
           <button
-            key={t.id}
+            key={tabItem.id}
             type="button"
-            onClick={() => setActiveTab(t.id)}
+            onClick={() => setActiveTab(tabItem.id)}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
-              activeTab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+              activeTab === tabItem.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
             }`}
           >
-            {t.label}
+            {tabItem.label}
           </button>
         ))}
       </div>
@@ -802,10 +884,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">
-                Пользователи, география, тарифы и подарки VIP
+                {t('admin.usersHeading')}
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Статистика регистраций по странам и валютам, активные тарифы и мгновенная выдача бесплатной VIP-подписки любому студенту.
+                {t('admin.usersSub')}
               </p>
             </div>
             <button
@@ -815,7 +897,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingUsers ? 'animate-spin' : ''}`} />
-              Обновить данные
+              {t('admin.refreshDataBtn')}
             </button>
           </div>
 
@@ -844,7 +926,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {loadingUsers && !usersAnalytics ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
-              Загружаем статистику пользователей…
+              {t('admin.loadingUsers')}
             </div>
           ) : usersAnalytics ? (
             <>
@@ -852,7 +934,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>Всего пользователей</span>
+                    <span>{t('admin.kpiTotalUsers')}</span>
                     <Users className="w-4 h-4 text-slate-400" />
                   </div>
                   <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
@@ -861,8 +943,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>С активным VIP</span>
-                    <Crown className="w-4 h-4 text-[#FF4B3A]" />
+                    <span>{t('admin.kpiActiveVip')}</span>
+                    <Crown className="w-4 h-4 text-amber-700" />
                   </div>
                   <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
                     {usersAnalytics.vipUsersCount}
@@ -870,7 +952,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>Подаренных VIP</span>
+                    <span>{t('admin.kpiGiftedVip')}</span>
                     <Gift className="w-4 h-4 text-emerald-700" />
                   </div>
                   <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
@@ -879,7 +961,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-5">
                   <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>Админы и менеджеры</span>
+                    <span>{t('admin.kpiStaff')}</span>
                     <Shield className="w-4 h-4 text-blue-700" />
                   </div>
                   <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
@@ -894,15 +976,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                       <Globe2 className="w-4 h-4 text-blue-700" />
-                      Страны и валюты пользователей
+                      {t('admin.countriesTitle')}
                     </h3>
                     <span className="text-xs font-mono tabular-nums text-slate-500">
-                      Стран: {usersAnalytics.byCountry.length}
+                      {t('admin.countriesCount', { count: usersAnalytics.byCountry.length })}
                     </span>
                   </div>
 
                   {usersAnalytics.byCountry.length === 0 ? (
-                    <p className="text-xs text-slate-500">Данных по странам пока нет.</p>
+                    <p className="text-xs text-slate-500">{t('admin.noCountryData')}</p>
                   ) : (
                     <div className="space-y-3">
                       {usersAnalytics.byCountry.map((row) => {
@@ -910,15 +992,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           usersAnalytics.totalUsers > 0
                             ? Math.round((row.count / usersAnalytics.totalUsers) * 100)
                             : 0;
+                        const localizedCountryName = t(`pricing.countries.${row.countryCode}`, {
+                          defaultValue: row.countryNameRu,
+                        });
                         return (
                           <div key={`${row.countryCode}-${row.currencyCode}`} className="space-y-1.5">
                             <div className="flex items-center justify-between gap-2 text-xs">
                               <span className="font-medium text-slate-900">
-                                {row.countryCode} · {row.countryNameRu}{' '}
+                                {row.countryCode} · {localizedCountryName}{' '}
                                 <span className="text-slate-500 font-mono">({row.currencyCode})</span>
                               </span>
                               <span className="font-mono tabular-nums text-slate-700">
-                                {row.count} чел. · VIP: {row.vipCount} ({pct}%)
+                                {t('admin.countryRowMeta', {
+                                  count: row.count,
+                                  vip: row.vipCount,
+                                  pct,
+                                })}
                               </span>
                             </div>
                             <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -937,16 +1026,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                      <Crown className="w-4 h-4 text-[#FF4B3A]" />
-                      Распределение по тарифам
+                      <Crown className="w-4 h-4 text-amber-700" />
+                      {t('admin.tariffsTitle')}
                     </h3>
                     <span className="text-xs font-mono tabular-nums text-slate-500">
-                      Тарифов: {usersAnalytics.byTariff.length}
+                      {t('admin.tariffsCount', { count: usersAnalytics.byTariff.length })}
                     </span>
                   </div>
 
                   {usersAnalytics.byTariff.length === 0 ? (
-                    <p className="text-xs text-slate-500">Пользователей пока нет.</p>
+                    <p className="text-xs text-slate-500">{t('admin.noUsersYet')}</p>
                   ) : (
                     <div className="space-y-3">
                       {usersAnalytics.byTariff.map((row) => {
@@ -954,18 +1043,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           usersAnalytics.totalUsers > 0
                             ? Math.round((row.count / usersAnalytics.totalUsers) * 100)
                             : 0;
+                        const tierLabel =
+                          row.tierKey === 'admin_free'
+                            ? t('admin.tierAdminFree')
+                            : row.tierKey === 'free' ||
+                              row.tierKey === 'sprint' ||
+                              row.tierKey === 'standard' ||
+                              row.tierKey === 'pro'
+                            ? getTierDisplayLabel(row.tierKey as SubscriptionTier)
+                            : row.labelRu;
                         return (
                           <div key={row.tierKey} className="space-y-1.5">
                             <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="font-medium text-slate-900">{row.labelRu}</span>
+                              <span className="font-medium text-slate-900">{tierLabel}</span>
                               <span className="font-mono tabular-nums text-slate-700">
-                                {row.count} чел. ({pct}%)
+                                {t('admin.tariffRowCount', { count: row.count, pct })}
                               </span>
                             </div>
                             <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
                               <div
                                 className={`h-full rounded-full transition-all ${
-                                  row.tierKey === 'free' ? 'bg-slate-400' : 'bg-[#FF4B3A]'
+                                  row.tierKey === 'free' ? 'bg-slate-400' : 'bg-amber-500'
                                 }`}
                                 style={{ width: `${Math.max(4, pct)}%` }}
                               />
@@ -982,7 +1080,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <h3 className="text-base font-semibold text-slate-900">
-                    Все аккаунты ({filteredUsers.length})
+                    {t('admin.allAccountsTitle', { count: filteredUsers.length })}
                   </h3>
                   <div className="relative w-full sm:w-80">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -990,7 +1088,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       type="text"
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Поиск по имени, email, стране или тарифу…"
+                      placeholder={t('admin.userSearchPlaceholder')}
                       className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-slate-400"
                     />
                   </div>
@@ -1000,11 +1098,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <table className="w-full text-xs border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                        <th className="text-left py-2.5 px-4 font-semibold">Пользователь</th>
-                        <th className="text-left py-2.5 px-4 font-semibold">Страна · Валюта</th>
-                        <th className="text-left py-2.5 px-4 font-semibold">Роль</th>
-                        <th className="text-left py-2.5 px-4 font-semibold">Текущий тариф</th>
-                        <th className="text-right py-2.5 px-4 font-semibold">Подарок / Управление</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">{t('admin.colUser')}</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">{t('admin.colCountryCurrency')}</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">{t('admin.colRole')}</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">{t('admin.colCurrentPlan')}</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">{t('admin.colActions')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1012,7 +1110,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         const sub = u.subscription;
                         const hasPaidOrGift =
                           sub.tier !== 'free' && (sub.status === 'active' || sub.status === 'gifted');
-                        const countryNameRu = getCountryConfig(u.countryCode).countryNameRu;
+                        const cfg = getCountryConfig(u.countryCode);
+                        const countryName = t(`pricing.countries.${u.countryCode}`, {
+                          defaultValue: cfg.countryNameEn,
+                        });
                         const displayName = u.displayName || u.email.split('@')[0];
                         return (
                           <tr key={u.id} className="border-b border-slate-100 last:border-0">
@@ -1022,35 +1123,35 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </td>
                             <td className="py-3 px-4 whitespace-nowrap">
                               <span className="font-medium text-slate-800">
-                                {u.countryCode} · {countryNameRu}
+                                {u.countryCode} · {countryName}
                               </span>
                               <span className="block text-[11px] font-mono text-slate-500">
-                                Валюта: {u.currencyCode}
+                                {t('admin.currencyLine', { currency: u.currencyCode })}
                               </span>
                             </td>
                             <td className="py-3 px-4 whitespace-nowrap">
                               {u.role === 'admin' ? (
-                                <span className="inline-flex items-center gap-1 font-semibold text-[#FF4B3A]">
+                                <span className="inline-flex items-center gap-1 font-semibold text-[var(--color-action-text)]">
                                   <Shield className="w-3.5 h-3.5" />
-                                  {u.isPrimaryAdmin ? 'Единственный админ' : 'Админ'}
+                                  {u.isPrimaryAdmin ? t('admin.rolePrimaryAdmin') : t('admin.roleAdmin')}
                                 </span>
                               ) : u.role === 'manager' ? (
                                 <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
                                   <Shield className="w-3.5 h-3.5" />
-                                  Менеджер
+                                  {t('admin.roleManager')}
                                 </span>
                               ) : (
-                                <span className="text-slate-600">Пользователь</span>
+                                <span className="text-slate-600">{t('admin.roleUser')}</span>
                               )}
                             </td>
                             <td className="py-3 px-4">
                               {u.role === 'admin' || u.role === 'manager' ? (
                                 <div>
                                   <p className="font-semibold text-emerald-700">
-                                    Полный VIP бесплатно
+                                    {t('admin.staffFreeVip')}
                                   </p>
                                   <p className="text-[11px] text-slate-500">
-                                    Без оплаты · Доступ персонала
+                                    {t('admin.staffFreeVipSub')}
                                   </p>
                                 </div>
                               ) : hasPaidOrGift ? (
@@ -1061,9 +1162,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   </p>
                                   <p className="text-[11px] text-emerald-700 font-mono tabular-nums">
                                     {sub.status === 'gifted'
-                                      ? `Подарок от ${sub.giftedByEmail || 'админа'} · `
+                                      ? t('admin.giftedByPrefix', {
+                                          email: sub.giftedByEmail || t('admin.adminFallback'),
+                                        })
                                       : ''}
-                                    осталось {sub.daysLeft ?? 0} дн.
+                                    {t('admin.daysLeft', { days: sub.daysLeft ?? 0 })}
                                   </p>
                                   {sub.giftNote && (
                                     <p className="text-[11px] text-slate-500 italic">
@@ -1072,7 +1175,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-slate-500">Free (базовый доступ)</span>
+                                <span className="text-slate-500">{t('admin.freeBasicAccess')}</span>
                               )}
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1082,18 +1185,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   onClick={() => handleOpenGiftModal(u)}
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
                                 >
-                                  <Gift className="w-3.5 h-3.5 text-[#FF4B3A]" />
-                                  Подарить VIP
+                                  <Gift className="w-3.5 h-3.5 text-amber-400" />
+                                  {t('admin.giftVipBtn')}
                                 </button>
                                 {hasPaidOrGift && (
                                   <button
                                     type="button"
                                     disabled={revokingUserId === u.id}
                                     onClick={() => void handleRevokeVip(u.id)}
-                                    title="Отозвать подписку"
+                                    title={t('admin.revokeVipTitle')}
                                     className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer disabled:opacity-50"
                                   >
-                                    {revokingUserId === u.id ? '…' : 'Снять'}
+                                    {revokingUserId === u.id ? t('admin.revokingShort') : t('admin.revokeBtn')}
                                   </button>
                                 )}
                               </div>
@@ -1104,7 +1207,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       {filteredUsers.length === 0 && (
                         <tr>
                           <td colSpan={5} className="py-8 text-center text-slate-500">
-                            Пользователи по вашему запросу не найдены.
+                            {t('admin.noUsersMatch')}
                           </td>
                         </tr>
                       )}
@@ -1129,10 +1232,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-blue-700" />
-                Назначить админа или менеджера
+                {t('admin.staffFormTitle')}
               </h2>
               <p className="text-xs text-slate-500">
-                Укажите Google email сотрудника — если он ещё не входил, роль применится автоматически при первом входе.
+                {t('admin.staffFormDesc')}
               </p>
             </div>
 
@@ -1150,7 +1253,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Google Email
+                {t('admin.emailLabel')}
               </label>
               <input
                 type="email"
@@ -1164,38 +1267,40 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Роль доступа
+                {t('admin.accessRoleLabel')}
               </label>
               <select
                 value={staffRole}
                 onChange={(e) => setStaffRole(e.target.value as StaffRoleChoice)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
               >
-                <option value="manager">Менеджер (бесплатный VIP + жалобы, без Админ-панели)</option>
-                <option value="admin">Администратор (полная Админ-панель + подарки + VIP)</option>
-                <option value="user">Обычный пользователь (снять права персонала)</option>
+                <option value="manager">{t('admin.roleOptManager')}</option>
+                <option value="admin">{t('admin.roleOptAdmin')}</option>
+                <option value="user">{t('admin.roleOptUser')}</option>
               </select>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Комментарий (необязательно)
+                {t('admin.noteOptionalLabel')}
               </label>
               <input
                 type="text"
                 value={staffNote}
                 onChange={(e) => setStaffNote(e.target.value)}
-                placeholder="Например: Куратор Writing / Партнёр"
+                placeholder={t('admin.notePlaceholder')}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
               />
             </div>
 
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
               <p>
-                <span className="font-semibold text-slate-800">Админ:</span> видит кнопку «Админ-панель», управляет юзерами, дарит VIP, добавляет команду и пользуется всеми VIP-функциями бесплатно.
+                <span className="font-semibold text-slate-800">{t('admin.adminPermHintBold')}</span>{' '}
+                {t('admin.adminPermHint')}
               </p>
               <p>
-                <span className="font-semibold text-slate-800">Менеджер:</span> получает бесплатный доступ ко всем VIP-функциям, но кнопка «Админ-панель» для него скрыта.
+                <span className="font-semibold text-slate-800">{t('admin.managerPermHintBold')}</span>{' '}
+                {t('admin.managerPermHint')}
               </p>
             </div>
 
@@ -1204,21 +1309,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
               disabled={staffBusy || !staffEmail.trim()}
               className="w-full py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
             >
-              {staffBusy ? 'Сохраняем…' : 'Сохранить роль сотрудника'}
+              {staffBusy ? t('admin.savingBtn') : t('admin.saveStaffRoleBtn')}
             </button>
           </form>
 
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-slate-900">
-                Команда админов и менеджеров
+                {t('admin.teamListTitle')}
               </h2>
               <button
                 type="button"
                 onClick={() => void loadUsersAnalytics()}
                 className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
               >
-                Обновить
+                {t('admin.refreshBtn')}
               </button>
             </div>
 
@@ -1240,18 +1345,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           />
                           <span>{u.displayName || u.email.split('@')[0]}</span>
                           <span className="text-xs font-medium text-slate-500">
-                            · {u.role === 'admin' ? 'Админ' : 'Менеджер'}
+                            · {u.role === 'admin' ? t('admin.roleAdmin') : t('admin.roleManager')}
                           </span>
                         </div>
                         <p className="text-xs text-slate-600 mt-0.5">{u.email}</p>
                         <p className="text-[11px] text-emerald-700 mt-1">
-                          Все VIP-функции открыты бесплатно
+                          {t('admin.staffFreeVip')}
                         </p>
                       </div>
 
                       {u.isPrimaryAdmin ? (
                         <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-                          Последний админ (сначала назначьте другого)
+                          {t('admin.primaryAdminLock')}
                         </span>
                       ) : (
                         <div className="flex items-center gap-2 shrink-0">
@@ -1266,7 +1371,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             }
                             className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                           >
-                            {u.role === 'admin' ? 'Сделать менеджером' : 'Сделать админом'}
+                            {u.role === 'admin' ? t('admin.makeManagerBtn') : t('admin.makeAdminBtn')}
                           </button>
                           <button
                             type="button"
@@ -1274,7 +1379,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             onClick={() => void handleAssignStaff(u.email, 'user')}
                             className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
                           >
-                            Убрать права
+                            {t('admin.removeAccessBtn')}
                           </button>
                         </div>
                       )}
@@ -1284,7 +1389,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 {usersAnalytics.staffAssignments.length > 0 && (
                   <div className="pt-4 border-t border-slate-100 space-y-2">
                     <p className="text-xs font-semibold text-slate-700">
-                      Список назначений по Email (включая ещё не вошедших)
+                      {t('admin.staffAssignmentsTitle')}
                     </p>
                     <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
                       {usersAnalytics.staffAssignments.map((sa) => (
@@ -1296,7 +1401,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               <span className="font-semibold text-slate-900">{sa.email}</span>
                               <span className="text-slate-500">
                                 {' '}
-                                · {sa.role === 'admin' ? 'Админ' : 'Менеджер'}
+                                · {sa.role === 'admin' ? t('admin.roleAdmin') : t('admin.roleManager')}
                               </span>
                               {sa.note && <span className="text-slate-500"> · {sa.note}</span>}
                             </div>
@@ -1306,7 +1411,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               onClick={() => void handleAssignStaff(sa.email, 'user')}
                               className="text-red-700 hover:underline font-medium cursor-pointer"
                             >
-                              Удалить
+                              {t('admin.removeAssignmentBtn')}
                             </button>
                           </div>
                         ))}
@@ -1315,7 +1420,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 )}
               </div>
             ) : (
-              <p className="text-xs text-slate-500">Загрузка команды…</p>
+              <p className="text-xs text-slate-500">{t('admin.loadingTeam')}</p>
             )}
           </div>
         </div>
@@ -1326,10 +1431,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">
-                Промокоды для быстрой активации VIP
+                {t('admin.promosHeading')}
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Создавайте одноразовые или многоразовые промокоды с выбором тарифа и срока — студенты активируют VIP в 1 клик на странице тарифов.
+                {t('admin.promosSub')}
               </p>
             </div>
             <button
@@ -1339,7 +1444,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingPromos ? 'animate-spin' : ''}`} />
-              Обновить промокоды
+              {t('admin.refreshPromosBtn')}
             </button>
           </div>
 
@@ -1352,6 +1457,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPromoBanner(null)}
+                aria-label={t('admin.closePromoNoticeAria')}
                 className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1369,7 +1475,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white border border-slate-200 rounded-xl p-5">
               <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Всего промокодов</span>
+                <span>{t('admin.kpiTotalPromos')}</span>
                 <Ticket className="w-4 h-4 text-slate-400" />
               </div>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
@@ -1378,7 +1484,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-5">
               <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Активных сейчас</span>
+                <span>{t('admin.kpiActivePromos')}</span>
                 <CheckCircle2 className="w-4 h-4 text-emerald-700" />
               </div>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
@@ -1387,8 +1493,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-5">
               <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Всего активаций по кодам</span>
-                <Crown className="w-4 h-4 text-[#FF4B3A]" />
+                <span>{t('admin.kpiTotalRedemptions')}</span>
+                <Crown className="w-4 h-4 text-amber-700" />
               </div>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
                 {promoData ? promoData.totalRedemptionsCount : '—'}
@@ -1405,7 +1511,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                   <Plus className="w-4 h-4 text-[#FF4B3A]" />
-                  Создать промокод
+                  {t('admin.createPromoTitle')}
                 </h3>
                 <button
                   type="button"
@@ -1413,13 +1519,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Сгенерировать
+                  {t('admin.generateCodeBtn')}
                 </button>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Код (оставьте пустым для автогенерации)
+                  {t('admin.codeLabel')}
                 </label>
                 <input
                   type="text"
@@ -1434,7 +1540,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Тариф VIP
+                    {t('admin.tierVipLabel')}
                   </label>
                   <select
                     value={promoTier}
@@ -1446,16 +1552,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     }}
                     className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
                   >
-                    <option value="pro">VIP Pro</option>
-                    <option value="standard">VIP Стандарт</option>
-                    <option value="sprint">Экспресс до экзамена</option>
+                    <option value="pro">{t('admin.tierOptPro')}</option>
+                    <option value="standard">{t('admin.tierOptStandard')}</option>
+                    <option value="sprint">{t('admin.tierOptSprint')}</option>
                   </select>
                 </div>
 
                 {promoTier === 'sprint' ? (
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Дней до экзамена (1–30)
+                      {t('admin.daysToExamLabel')}
                     </label>
                     <input
                       type="number"
@@ -1471,16 +1577,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 ) : (
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Длительность
+                      {t('admin.durationLabel')}
                     </label>
                     <select
                       value={promoPeriod === 'days' ? 'month' : promoPeriod}
                       onChange={(e) => setPromoPeriod(e.target.value as BillingPeriod)}
                       className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
                     >
-                      <option value="week">На 1 неделю (7 дн.)</option>
-                      <option value="month">На 1 месяц (30 дн.)</option>
-                      <option value="year">На 1 год (365 дн.)</option>
+                      <option value="week">{t('admin.periodOptWeek')}</option>
+                      <option value="month">{t('admin.periodOptMonth')}</option>
+                      <option value="year">{t('admin.periodOptYear')}</option>
                     </select>
                   </div>
                 )}
@@ -1499,7 +1605,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {d} дн.
+                      {t('admin.daysChip', { days: d })}
                     </button>
                   ))}
                 </div>
@@ -1509,7 +1615,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-medium text-slate-700">
-                      Лимит активаций
+                      {t('admin.redemptionLimitLabel')}
                     </label>
                     <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
                       <input
@@ -1518,7 +1624,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         onChange={(e) => setPromoUnlimited(e.target.checked)}
                         className="accent-[#FF4B3A]"
                       />
-                      Безлимит
+                      {t('admin.unlimitedLabel')}
                     </label>
                   </div>
                   <input
@@ -1530,14 +1636,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onChange={(e) =>
                       setPromoMaxUses(Math.max(1, Math.min(100000, Number(e.target.value) || 1)))
                     }
-                    placeholder={promoUnlimited ? 'Не ограничено' : '25'}
+                    placeholder={promoUnlimited ? t('admin.unlimitedPlaceholder') : '25'}
                     className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg disabled:bg-slate-50 disabled:text-slate-400"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Действует до (необязательно)
+                    {t('admin.expiresAtLabel')}
                   </label>
                   <input
                     type="date"
@@ -1550,14 +1656,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Комментарий (необязательно)
+                  {t('admin.noteOptionalLabel')}
                 </label>
                 <input
                   type="text"
                   value={promoNote}
                   onChange={(e) => setPromoNote(e.target.value)}
                   maxLength={220}
-                  placeholder="Например: Для группы IELTS 7.5+ или розыгрыш"
+                  placeholder={t('admin.promoNotePlaceholder')}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
                 />
               </div>
@@ -1565,17 +1671,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="submit"
                 disabled={promoBusy}
-                className="w-full py-2.5 px-4 text-xs font-bold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 text-xs font-bold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
               >
                 {promoBusy ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Создаём промокод…
+                    {t('admin.creatingPromoBtn')}
                   </>
                 ) : (
                   <>
                     <Ticket className="w-4 h-4" />
-                    Создать промокод VIP
+                    {t('admin.createPromoBtn')}
                   </>
                 )}
               </button>
@@ -1590,7 +1696,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     type="text"
                     value={promoSearch}
                     onChange={(e) => setPromoSearch(e.target.value)}
-                    placeholder="Поиск по коду, тарифу или заметке…"
+                    placeholder={t('admin.promoSearchPlaceholder')}
                     className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg"
                   />
                 </div>
@@ -1598,9 +1704,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <div className="inline-flex p-0.5 bg-slate-100 rounded-lg text-xs">
                   {(
                     [
-                      { id: 'all', label: 'Все' },
-                      { id: 'active', label: 'Активные' },
-                      { id: 'inactive', label: 'Неактивные' },
+                      { id: 'all', label: t('admin.filterAll') },
+                      { id: 'active', label: t('admin.filterActive') },
+                      { id: 'inactive', label: t('admin.filterInactive') },
                     ] as const
                   ).map((f) => (
                     <button
@@ -1622,18 +1728,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {loadingPromos && !promoData ? (
                 <div className="py-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
-                  Загружаем промокоды…
+                  {t('admin.loadingPromos')}
                 </div>
               ) : filteredPromoCodes.length === 0 ? (
                 <div className="py-10 text-center space-y-2">
                   <Ticket className="w-7 h-7 text-slate-300 mx-auto" />
                   <p className="text-sm font-semibold text-slate-800">
                     {promoData && promoData.promoCodes.length > 0
-                      ? 'По фильтру ничего не найдено'
-                      : 'Промокодов пока нет'}
+                      ? t('admin.promosEmptyFilter')
+                      : t('admin.promosEmptyAll')}
                   </p>
                   <p className="text-xs text-slate-500">
-                    Создайте первый промокод слева и отправьте его студентам для мгновенной активации VIP.
+                    {t('admin.promosEmptyHint')}
                   </p>
                 </div>
               ) : (
@@ -1659,17 +1765,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               type="button"
                               onClick={() => void handleCopyPromoCode(promo)}
                               className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
-                              title="Скопировать код"
+                              title={t('admin.copyCodeTitle')}
                             >
                               {copiedPromoId === promo.id ? (
                                 <>
                                   <Check className="w-3.5 h-3.5 text-emerald-700" />
-                                  <span className="text-emerald-700">Скопировано</span>
+                                  <span className="text-emerald-700">{t('admin.copiedBtn')}</span>
                                 </>
                               ) : (
                                 <>
                                   <Copy className="w-3.5 h-3.5" />
-                                  <span>Копировать</span>
+                                  <span>{t('admin.copyBtn')}</span>
                                 </>
                               )}
                             </button>
@@ -1679,35 +1785,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             {isUsable ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                Активен
+                                {t('admin.statusActive')}
                               </span>
                             ) : !promo.isActive ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
                                 <PauseCircle className="w-3.5 h-3.5" />
-                                Отключён
+                                {t('admin.statusDisabled')}
                               </span>
                             ) : isExpired ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
                                 <Clock className="w-3.5 h-3.5" />
-                                Истёк
+                                {t('admin.statusExpired')}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700">
                                 <AlertTriangle className="w-3.5 h-3.5" />
-                                Лимит исчерпан
+                                {t('admin.statusExhausted')}
                               </span>
                             )}
                           </div>
 
                           <p className="text-xs text-slate-700 font-mono tabular-nums">
                             {getTierDisplayLabel(promo.tier)} ·{' '}
-                            {getPeriodDisplayLabel(promo.period, promo.durationDays)} · Использовано:{' '}
+                            {getPeriodDisplayLabel(promo.period, promo.durationDays)} ·{' '}
+                            {t('admin.usedCountLabel')}{' '}
                             <span className="font-semibold text-slate-900">
                               {promo.usedCount} / {promo.maxUses ?? '∞'}
                             </span>
                             {promo.expiresAt
-                              ? ` · До ${new Date(promo.expiresAt).toLocaleDateString('ru-RU')}`
-                              : ' · Бессрочный'}
+                              ? t('admin.untilDate', {
+                                  date: new Date(promo.expiresAt).toLocaleDateString(intlLocale),
+                                })
+                              : t('admin.noExpiry')}
                           </p>
 
                           {promo.note && (
@@ -1729,12 +1838,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             {promo.isActive ? (
                               <>
                                 <PauseCircle className="w-3.5 h-3.5" />
-                                Отключить
+                                {t('admin.disableBtn')}
                               </>
                             ) : (
                               <>
                                 <PlayCircle className="w-3.5 h-3.5" />
-                                Включить
+                                {t('admin.enableBtn')}
                               </>
                             )}
                           </button>
@@ -1743,7 +1852,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             type="button"
                             disabled={deletingPromoId === promo.id}
                             onClick={() => void handleDeletePromo(promo)}
-                            aria-label={`Удалить промокод ${promo.code}`}
+                            aria-label={t('admin.deletePromoAria', { code: promo.code })}
                             className="p-2 text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
                           >
                             {deletingPromoId === promo.id ? (
@@ -1769,13 +1878,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onSubmit={handleCreateLibraryTask}
             className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
           >
-            <h2 className="text-base font-semibold text-slate-900">Добавить задание в библиотеку</h2>
+            <h2 className="text-base font-semibold text-slate-900">{t('admin.createTaskTitle')}</h2>
             {taskError && <p className="text-xs text-red-700">{taskError}</p>}
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Название задания"
+              placeholder={t('admin.taskTitlePlaceholder')}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
             />
             <div className="grid grid-cols-2 gap-3">
@@ -1801,7 +1910,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 type="text"
                 value={taskType}
                 onChange={(e) => setTaskType(e.target.value as TaskTypeLabel)}
-                placeholder="Тип (напр. Bar Chart)"
+                placeholder={t('admin.typePlaceholder')}
                 className="px-3 py-2 text-sm border border-slate-200 rounded-lg"
               />
               <select
@@ -1818,14 +1927,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
               rows={4}
-              placeholder="Текст условия на английском..."
+              placeholder={t('admin.promptPlaceholder')}
               className="w-full p-3 text-sm border border-slate-200 rounded-lg"
             />
             {taskNumber === 1 && (
               <div>
                 {!imageUrl ? (
                   <label className="flex items-center gap-2 px-3 py-2 border border-dashed border-slate-300 rounded-lg text-xs text-slate-600 cursor-pointer hover:bg-slate-50">
-                    <ImagePlus className="w-4 h-4" /> Прикрепить схему/график
+                    <ImagePlus className="w-4 h-4" /> {t('admin.attachImageLabel')}
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -1835,7 +1944,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </label>
                 ) : (
                   <div className="flex items-center justify-between text-xs bg-slate-50 p-2 rounded-lg border border-slate-200">
-                    <span>Изображение прикреплено</span>
+                    <span>{t('admin.imageAttached')}</span>
                     <button type="button" onClick={() => setImageUrl('')} className="text-red-700 cursor-pointer">
                       <X className="w-4 h-4" />
                     </button>
@@ -1847,31 +1956,32 @@ export const AdminView: React.FC<AdminViewProps> = ({
               type="submit"
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Добавить в библиотеку
+              <Plus className="w-4 h-4" /> {t('admin.addToLibraryBtn')}
             </button>
           </form>
 
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-            {tasks.map((t) => (
+            {tasks.map((task) => (
               <div
-                key={t.id}
+                key={task.id}
                 className="px-5 py-3.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-4"
               >
                 <div className="min-w-0">
                   <p className="text-xs text-slate-500">
-                    {t.format === 'academic' ? 'Academic' : 'GT'} · Task {t.taskNumber} ·{' '}
-                    {t.taskType} · {t.difficulty} · {t.isCustom ? 'Личная' : 'Библиотека'}
+                    {task.format === 'academic' ? 'Academic' : 'GT'} · Task {task.taskNumber} ·{' '}
+                    {task.taskType} · {task.difficulty} ·{' '}
+                    {task.isCustom ? t('admin.taskCustomTag') : t('admin.taskLibraryTag')}
                   </p>
-                  <p className="text-sm font-medium text-slate-900 truncate">{t.title}</p>
+                  <p className="text-sm font-medium text-slate-900 truncate">{task.title}</p>
                 </div>
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await authorizedFetch(`/api/tasks/${t.id}`, { method: 'DELETE' });
-                    if (res.ok) onTaskDeleted(t.id);
+                    const res = await authorizedFetch(`/api/tasks/${task.id}`, { method: 'DELETE' });
+                    if (res.ok) onTaskDeleted(task.id);
                   }}
                   className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer shrink-0"
-                  aria-label="Удалить"
+                  aria-label={t('admin.deleteBtnAria')}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1887,12 +1997,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
             onSubmit={handleCreateMock}
             className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
           >
-            <h2 className="text-base font-semibold text-slate-900">Создать Mock Test</h2>
+            <h2 className="text-base font-semibold text-slate-900">{t('admin.createMockTitle')}</h2>
             <input
               type="text"
               value={mockTitle}
               onChange={(e) => setMockTitle(e.target.value)}
-              placeholder="Название Mock Test"
+              placeholder={t('admin.mockTitlePlaceholder')}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
             />
             <select
@@ -1900,8 +2010,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
               onChange={(e) => {
                 const next = e.target.value as IeltsFormat;
                 setMockFormat(next);
-                setTask1Id(tasks.find((t) => t.taskNumber === 1 && t.format === next)?.id ?? '');
-                setTask2Id(tasks.find((t) => t.taskNumber === 2 && t.format === next)?.id ?? '');
+                setTask1Id(tasks.find((task) => task.taskNumber === 1 && task.format === next)?.id ?? '');
+                setTask2Id(tasks.find((task) => task.taskNumber === 2 && task.format === next)?.id ?? '');
               }}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
@@ -1909,33 +2019,33 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <option value="general">General Training</option>
             </select>
             <div>
-              <label className="block text-xs text-slate-600 mb-1">Задание Task 1</label>
+              <label className="block text-xs text-slate-600 mb-1">{t('admin.task1SelectLabel')}</label>
               <select
                 value={task1Id}
                 onChange={(e) => setTask1Id(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
               >
                 {tasks
-                  .filter((t) => t.taskNumber === 1 && t.format === mockFormat)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
+                  .filter((task) => task.taskNumber === 1 && task.format === mockFormat)
+                  .map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.title}
                     </option>
                   ))}
               </select>
             </div>
             <div>
-              <label className="block text-xs text-slate-600 mb-1">Задание Task 2</label>
+              <label className="block text-xs text-slate-600 mb-1">{t('admin.task2SelectLabel')}</label>
               <select
                 value={task2Id}
                 onChange={(e) => setTask2Id(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
               >
                 {tasks
-                  .filter((t) => t.taskNumber === 2 && t.format === mockFormat)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
+                  .filter((task) => task.taskNumber === 2 && task.format === mockFormat)
+                  .map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.title}
                     </option>
                   ))}
               </select>
@@ -1944,14 +2054,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
               value={mockDesc}
               onChange={(e) => setMockDesc(e.target.value)}
               rows={2}
-              placeholder="Краткое описание теста"
+              placeholder={t('admin.mockDescPlaceholder')}
               className="w-full p-3 text-sm border border-slate-200 rounded-lg"
             />
             <button
               type="submit"
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Создать Mock Test
+              <Plus className="w-4 h-4" /> {t('admin.createMockBtn')}
             </button>
           </form>
 
@@ -1963,7 +2073,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
               >
                 <div>
                   <p className="text-xs text-slate-500">
-                    {m.format === 'academic' ? 'Academic' : 'General Training'} · {m.totalMinutes} мин
+                    {m.format === 'academic' ? 'Academic' : 'General Training'} ·{' '}
+                    {t('admin.minsShort', { mins: m.totalMinutes })}
                   </p>
                   <p className="text-sm font-semibold text-slate-900">{m.title}</p>
                   <p className="text-xs text-slate-600 mt-0.5">{m.description}</p>
@@ -1975,7 +2086,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     if (res.ok) onMockDeleted(m.id);
                   }}
                   className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer shrink-0"
-                  aria-label="Удалить Mock Test"
+                  aria-label={t('admin.deleteMockAria')}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -2009,12 +2120,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
             }}
             className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
           >
-            <h2 className="text-base font-semibold text-slate-900">Создать Speaking Mock Test</h2>
+            <h2 className="text-base font-semibold text-slate-900">{t('admin.createSpeakingTitle')}</h2>
             <input
               type="text"
               value={spkMockTitle}
               onChange={(e) => setSpkMockTitle(e.target.value)}
-              placeholder="Название Speaking Mock Test"
+              placeholder={t('admin.speakingMockTitlePlaceholder')}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
             />
             <select
@@ -2022,8 +2133,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
               onChange={(e) => setSpkP1Id(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              {speakingTopics.filter((t) => t.part === 1).map((t) => (
-                <option key={t.id} value={t.id}>Part 1: {t.title}</option>
+              {speakingTopics.filter((topic) => topic.part === 1).map((topic) => (
+                <option key={topic.id} value={topic.id}>
+                  {t('admin.partPrefix', { part: 1, title: topic.title })}
+                </option>
               ))}
             </select>
             <select
@@ -2031,8 +2144,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
               onChange={(e) => setSpkP2Id(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              {speakingTopics.filter((t) => t.part === 2).map((t) => (
-                <option key={t.id} value={t.id}>Part 2: {t.title}</option>
+              {speakingTopics.filter((topic) => topic.part === 2).map((topic) => (
+                <option key={topic.id} value={topic.id}>
+                  {t('admin.partPrefix', { part: 2, title: topic.title })}
+                </option>
               ))}
             </select>
             <select
@@ -2040,22 +2155,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
               onChange={(e) => setSpkP3Id(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              {speakingTopics.filter((t) => t.part === 3).map((t) => (
-                <option key={t.id} value={t.id}>Part 3: {t.title}</option>
+              {speakingTopics.filter((topic) => topic.part === 3).map((topic) => (
+                <option key={topic.id} value={topic.id}>
+                  {t('admin.partPrefix', { part: 3, title: topic.title })}
+                </option>
               ))}
             </select>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] rounded-lg hover:bg-[#e84232] cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-action)] rounded-lg hover:bg-[var(--color-action-hover)] cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Создать Speaking Mock
+              <Plus className="w-4 h-4" /> {t('admin.createMockSpeakingBtn')}
             </button>
           </form>
 
           <div className="lg:col-span-7 space-y-4">
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <p className="px-5 py-3 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-100">
-                Speaking Mock Tests ({speakingMockTests.length})
+                {t('admin.speakingMocksList', { count: speakingMockTests.length })}
               </p>
               {speakingMockTests.map((m) => (
                 <div
@@ -2064,7 +2181,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 >
                   <div>
                     <p className="text-sm font-semibold text-slate-900">{m.title}</p>
-                    <p className="text-xs text-slate-500">{m.difficulty} · ~{m.totalMinutes} мин</p>
+                    <p className="text-xs text-slate-500">
+                      {m.difficulty} · ~{t('admin.minsShort', { mins: m.totalMinutes })}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -2072,6 +2191,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       const res = await authorizedFetch(`/api/speaking/mock-tests/${m.id}`, { method: 'DELETE' });
                       if (res.ok) onSpeakingMockDeleted?.(m.id);
                     }}
+                    aria-label={t('admin.deleteSpeakingMockAria', { title: m.title })}
                     className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -2082,23 +2202,24 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <p className="px-5 py-3 text-xs font-semibold text-slate-500 bg-slate-50 border-b border-slate-100">
-                Speaking-темы ({speakingTopics.length})
+                {t('admin.speakingTopicsList', { count: speakingTopics.length })}
               </p>
-              {speakingTopics.map((t) => (
+              {speakingTopics.map((topic) => (
                 <div
-                  key={t.id}
+                  key={topic.id}
                   className="px-5 py-3 border-b border-slate-100 last:border-0 flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs text-slate-500">Part {t.part} · {t.sourceLabel}</p>
-                    <p className="text-sm font-medium text-slate-900 truncate">{t.title}</p>
+                    <p className="text-xs text-slate-500">Part {topic.part} · {topic.sourceLabel}</p>
+                    <p className="text-sm font-medium text-slate-900 truncate">{topic.title}</p>
                   </div>
                   <button
                     type="button"
                     onClick={async () => {
-                      const res = await authorizedFetch(`/api/speaking/topics/${t.id}`, { method: 'DELETE' });
-                      if (res.ok) onSpeakingTopicDeleted?.(t.id);
+                      const res = await authorizedFetch(`/api/speaking/topics/${topic.id}`, { method: 'DELETE' });
+                      if (res.ok) onSpeakingTopicDeleted?.(topic.id);
                     }}
+                    aria-label={t('admin.deleteSpeakingTopicAria', { title: topic.title })}
                     className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -2114,7 +2235,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {complaints.length === 0 ? (
             <p className="p-8 text-center text-sm text-slate-500">
-              Жалоб на замечания ИИ пока не поступало.
+              {t('admin.complaintsEmpty')}
             </p>
           ) : (
             complaints.map((c) => (
@@ -2124,12 +2245,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
               >
                 <div className="space-y-1 text-xs">
                   <p className="text-slate-500">
-                    {c.category} · Статус: <span className="font-semibold text-slate-800">{c.status}</span>
+                    {c.category} · {t('admin.complaintStatus')}{' '}
+                    <span className="font-semibold text-slate-800">{c.status}</span>
                   </p>
                   <p className="text-sm font-medium text-slate-900">
                     «{c.originalPhrase}» → «{c.correction}»
                   </p>
-                  <p className="text-slate-700">Причина: {c.reason}</p>
+                  <p className="text-slate-700">{t('admin.complaintReason', { reason: c.reason })}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
@@ -2137,14 +2259,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     onClick={() => handleComplaintStatus(c.id, 'resolved')}
                     className="px-3 py-1.5 text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg cursor-pointer"
                   >
-                    Подтвердить ошибку ИИ
+                    {t('admin.complaintConfirm')}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleComplaintStatus(c.id, 'dismissed')}
                     className="px-3 py-1.5 text-xs font-medium bg-slate-50 text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
                   >
-                    Отклонить
+                    {t('admin.complaintDismiss')}
                   </button>
                 </div>
               </div>
@@ -2159,10 +2281,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs text-slate-500">
-                  Эталонная валидация Internal IELTS Examiner (MAE, QWK, Precision/Recall/FPR, Repeatability)
+                  {t('admin.calibrationSubtitle')}
                 </p>
                 <h2 className="text-lg font-semibold text-slate-900 mt-0.5">
-                  Калибровка внутреннего движка
+                  {t('admin.calibrationTitle')}
                 </h2>
               </div>
               <button
@@ -2176,7 +2298,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 ) : (
                   <RefreshCw className="w-3.5 h-3.5" />
                 )}
-                Пересчитать калибровку
+                {t('admin.recalculateCalibration')}
               </button>
             </div>
 
@@ -2184,26 +2306,26 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">MAE (Mean Absolute Error)</p>
+                    <p className="text-slate-500">{t('admin.maeLabel')}</p>
                     <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       {calibration.meanAbsoluteError.toFixed(2)}
                     </p>
                   </div>
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Quadratic Weighted Kappa</p>
+                    <p className="text-slate-500">{t('admin.qwkLabel')}</p>
                     <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       {calibration.quadraticWeightedKappa.toFixed(2)}
                     </p>
                   </div>
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Согласие ±0.5 / Точное</p>
+                    <p className="text-slate-500">{t('admin.agreementLabel')}</p>
                     <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       {Math.round(calibration.withinHalfBandRate * 100)}% /{' '}
                       {Math.round(calibration.exactAgreementRate * 100)}%
                     </p>
                   </div>
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Precision / Recall / FPR</p>
+                    <p className="text-slate-500">{t('admin.prfLabel')}</p>
                     <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       {Math.round(calibration.errorPrecision * 100)}% /{' '}
                       {Math.round(calibration.errorRecall * 100)}% /{' '}
@@ -2221,7 +2343,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       <div>
                         <p className="font-semibold text-slate-900">{cat.group}</p>
                         <p className="text-slate-500 mt-0.5">
-                          Образцов: {cat.sampleCount} · ±0.5: {Math.round(cat.withinHalfBandRate * 100)}%
+                          {t('admin.samplesCount', {
+                            count: cat.sampleCount,
+                            rate: Math.round(cat.withinHalfBandRate * 100),
+                          })}
                         </p>
                       </div>
                       <span className="font-mono tabular-nums font-semibold text-slate-900">
@@ -2235,12 +2360,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <table className="w-full text-xs border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                        <th className="text-left py-2.5 px-4 font-semibold">Образец</th>
-                        <th className="text-left py-2.5 px-4 font-semibold">Формат / Тип</th>
-                        <th className="text-right py-2.5 px-4 font-semibold">Ожидаемый Band</th>
-                        <th className="text-right py-2.5 px-4 font-semibold">Internal Band</th>
-                        <th className="text-right py-2.5 px-4 font-semibold">Отклонение</th>
-                        <th className="text-right py-2.5 px-4 font-semibold">Найдено ошибок</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">{t('admin.sampleCol')}</th>
+                        <th className="text-left py-2.5 px-4 font-semibold">{t('admin.formatTypeCol')}</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">{t('admin.expectedBandCol')}</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">{t('admin.internalBandCol')}</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">{t('admin.diffCol')}</th>
+                        <th className="text-right py-2.5 px-4 font-semibold">{t('admin.errorsFoundCol')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2270,12 +2395,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-500 font-mono tabular-nums">
-                  Модель: {calibration.modelVersion} · Повторяемость при повторном прогоне:{' '}
-                  {Math.round(calibration.repeatRunConsistency * 100)}%
+                  {t('admin.modelAndRepeat', {
+                    model: calibration.modelVersion,
+                    consistency: Math.round(calibration.repeatRunConsistency * 100),
+                  })}
                 </p>
               </>
             ) : (
-              <p className="text-xs text-slate-500">Загрузка калибровочного отчёта…</p>
+              <p className="text-xs text-slate-500">{t('admin.loadingCalReport')}</p>
             )}
           </div>
 
@@ -2283,38 +2410,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-blue-700" />
               <h2 className="text-lg font-semibold text-slate-900">
-                Мониторинг External AI (токены, стоимость и задержка)
+                {t('admin.aiMonitoringTitle')}
               </h2>
             </div>
             {aiUsage ? (
               <>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-xs">
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Запросов</p>
+                    <p className="text-slate-500">{t('admin.aiReqCount')}</p>
                     <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       {aiUsage.summary.totalRequests}
                     </p>
                   </div>
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Всего токенов</p>
+                    <p className="text-slate-500">{t('admin.aiTotalTokens')}</p>
                     <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       {aiUsage.summary.totalTokens}
                     </p>
                   </div>
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Оценка затрат</p>
+                    <p className="text-slate-500">{t('admin.aiEstCost')}</p>
                     <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       ${aiUsage.summary.estimatedCostUsd.toFixed(4)}
                     </p>
                   </div>
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Средняя задержка</p>
+                    <p className="text-slate-500">{t('admin.aiAvgLatency')}</p>
                     <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
-                      {aiUsage.summary.avgLatencyMs} мс
+                      {t('admin.msUnit', { ms: aiUsage.summary.avgLatencyMs })}
                     </p>
                   </div>
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <p className="text-slate-500">Успешность</p>
+                    <p className="text-slate-500">{t('admin.aiSuccessRate')}</p>
                     <p className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
                       {Math.round(aiUsage.summary.successRate * 100)}%
                     </p>
@@ -2325,12 +2452,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                          <th className="text-left py-2 px-3 font-semibold">Эндпоинт</th>
-                          <th className="text-left py-2 px-3 font-semibold">Модель / Промпт</th>
-                          <th className="text-right py-2 px-3 font-semibold">Токены / Аудио</th>
-                          <th className="text-right py-2 px-3 font-semibold">Стоимость</th>
-                          <th className="text-right py-2 px-3 font-semibold">Задержка</th>
-                          <th className="text-right py-2 px-3 font-semibold">Статус</th>
+                          <th className="text-left py-2 px-3 font-semibold">{t('admin.colEndpoint')}</th>
+                          <th className="text-left py-2 px-3 font-semibold">{t('admin.colModelPrompt')}</th>
+                          <th className="text-right py-2 px-3 font-semibold">{t('admin.colTokensAudio')}</th>
+                          <th className="text-right py-2 px-3 font-semibold">{t('admin.colCost')}</th>
+                          <th className="text-right py-2 px-3 font-semibold">{t('admin.colLatency')}</th>
+                          <th className="text-right py-2 px-3 font-semibold">{t('admin.colStatus')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2348,14 +2475,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             <td className="py-2 px-3 text-right font-mono tabular-nums">
                               {r.totalTokens}
                               {typeof r.audioSeconds === 'number' && r.audioSeconds > 0 && (
-                                <span className="text-slate-400 ml-1">({r.audioSeconds}с)</span>
+                                <span className="text-slate-400 ml-1">
+                                  ({t('admin.secShort', { sec: r.audioSeconds })})
+                                </span>
                               )}
                             </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums">
                               ${r.estimatedCostUsd.toFixed(5)}
                             </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums">
-                              {r.latencyMs} мс
+                              {t('admin.msUnit', { ms: r.latencyMs })}
                             </td>
                             <td
                               className={`py-2 px-3 text-right font-semibold ${
@@ -2372,7 +2501,135 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 )}
               </>
             ) : (
-              <p className="text-xs text-slate-500">Загрузка статистики AI…</p>
+              <p className="text-xs text-slate-500">{t('admin.loadingAiUsage')}</p>
+            )}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-emerald-700" />
+                <h2 className="text-lg font-semibold text-slate-900">
+                  {t('admin.sysHealthTitle')}
+                </h2>
+              </div>
+              {systemHealth && (
+                <div className="flex items-center gap-2 text-xs">
+                  <span
+                    className={`px-2.5 py-1 rounded-full font-semibold ${
+                      systemHealth.readiness.status === 'ok'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-red-50 text-red-800 border border-red-200'
+                    }`}
+                  >
+                    {systemHealth.readiness.status === 'ok'
+                      ? t('admin.sysHealthStatusOk')
+                      : t('admin.sysHealthStatusDegraded')}
+                  </span>
+                  <span className="font-mono text-slate-500">
+                    {t('admin.sysHealthUptimeLabel', { sec: systemHealth.metrics.uptimeSec })}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {systemHealth ? (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">{t('admin.sysHealthDbLabel')}</p>
+                    <p
+                      className={`text-sm font-semibold font-mono tabular-nums mt-1 ${
+                        systemHealth.readiness.checks.database.ok ? 'text-emerald-800' : 'text-red-700'
+                      }`}
+                    >
+                      {systemHealth.readiness.checks.database.ok
+                        ? t('admin.sysHealthDbOk', {
+                            ms: systemHealth.readiness.checks.database.latencyMs,
+                          })
+                        : t('admin.sysHealthDbErr')}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">{t('admin.sysHealthGeminiLabel')}</p>
+                    <p className="text-sm font-semibold mt-1 text-slate-900">
+                      {systemHealth.readiness.checks.geminiConfigured
+                        ? t('admin.sysHealthConfigured')
+                        : t('admin.sysHealthMissing')}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">{t('admin.sysHealthStorageLabel')}</p>
+                    <p className="text-sm font-semibold font-mono mt-1 text-slate-900 uppercase">
+                      {systemHealth.readiness.checks.audioStorageDriver}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">{t('admin.sysHealthHttpLabel')}</p>
+                    <p className="text-sm font-semibold font-mono tabular-nums mt-1 text-slate-900">
+                      {systemHealth.metrics.requests.status2xx} /{' '}
+                      {systemHealth.metrics.requests.status4xx} /{' '}
+                      <span
+                        className={
+                          systemHealth.metrics.requests.status5xx > 0
+                            ? 'text-red-700'
+                            : 'text-slate-900'
+                        }
+                      >
+                        {systemHealth.metrics.requests.status5xx}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">{t('admin.sysHealthAvgLatency')}</p>
+                    <p className="text-sm font-semibold font-mono tabular-nums mt-1 text-slate-900">
+                      {t('admin.msUnit', { ms: systemHealth.metrics.requests.avgLatencyMs })}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">{t('admin.sysHealthMemoryLabel')}</p>
+                    <p className="text-sm font-semibold font-mono tabular-nums mt-1 text-slate-900">
+                      {systemHealth.metrics.memoryMb.heapUsed} / {systemHealth.metrics.memoryMb.rss} MB
+                    </p>
+                  </div>
+                </div>
+
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">{t('admin.sysHealthAlertsTitle')}</span>
+                    <span className="font-mono text-slate-500">
+                      {t('admin.sysHealthAiErrorsLabel')}: {systemHealth.metrics.aiErrors}
+                    </span>
+                  </div>
+                  {systemHealth.metrics.recentAlerts.length === 0 ? (
+                    <p className="px-4 py-4 text-xs text-slate-500">{t('admin.sysHealthNoAlerts')}</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {systemHealth.metrics.recentAlerts.slice(0, 8).map((alert) => (
+                        <div key={alert.id} className="px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded font-mono font-semibold ${
+                                alert.severity === 'critical'
+                                  ? 'bg-red-50 text-red-800 border border-red-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {alert.code}
+                            </span>
+                            <span className="text-slate-800">{alert.message}</span>
+                          </div>
+                          <span className="font-mono text-[11px] text-slate-400">
+                            {new Date(alert.createdAt).toLocaleString(intlLocale)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">{t('admin.sysHealthLoading')}</p>
             )}
           </div>
         </div>
@@ -2384,27 +2641,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
           className="max-w-xl bg-white border border-slate-200 rounded-xl p-6 space-y-5"
         >
           <h2 className="text-base font-semibold text-slate-900">
-            Настройки калибровки и движка оценивания
+            {t('admin.settingsTitle')}
           </h2>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Движок оценивания по умолчанию
+              {t('admin.defaultEngineLabel')}
             </label>
             <select
               value={preferredEngine}
               onChange={(e) => setPreferredEngine(e.target.value as AssessmentEngineMode)}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              <option value="internal">Internal IELTS Examiner (офлайн и мгновенно)</option>
-              <option value="external">External AI Examiner (облачная модель Gemini)</option>
-              <option value="compare">Compare Both Assessments (оба движка рядом)</option>
+              <option value="internal">{t('admin.engineOptInternal')}</option>
+              <option value="external">{t('admin.engineOptExternal')}</option>
+              <option value="compare">{t('admin.engineOptCompare')}</option>
             </select>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Модель для External AI Examiner
+              {t('admin.externalModelLabel')}
             </label>
             <select
               value={externalModel}
@@ -2415,48 +2672,48 @@ export const AdminView: React.FC<AdminViewProps> = ({
               }
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              <option value="primary">Основная модель (высокая точность)</option>
-              <option value="fast">Быстрая модель (сниженная задержка)</option>
+              <option value="primary">{t('admin.modelOptPrimary')}</option>
+              <option value="fast">{t('admin.modelOptFast')}</option>
             </select>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Язык объяснений и комментариев
+              {t('admin.feedbackLangLabel')}
             </label>
             <select
               value={feedbackLanguage}
               onChange={(e) => setFeedbackLanguage(e.target.value as 'ru' | 'en')}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              <option value="ru">Русский (термины IELTS на английском)</option>
-              <option value="en">English only</option>
+              <option value="ru">{t('admin.langOptRu')}</option>
+              <option value="en">{t('admin.langOptEn')}</option>
             </select>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Строгость оценивания
+              {t('admin.strictnessLabel')}
             </label>
             <select
               value={strictness}
               onChange={(e) => setStrictness(e.target.value as 'standard' | 'strict')}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
             >
-              <option value="standard">Стандартная калибровка IELTS</option>
-              <option value="strict">Повышенная строгость (Band 7.5+ фокус)</option>
+              <option value="standard">{t('admin.strictOptStandard')}</option>
+              <option value="strict">{t('admin.strictOptStrict')}</option>
             </select>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Дополнительная инструкция экзаменатору
+              {t('admin.customExaminerNoteLabel')}
             </label>
             <textarea
               value={customExaminerNote}
               onChange={(e) => setCustomExaminerNote(e.target.value)}
               rows={3}
-              placeholder="Например: Особое внимание уделять артиклям и связкам между абзацами."
+              placeholder={t('admin.customNotePlaceholder')}
               className="w-full p-3 text-sm border border-slate-200 rounded-lg"
             />
           </div>
@@ -2466,15 +2723,250 @@ export const AdminView: React.FC<AdminViewProps> = ({
               type="submit"
               className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 cursor-pointer"
             >
-              Сохранить настройки
+              {t('admin.saveSettingsBtn')}
             </button>
             {settingsSaved && (
               <span className="inline-flex items-center gap-1 text-xs text-emerald-700 font-medium">
-                <Check className="w-3.5 h-3.5" /> Сохранено
+                <Check className="w-3.5 h-3.5" /> {t('admin.savedLabel')}
               </span>
             )}
           </div>
         </form>
+      )}
+
+      {activeTab === 'funnel' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-blue-700" />
+                {t('admin.funnelTitle')}
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {t('admin.funnelSub')}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {([7, 30, 90, 365] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => {
+                    setFunnelDays(d);
+                    void loadFunnelAnalytics(d);
+                  }}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer whitespace-nowrap ${
+                    funnelDays === d
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {t('admin.daysChip', { days: d })}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => void loadFunnelAnalytics(funnelDays)}
+                disabled={loadingFunnel}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingFunnel ? 'animate-spin' : ''}`} />
+                {t('admin.refreshBtn')}
+              </button>
+            </div>
+          </div>
+
+          {funnelError && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+              {funnelError}
+            </div>
+          )}
+
+          {loadingFunnel && !funnelData ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
+              {t('admin.loadingFunnel')}
+            </div>
+          ) : funnelData ? (
+            <>
+              {/* KPI Summary Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <p className="text-xs text-slate-500">{t('admin.landingViewsLabel')}</p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {funnelData.totals.landingViews.toLocaleString(intlLocale)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {t('admin.lastDaysLabel', { days: funnelData.days })}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <p className="text-xs text-slate-500">{t('admin.signupsLabel')}</p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {funnelData.totals.signups.toLocaleString(intlLocale)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                    {t('admin.trialChecksLabel', {
+                      count: funnelData.totals.trialChecksDone.toLocaleString(intlLocale),
+                    })}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <p className="text-xs text-slate-500">{t('admin.paywallCheckoutLabel')}</p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {funnelData.totals.paywallViews.toLocaleString(intlLocale)} /{' '}
+                    {funnelData.totals.checkoutStarts.toLocaleString(intlLocale)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                    {t('admin.paymentsLabel', {
+                      count: funnelData.totals.paymentSuccesses.toLocaleString(intlLocale),
+                    })}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <p className="text-xs text-slate-500">{t('admin.overallConvLabel')}</p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+                    {funnelData.totals.overallConversionPercent}%
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                    {t('admin.trialToPayLabel', { pct: funnelData.totals.trialToPaymentPercent })}
+                  </p>
+                </div>
+              </div>
+
+              {/* 6-Stage Funnel Visualization & Table */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">{t('admin.funnelStagesTitle')}</h3>
+                  <span className="text-xs text-slate-500 font-mono tabular-nums">
+                    {t('admin.sinceDatePrefix', { date: funnelData.sinceIso.slice(0, 10) })}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {funnelData.stages.map((st, idx) => {
+                    const maxCount = Math.max(
+                      1,
+                      ...funnelData.stages.map((s) => s.count)
+                    );
+                    const widthPct = Math.max(
+                      st.count > 0 ? 4 : 0,
+                      Math.round((st.count / maxCount) * 100)
+                    );
+                    const stageLabel = t(`admin.funnelStages.${st.eventName}`, {
+                      defaultValue: st.labelRu,
+                    });
+                    return (
+                      <div
+                        key={st.eventName}
+                        className="rounded-xl border border-slate-200 p-3.5 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono tabular-nums font-bold text-slate-500">
+                              0{idx + 1}
+                            </span>
+                            <span className="font-semibold text-slate-900">{stageLabel}</span>
+                            <span className="font-mono text-[11px] text-slate-400">
+                              ({st.eventName})
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[11px]">
+                            <span className="font-bold text-slate-900 text-xs">
+                              {t('admin.eventsCount', { count: st.count.toLocaleString(intlLocale) })}
+                            </span>
+                            <span className="text-slate-600">
+                              {t('admin.uniqueActors', {
+                                count: st.uniqueActors.toLocaleString(intlLocale),
+                              })}
+                            </span>
+                            <span className="text-blue-700 font-semibold">
+                              {t('admin.stepConv', { pct: st.conversionFromPrevPercent })}
+                            </span>
+                            <span className="text-emerald-700 font-semibold">
+                              {t('admin.fromStartConv', { pct: st.conversionFromLandingPercent })}
+                            </span>
+                            {idx > 0 && st.dropOffPercent > 0 && (
+                              <span className="text-rose-600">
+                                {t('admin.dropOff', { pct: st.dropOffPercent })}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-blue-700 rounded-full transition-all duration-300"
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Recent Funnel Events */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {t('admin.recentEventsTitle', { count: funnelData.recentEvents.length })}
+                </h3>
+                {funnelData.recentEvents.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    {t('admin.recentEventsEmpty')}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-slate-500">
+                          <th className="py-2 pr-3 font-medium">{t('admin.colStage')}</th>
+                          <th className="py-2 pr-3 font-medium">{t('admin.colActor')}</th>
+                          <th className="py-2 pr-3 font-medium">{t('admin.colSource')}</th>
+                          <th className="py-2 font-medium text-right">{t('admin.colTimeUtc')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {funnelData.recentEvents.map((ev) => {
+                          const fallbackLabel =
+                            funnelData.stages.find((s) => s.eventName === ev.eventName)?.labelRu ??
+                            ev.eventName;
+                          const stageLabel = t(`admin.funnelStages.${ev.eventName}`, {
+                            defaultValue: fallbackLabel,
+                          });
+                          return (
+                            <tr key={ev.id}>
+                              <td className="py-2 pr-3 font-medium text-slate-900">
+                                {stageLabel}{' '}
+                                <span className="font-mono text-[10px] text-slate-400">
+                                  ({ev.eventName})
+                                </span>
+                              </td>
+                              <td className="py-2 pr-3 text-slate-600">
+                                {ev.userEmail ||
+                                  (ev.userId
+                                    ? t('admin.userActor', { id: ev.userId })
+                                    : t('admin.guestActor'))}
+                              </td>
+                              <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">
+                                {ev.source || '—'}
+                              </td>
+                              <td className="py-2 text-right font-mono tabular-nums text-slate-500">
+                                {new Date(ev.createdAt).toLocaleString(intlLocale, {
+                                  dateStyle: 'short',
+                                  timeStyle: 'short',
+                                })}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
       )}
 
       {activeTab === 'toefl-vocab' && (
@@ -2483,19 +2975,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <FileSpreadsheet className="w-4 h-4 text-blue-700" />
-                База 1,800 TOEFL слов · Импорт и Экспорт
+                {t('admin.vocabTitle')}
               </h2>
               <p className="text-xs text-slate-500">
-                Строгая валидация: отклоняются дубликаты слов/ID, пустые переводы (таджикский/английский), некорректные регионы и уровни сложности.
+                {t('admin.vocabSub')}
               </p>
             </div>
             {toeflStats && (
               <div className="flex items-center gap-3 shrink-0 text-xs font-mono tabular-nums">
                 <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold">
-                  Слов: {toeflStats.totalWords}
+                  {t('admin.vocabWordsCount', { count: toeflStats.totalWords })}
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold">
-                  Регионов: {toeflStats.regionCount}
+                  {t('admin.vocabRegionsCount', { count: toeflStats.regionCount })}
                 </span>
               </div>
             )}
@@ -2504,7 +2996,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 space-y-4">
               <div className="flex flex-wrap items-center gap-3">
-                <label className="text-xs font-medium text-slate-700">Формат по умолчанию:</label>
+                <label className="text-xs font-medium text-slate-700">{t('admin.defaultFormatLabel')}</label>
                 {(['csv', 'xlsx', 'json'] as const).map((fmt) => (
                   <button
                     key={fmt}
@@ -2528,7 +3020,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   onChange={(e) => setToeflReplaceCatalog(e.target.checked)}
                   className="rounded border-slate-300"
                 />
-                <span>Заменить активный каталог при успешной валидации (иначе только проверка файла)</span>
+                <span>{t('admin.replaceCatalogLabel')}</span>
               </label>
 
               <label className="block border-2 border-dashed border-slate-200 hover:border-blue-400 rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/50">
@@ -2550,11 +3042,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   )}
                   <span className="text-sm font-semibold text-slate-800">
                     {toeflImporting
-                      ? 'Проверка и импорт словаря...'
-                      : 'Выберите файл CSV, XLSX или JSON'}
+                      ? t('admin.importingDict')
+                      : t('admin.chooseFileLabel')}
                   </span>
                   <span className="text-xs text-slate-500">
-                    {toeflFileName ? `Последний файл: ${toeflFileName}` : 'Поддерживаются таблицы 1,800 слов с таджикским и русским переводами'}
+                    {toeflFileName
+                      ? t('admin.lastFileLabel', { name: toeflFileName })
+                      : t('admin.supportedFormatsHint')}
                   </span>
                 </div>
               </label>
@@ -2578,12 +3072,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       {toeflReport.ok ? (
                         <>
                           <Check className="w-4 h-4 text-emerald-700" />
-                          Валидация пройдена · {toeflReport.importedCount} уникальных слов
+                          {t('admin.validationPassed', { count: toeflReport.importedCount })}
                         </>
                       ) : (
                         <>
                           <AlertTriangle className="w-4 h-4 text-red-700" />
-                          Импорт отклонён · найдено ошибок: {toeflReport.errors.length}
+                          {t('admin.importRejected', { count: toeflReport.errors.length })}
                         </>
                       )}
                     </span>
@@ -2594,7 +3088,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       {toeflReport.errors.slice(0, 50).map((err, idx) => (
                         <div key={idx} className="px-3 py-2 text-xs flex items-start gap-3">
                           <span className="font-mono tabular-nums font-semibold text-red-700 shrink-0">
-                            Стр. {err.row}
+                            {t('admin.rowShort', { row: err.row })}
                           </span>
                           <span className="font-mono text-slate-600 shrink-0">{err.field}</span>
                           <span className="text-slate-800">{err.message}</span>
@@ -2609,10 +3103,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-4">
               <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                 <Download className="w-4 h-4 text-slate-600" />
-                Экспорт текущего словаря (1,800 слов)
+                {t('admin.exportTitle')}
               </h3>
               <p className="text-xs text-slate-600">
-                Скачайте текущий словарь в качестве шаблона для редактирования и повторного импорта.
+                {t('admin.exportDesc')}
               </p>
               <div className="flex flex-col gap-2">
                 {(['xlsx', 'csv', 'json'] as const).map((fmt) => (
@@ -2639,10 +3133,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     }
                   >
                     {fmt === 'xlsx'
-                      ? 'Скачать XLSX (Excel)'
+                      ? t('admin.downloadXlsx')
                       : fmt === 'csv'
-                      ? 'Скачать CSV (UTF-8)'
-                      : 'Скачать JSON'}
+                      ? t('admin.downloadCsv')
+                      : t('admin.downloadJson')}
                   </button>
                 ))}
               </div>
@@ -2663,9 +3157,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FF4B3A]">
-                  <Gift className="w-4 h-4" />
-                  <span>Подарить VIP-подписку бесплатно</span>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                  <Gift className="w-4 h-4 text-amber-700" />
+                  <span>{t('admin.giftModalTitle')}</span>
                 </div>
                 <h3 className="text-lg font-semibold text-slate-900 mt-1">
                   {giftTarget.displayName || giftTarget.email.split('@')[0]}
@@ -2677,6 +3171,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => !giftBusy && setGiftTarget(null)}
+                aria-label={t('admin.closeGiftAria')}
                 className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -2684,13 +3179,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">Тариф VIP</label>
+              <label className="block text-xs font-semibold text-slate-700">{t('admin.tierVipLabel')}</label>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { id: 'sprint', label: 'Спринт' },
-                    { id: 'standard', label: 'Standard VIP' },
-                    { id: 'pro', label: 'Pro Max VIP' },
+                    { id: 'sprint', label: t('admin.tierSprintLabel') },
+                    { id: 'standard', label: t('admin.tierStandardLabel') },
+                    { id: 'pro', label: t('admin.tierProLabel') },
                   ] as const
                 ).map((item) => (
                   <button
@@ -2713,14 +3208,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">Срок действия</label>
+              <label className="block text-xs font-semibold text-slate-700">{t('admin.durationTitle')}</label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(
                   [
-                    { id: 'days', label: 'Дни (до 30)' },
-                    { id: 'week', label: '1 неделя' },
-                    { id: 'month', label: '1 месяц' },
-                    { id: 'year', label: '1 год' },
+                    { id: 'days', label: t('admin.periodDays30') },
+                    { id: 'week', label: t('admin.periodWeek') },
+                    { id: 'month', label: t('admin.periodMonth') },
+                    { id: 'year', label: t('admin.periodYear') },
                   ] as const
                 ).map((p) => (
                   <button
@@ -2741,9 +3236,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {giftPeriod === 'days' && (
                 <div className="pt-2 space-y-2">
                   <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>Количество дней</span>
+                    <span>{t('admin.daysCountLabel')}</span>
                     <span className="font-mono font-semibold tabular-nums text-slate-900">
-                      {giftDays} дн.
+                      {t('admin.daysChip', { days: giftDays })}
                     </span>
                   </div>
                   <input
@@ -2766,7 +3261,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             : 'bg-slate-50 text-slate-700 border-slate-200'
                         }`}
                       >
-                        {preset} дн.
+                        {t('admin.daysChip', { days: preset })}
                       </button>
                     ))}
                   </div>
@@ -2776,20 +3271,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-700">
-                Пожелание или причина подарка (необязательно)
+                {t('admin.giftReasonLabel')}
               </label>
               <input
                 type="text"
                 value={giftNote}
                 onChange={(e) => setGiftNote(e.target.value)}
-                placeholder="Например: Подарок от админа к экзамену IELTS!"
+                placeholder={t('admin.giftReasonPlaceholder')}
                 className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
               />
             </div>
 
             <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-2">
-              <span>Стоимость для пользователя: 0 {giftTarget.currencyCode}</span>
-              <span className="font-semibold">Активация сразу</span>
+              <span>{t('admin.costZeroLabel', { currency: giftTarget.currencyCode })}</span>
+              <span className="font-semibold">{t('admin.instantActivation')}</span>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -2799,15 +3294,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 onClick={() => setGiftTarget(null)}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
               >
-                Отмена
+                {t('admin.cancelBtn')}
               </button>
               <button
                 type="submit"
                 disabled={giftBusy}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl cursor-pointer disabled:opacity-60"
               >
                 {giftBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Gift className="w-3.5 h-3.5" />}
-                {giftBusy ? 'Активируем…' : 'Отправить подарок VIP'}
+                {giftBusy ? t('admin.activatingGiftBtn') : t('admin.sendGiftVipBtn')}
               </button>
             </div>
           </form>

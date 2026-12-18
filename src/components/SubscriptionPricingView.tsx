@@ -15,8 +15,15 @@ import {
   Ticket,
   Zap,
 } from 'lucide-react';
-import type { PromoRedemptionResult, UserAccessState } from '../types/ielts';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '../i18n';
+import type {
+  PromoRedemptionResult,
+  PublicPlanCatalogItem,
+  UserAccessState,
+} from '../types/ielts';
 import { authorizedFetch } from '../utils/apiFetch';
+import { trackFunnelEvent } from '../utils/funnelClient';
 import {
   COUNTRIES_CATALOG,
   PAYMENT_METHODS_CATALOG,
@@ -52,6 +59,8 @@ export const VipUpgradePrompt: React.FC<VipUpgradePromptProps> = ({
   onOpenPricing,
   compact = false,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div
       className={`bg-white border border-slate-200 rounded-2xl ${
@@ -61,8 +70,8 @@ export const VipUpgradePrompt: React.FC<VipUpgradePromptProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div className="space-y-2 max-w-2xl">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-            <Crown className="w-4 h-4 text-[#FF4B3A]" />
-            <span>VIP-функция платформы</span>
+            <Crown className="w-4 h-4 text-amber-700" />
+            <span>{t('pricing.vipPromptTag')}</span>
           </div>
           <h3 className={`${compact ? 'text-base' : 'text-xl'} font-semibold text-slate-900`}>
             {featureTitle}
@@ -73,10 +82,10 @@ export const VipUpgradePrompt: React.FC<VipUpgradePromptProps> = ({
         <button
           type="button"
           onClick={onOpenPricing}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Lock className="w-3.5 h-3.5" />
-          Открыть VIP-доступ
+          {t('pricing.vipPromptBtn')}
         </button>
       </div>
 
@@ -96,32 +105,17 @@ export const VipUpgradePrompt: React.FC<VipUpgradePromptProps> = ({
 
 interface SubscriptionPricingViewProps {
   access?: UserAccessState | null;
+  examDate?: string | null;
   onAccessUpdated: (nextAccess: UserAccessState) => void;
 }
 
-const VIP_BENEFITS = [
-  {
-    title: 'AI Coach · Живой голосовой наставник',
-    desc: 'Интерактивный диалог на английском с анализом ошибок в реальном времени и выбором голоса и строгости.',
-  },
-  {
-    title: 'Compare Both Engines (Двойная экспертиза)',
-    desc: 'Параллельная оценка вашей работы двумя независимыми движками (Internal Examiner + External Gemini AI) с таблицей расхождений.',
-  },
-  {
-    title: 'Эталоны Band 8.0+ и Model Answer',
-    desc: 'Генерация улучшенных версий вашего эссе до Band 7.0+, Band 8.0+ Demo, Model Answer и контекстный ИИ-разбор грамматики.',
-  },
-  {
-    title: 'Авто-извлечение словаря из черновиков',
-    desc: 'Умный подбор сложных академических выражений из ваших текущих черновиков в интерактивную колоду карточек.',
-  },
-];
-
 export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = ({
   access,
+  examDate,
   onAccessUpdated,
 }) => {
+  const { t, i18n } = useTranslation();
+
   const initialCountry = useMemo(
     () =>
       access?.countryCode
@@ -134,6 +128,9 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
   const [selectedTier, setSelectedTier] = useState<PaidSubscriptionTier>('standard');
   const [selectedPeriod, setSelectedPeriod] = useState<BillingPeriod>('month');
   const [sprintDays, setSprintDays] = useState<number>(5);
+  const [serverPlans, setServerPlans] = useState<PublicPlanCatalogItem[] | null>(null);
+  const [plansExamDateUsed, setPlansExamDateUsed] = useState<string | null>(null);
+  const [sprintDaysInitialized, setSprintDaysInitialized] = useState(false);
   const [paymentMethodId, setPaymentMethodId] = useState<string>(() =>
     getDefaultPaymentMethodIdForCountry(initialCountry)
   );
@@ -144,6 +141,46 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
   const [redeemingPromo, setRedeemingPromo] = useState(false);
   const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const vipBenefits = useMemo(
+    () =>
+      t('pricing.vipBenefits', { returnObjects: true }) as Array<{
+        title: string;
+        desc: string;
+      }>,
+    [t]
+  );
+
+  useEffect(() => {
+    void trackFunnelEvent('paywall_view', {
+      source: 'subscription_pricing',
+      oncePerSession: false,
+      metadata: { currentPlan: access?.subscription.tier ?? 'free' },
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const qs = examDate ? `?examDate=${encodeURIComponent(examDate)}` : '';
+    authorizedFetch(`/api/billing/plans${qs}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { plans?: PublicPlanCatalogItem[]; examDateUsed?: string | null } | null) => {
+        if (!active || !data?.plans) return;
+        setServerPlans(data.plans);
+        setPlansExamDateUsed(data.examDateUsed ?? null);
+        const sprintItem = data.plans.find((p) => p.id === 'sprint');
+        if (!sprintDaysInitialized && sprintItem?.recommendedDays) {
+          setSprintDays(sprintItem.recommendedDays);
+          setSprintDaysInitialized(true);
+        }
+      })
+      .catch(() => {
+        // Fallback uses local catalog defaults if network momentarily fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [examDate, sprintDaysInitialized]);
+
   useEffect(() => {
     if (access?.countryCode) {
       const nextCode = getCountryConfig(access.countryCode).countryCode;
@@ -151,7 +188,6 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
     }
   }, [access?.countryCode]);
 
-  // Keep period valid when switching tier
   useEffect(() => {
     const allowed = PLAN_CATALOG[selectedTier].allowedPeriods;
     if (!allowed.includes(selectedPeriod)) {
@@ -196,7 +232,7 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
   );
   const allCurrencies = useMemo(
     () => computeAllCurrencyTotals(fixedPricing.priceUsd),
-    [fixedPricing.priceUsd]
+    [fixedPricing.priceUsd, i18n.language]
   );
 
   const handleCountryChange = async (nextCode: CountryCode) => {
@@ -222,8 +258,6 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
     setFeedback(null);
     setSubmitting(true);
     try {
-      // Client sends ONLY planId, period, days (for sprint), and paymentMethodId.
-      // Final price and currency are calculated strictly on the server.
       const res = await authorizedFetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -243,13 +277,9 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
         checkoutUrl?: string | null;
         message?: string;
         error?: string;
-        quote?: {
-          paymentAmountLocal: number;
-          paymentCurrencyCode: string;
-        };
       };
       if (!res.ok) {
-        throw new Error(data.error || 'Не удалось создать платёжную сессию.');
+        throw new Error(data.error || t('pricing.checkoutErrDefault'));
       }
       if (data.access) {
         onAccessUpdated(data.access);
@@ -262,12 +292,12 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
         ok: Boolean(data.alreadyFreeAdmin),
         text:
           data.message ||
-          `Создана заявка на оплату ${data.externalPaymentId ?? ''}. Ожидается подтверждение платёжного провайдера.`,
+          t('pricing.checkoutCreatedMsg', { id: data.externalPaymentId ?? '' }),
       });
     } catch (err) {
       setFeedback({
         ok: false,
-        text: err instanceof Error ? err.message : 'Ошибка создания платежа.',
+        text: err instanceof Error ? err.message : t('pricing.checkoutErrFallback'),
       });
     } finally {
       setSubmitting(false);
@@ -288,7 +318,7 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
       });
       const data = (await res.json()) as Partial<PromoRedemptionResult> & { error?: string };
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Не удалось активировать промокод.');
+        throw new Error(data.error || t('pricing.promoErrDefault'));
       }
       if (data.access) {
         onAccessUpdated(data.access);
@@ -296,14 +326,12 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
       setPromoCodeInput('');
       setPromoFeedback({
         ok: true,
-        text:
-          data.message ||
-          `Промокод ${cleaned} успешно активирован! Все VIP-функции открыты.`,
+        text: data.message || t('pricing.promoSuccessDefault', { code: cleaned }),
       });
     } catch (err) {
       setPromoFeedback({
         ok: false,
-        text: err instanceof Error ? err.message : 'Ошибка активации промокода.',
+        text: err instanceof Error ? err.message : t('pricing.promoErrFallback'),
       });
     } finally {
       setRedeemingPromo(false);
@@ -311,47 +339,203 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
   };
 
   const autoDetectedCountry = useMemo(() => detectCountryFromClient(), []);
+  const autoDetectedCountryCfg = getCountryConfig(autoDetectedCountry);
+
+  const defaultPlansFallback = useMemo<PublicPlanCatalogItem[]>(() => {
+    const freeFeatures = t('pricing.freeFeatures', { returnObjects: true }) as string[];
+    const standardFeatures = t('pricing.features.standard', { returnObjects: true }) as string[];
+    const sprintFeatures = t('pricing.features.sprint', { returnObjects: true }) as string[];
+    const sprintUsd = Number(Math.max(1.5, 0.9 * sprintDays).toFixed(2));
+    return [
+      {
+        id: 'free',
+        isPaid: false,
+        hidden: false,
+        displayOrder: 1,
+        nameRu: t('pricing.freeTierName'),
+        taglineRu: t('pricing.freeTierTagline'),
+        badgeRu: t('pricing.freeTierBadge'),
+        audienceRu: t('pricing.freeTierBadge'),
+        examDateDriven: false,
+        recommendedDays: null,
+        examDateUsed: null,
+        daysUntilExamRaw: null,
+        defaultPeriod: null,
+        allowedPeriods: [],
+        usdPerDay: null,
+        pricesUsd: {},
+        previewUsd: 0,
+        previewLocal: 0,
+        previewCurrencyCode: countryCfg.currencyCode,
+        previewFormatted: formatCurrencyAmount(0, countryCfg.currencyCode),
+        featuresRu: freeFeatures,
+        limits: {
+          compareEngines: false,
+          externalEssayVersions: false,
+          contextualGrammar: false,
+          liveVoiceCoach: false,
+          flashcardsFromDrafts: false,
+          priorityExternalModel: false,
+          dailyExternalAiRequests: 10,
+          dailyEssayChecks: 5,
+          dailyLiveCoachMinutes: 0,
+          maxEssayWordsTask1: 350,
+          maxEssayWordsTask2: 450,
+        },
+      },
+      {
+        id: 'standard',
+        isPaid: true,
+        hidden: false,
+        displayOrder: 2,
+        nameRu: t('pricing.standardName'),
+        taglineRu: t('pricing.standardTagline'),
+        badgeRu: t('pricing.standardBadge'),
+        audienceRu: t('pricing.standardBadge'),
+        examDateDriven: false,
+        recommendedDays: null,
+        examDateUsed: null,
+        daysUntilExamRaw: null,
+        defaultPeriod: 'month',
+        allowedPeriods: ['week', 'month', 'year'],
+        usdPerDay: null,
+        pricesUsd: { week: 5.9, month: 16.9, year: 129 },
+        previewUsd: 16.9,
+        previewLocal: convertUsdToLocal(16.9, countryCfg),
+        previewCurrencyCode: countryCfg.currencyCode,
+        previewFormatted: formatCurrencyAmount(
+          convertUsdToLocal(16.9, countryCfg),
+          countryCfg.currencyCode
+        ),
+        featuresRu: standardFeatures,
+        limits: {
+          compareEngines: true,
+          externalEssayVersions: true,
+          contextualGrammar: true,
+          liveVoiceCoach: true,
+          flashcardsFromDrafts: true,
+          priorityExternalModel: false,
+          dailyExternalAiRequests: 120,
+          dailyEssayChecks: 60,
+          dailyLiveCoachMinutes: 30,
+          maxEssayWordsTask1: 450,
+          maxEssayWordsTask2: 500,
+        },
+      },
+      {
+        id: 'sprint',
+        isPaid: true,
+        hidden: false,
+        displayOrder: 3,
+        nameRu: t('pricing.sprintName'),
+        taglineRu: t('pricing.sprintTagline'),
+        badgeRu: t('pricing.sprintBadge'),
+        audienceRu: t('pricing.sprintBadge'),
+        examDateDriven: true,
+        recommendedDays: sprintDays,
+        examDateUsed: examDate ?? null,
+        daysUntilExamRaw: null,
+        defaultPeriod: 'days',
+        allowedPeriods: ['days'],
+        usdPerDay: 0.9,
+        pricesUsd: {},
+        previewUsd: sprintUsd,
+        previewLocal: convertUsdToLocal(sprintUsd, countryCfg),
+        previewCurrencyCode: countryCfg.currencyCode,
+        previewFormatted: formatCurrencyAmount(
+          convertUsdToLocal(sprintUsd, countryCfg),
+          countryCfg.currencyCode
+        ),
+        featuresRu: sprintFeatures,
+        limits: {
+          compareEngines: true,
+          externalEssayVersions: true,
+          contextualGrammar: true,
+          liveVoiceCoach: true,
+          flashcardsFromDrafts: true,
+          priorityExternalModel: false,
+          dailyExternalAiRequests: 60,
+          dailyEssayChecks: 25,
+          dailyLiveCoachMinutes: 15,
+          maxEssayWordsTask1: 400,
+          maxEssayWordsTask2: 450,
+        },
+      },
+    ];
+  }, [countryCfg, examDate, sprintDays, t]);
+
+  const localizePlanDisplay = (planItem: PublicPlanCatalogItem) => {
+    if (i18n.language !== 'en') {
+      return {
+        name: planItem.nameRu,
+        tagline: planItem.taglineRu,
+        badge: planItem.badgeRu,
+        features: planItem.featuresRu,
+      };
+    }
+    if (planItem.id === 'free') {
+      const f = t('pricing.freeFeatures', { returnObjects: true });
+      return {
+        name: t('pricing.freeTierName'),
+        tagline: t('pricing.freeTierTagline'),
+        badge: t('pricing.freeTierBadge'),
+        features: Array.isArray(f) ? (f as string[]) : planItem.featuresRu,
+      };
+    }
+    const key = planItem.id as PaidSubscriptionTier;
+    const f = t(`pricing.features.${key}`, { returnObjects: true });
+    return {
+      name: t(`pricing.${key}Name`, { defaultValue: planItem.nameRu }),
+      tagline: t(`pricing.${key}Tagline`, { defaultValue: planItem.taglineRu }),
+      badge: t(`pricing.${key}Badge`, { defaultValue: planItem.badgeRu }),
+      features: Array.isArray(f) ? (f as string[]) : planItem.featuresRu,
+    };
+  };
 
   return (
-    <div className="max-w-[1240px] mx-auto px-6 py-8 space-y-6">
+    <div className="max-w-[1240px] mx-auto px-3.5 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Header + Auto Country & Display Currency Bar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FF4B3A]">
-            <Crown className="w-4 h-4" />
-            <span>VIP-подписка · Тарифы и мультивалютный расчёт</span>
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+            <Crown className="w-4 h-4 text-amber-700" />
+            <span>{t('pricing.pageKicker')}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
-            Тарифы VIP-подготовки IELTS
+            {t('pricing.pageTitle')}
           </h1>
-          <p className="text-sm text-slate-600 max-w-2xl">
-            Подключитесь на несколько дней до экзамена, неделю, месяц или год. Страна используется для предпросмотра цен, а валюта списания определяется выбранным способом оплаты и подтверждается сервером.
-          </p>
+          <p className="text-sm text-slate-600 max-w-2xl">{t('pricing.pageSubtitle')}</p>
         </div>
 
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 shrink-0 min-w-[270px]">
           <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
               <Globe2 className="w-3.5 h-3.5 text-blue-700" />
-              Валюта предпросмотра
+              {t('pricing.previewCurrencyTitle')}
             </span>
             {savingCountry && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />}
           </div>
           <select
             value={selectedCountry}
             onChange={(e) => void handleCountryChange(e.target.value as CountryCode)}
-            aria-label="Выбор страны и валюты предпросмотра"
+            aria-label={t('pricing.previewCurrencyAria')}
             className="w-full px-3 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg"
           >
             {COUNTRIES_CATALOG.map((c) => (
               <option key={c.countryCode} value={c.countryCode}>
-                {c.countryNameRu} ({c.currencyCode} · {c.currencyNameRu})
+                {t(`pricing.countries.${c.countryCode}`, { defaultValue: c.countryNameRu })} (
+                {c.currencyCode} ·{' '}
+                {t(`pricing.currencies.${c.currencyCode}`, { defaultValue: c.currencyNameRu })})
               </option>
             ))}
           </select>
           <p className="text-[11px] text-slate-500">
-            Автоопределение браузера: {getCountryConfig(autoDetectedCountry).countryNameRu} (
-            {getCountryConfig(autoDetectedCountry).currencyCode})
+            {t('pricing.browserAutoDetect', {
+              country: t(`pricing.countries.${autoDetectedCountry}`, {
+                defaultValue: autoDetectedCountryCfg.countryNameRu,
+              }),
+              currency: autoDetectedCountryCfg.currencyCode,
+            })}
           </p>
         </div>
       </div>
@@ -363,17 +547,15 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
             <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-bold text-emerald-950">
-                {access.isAdmin
-                  ? 'Бесплатный доступ Администратора активен'
-                  : 'Бесплатный доступ Менеджера активен'}
+                {access.isAdmin ? t('pricing.adminFreeTitle') : t('pricing.managerFreeTitle')}
               </p>
               <p className="text-xs text-emerald-800 mt-0.5">
-                Оплата не требуется — все VIP-функции платформы ({access.email}) полностью разблокированы. Вы можете посмотреть актуальные тарифы и конвертацию валют ниже.
+                {t('pricing.staffFreeDesc', { email: access.email })}
               </p>
             </div>
           </div>
           <span className="text-xs font-mono font-bold text-emerald-800 whitespace-nowrap">
-            VIP · БЕЗ ОПЛАТЫ
+            {t('pricing.staffFreeBadge')}
           </span>
         </div>
       ) : access?.hasVipAccess ? (
@@ -386,26 +568,32 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
             )}
             <div>
               <p className="text-sm font-bold text-slate-900">
-                Активен тариф: {getTierDisplayLabel(access.subscription.tier)}
-                {access.subscription.status === 'gifted' ? ' (Подарок от администратора)' : ''}
+                {t('pricing.activePlanLine', {
+                  tier: getTierDisplayLabel(access.subscription.tier),
+                  gift: access.subscription.status === 'gifted' ? t('pricing.giftTag') : '',
+                })}
               </p>
               <p className="text-xs text-slate-700 mt-0.5 font-mono tabular-nums">
-                Осталось дней: {access.subscription.daysLeft ?? '—'} · Действует до{' '}
-                {access.subscription.expiresAt
-                  ? new Date(access.subscription.expiresAt).toLocaleDateString('ru-RU')
-                  : '—'}
+                {t('pricing.daysLeftAndUntil', {
+                  days: access.subscription.daysLeft ?? '—',
+                  date: access.subscription.expiresAt
+                    ? new Date(access.subscription.expiresAt).toLocaleDateString(
+                        getIntlLocale(i18n.language)
+                      )
+                    : '—',
+                })}
               </p>
               {access.subscription.giftNote && (
                 <p className="text-xs text-blue-900 mt-1">
                   {access.subscription.status === 'gifted'
-                    ? `Комментарий к подарку: «${access.subscription.giftNote}»`
-                    : `Основание: ${access.subscription.giftNote}`}
+                    ? t('pricing.giftComment', { note: access.subscription.giftNote })
+                    : t('pricing.giftBasis', { note: access.subscription.giftNote })}
                 </p>
               )}
             </div>
           </div>
           <span className="text-xs font-semibold text-blue-800 whitespace-nowrap">
-            Можно продлить в любое время
+            {t('pricing.canExtendAnytime')}
           </span>
         </div>
       ) : null}
@@ -419,11 +607,9 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
           <div className="space-y-1 max-w-xl">
             <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <Ticket className="w-4 h-4 text-[#FF4B3A]" />
-              Есть промокод? Мгновенная активация VIP
+              {t('pricing.promoTitle')}
             </h2>
-            <p className="text-xs text-slate-600">
-              Введите промокод от администратора или партнёра, чтобы сразу открыть VIP-доступ без оплаты (или продлить текущий тариф).
-            </p>
+            <p className="text-xs text-slate-600">{t('pricing.promoSubtitle')}</p>
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0 lg:min-w-[420px]">
@@ -431,8 +617,8 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
               type="text"
               value={promoCodeInput}
               onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
-              placeholder="Например: VIP-7K4M-9P2Q"
-              aria-label="Промокод VIP"
+              placeholder={t('pricing.promoPlaceholder')}
+              aria-label={t('pricing.promoAria')}
               maxLength={32}
               className="flex-1 px-3.5 py-2.5 text-sm font-mono font-semibold tracking-wider uppercase text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#FF4B3A]"
             />
@@ -444,12 +630,12 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
               {redeemingPromo ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Проверка…
+                  {t('pricing.promoChecking')}
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  Активировать промокод
+                  {t('pricing.promoSubmit')}
                 </>
               )}
             </button>
@@ -474,12 +660,12 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#FF4B3A]" />
-            Что открывает VIP-подписка
+            {t('pricing.vipBenefitsTitle')}
           </h2>
-          <span className="text-xs text-slate-500">Доступ сразу после подтверждения оплаты или промокода</span>
+          <span className="text-xs text-slate-500">{t('pricing.vipBenefitsNote')}</span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {VIP_BENEFITS.map((item) => (
+          {vipBenefits.map((item) => (
             <div key={item.title} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
               <p className="text-xs font-bold text-slate-900">{item.title}</p>
               <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
@@ -488,104 +674,169 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
         </div>
       </div>
 
-      {/* Tier Cards */}
+      {/* Server-Driven Tier Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {(['sprint', 'standard', 'pro'] as PaidSubscriptionTier[]).map((tierKey) => {
-          const def = PLAN_CATALOG[tierKey];
-          const isSelected = selectedTier === tierKey;
-          const previewPrice = getFixedPlanPriceUsd({
-            tier: tierKey,
-            period: def.defaultPeriod,
-            days: tierKey === 'sprint' ? sprintDays : undefined,
-          });
-          const previewLocal = convertUsdToLocal(previewPrice.priceUsd, countryCfg);
+        {(serverPlans ?? defaultPlansFallback)
+          .filter((item) => !item.hidden)
+          .map((planItem) => {
+            const loc = localizePlanDisplay(planItem);
 
-          return (
-            <div
-              key={tierKey}
-              onClick={() => setSelectedTier(tierKey)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setSelectedTier(tierKey);
-                }
-              }}
-              className={`rounded-2xl p-6 border transition-all cursor-pointer flex flex-col justify-between gap-5 bg-white ${
-                isSelected
-                  ? 'border-[#FF4B3A] ring-2 ring-[#FF4B3A]/20'
-                  : 'border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              <div className="space-y-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-                      {def.badgeRu}
-                    </p>
-                    <h3 className="text-xl font-bold text-slate-900 mt-0.5">{def.nameRu}</h3>
-                  </div>
-                  {tierKey === 'sprint' ? (
-                    <Zap className="w-5 h-5 text-amber-600 shrink-0" />
-                  ) : tierKey === 'pro' ? (
-                    <Crown className="w-5 h-5 text-[#FF4B3A] shrink-0" />
-                  ) : (
-                    <Sparkles className="w-5 h-5 text-blue-700 shrink-0" />
-                  )}
-                </div>
-
-                <p className="text-xs text-slate-600 leading-relaxed">{def.taglineRu}</p>
-
-                <div className="pt-2 border-t border-slate-100">
-                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900">
-                    {formatCurrencyAmount(previewLocal, countryCfg.currencyCode)}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                    ${previewPrice.priceUsd.toFixed(2)} USD ·{' '}
-                    {getPeriodDisplayLabel(def.defaultPeriod, sprintDays)}
-                  </p>
-                </div>
-
-                <ul className="space-y-2 text-xs text-slate-700">
-                  {def.featuresRu.map((feat) => (
-                    <li key={feat} className="flex items-start gap-2">
-                      <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="pt-2">
-                <span
-                  className={`block w-full text-center py-2.5 rounded-xl text-xs font-semibold transition-colors ${
-                    isSelected
-                      ? 'bg-[#FF4B3A] text-white'
-                      : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
-                  }`}
+            if (!planItem.isPaid || planItem.id === 'free') {
+              const isFreeCurrent = !access?.hasVipAccess;
+              return (
+                <div
+                  key={planItem.id}
+                  className="rounded-2xl p-6 border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-5"
                 >
-                  {isSelected ? 'Выбран для оформления' : 'Выбрать тариф'}
-                </span>
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+                          {loc.badge}
+                        </p>
+                        <h3 className="text-xl font-bold text-slate-900 mt-0.5">{loc.name}</h3>
+                      </div>
+                      <ShieldCheck className="w-5 h-5 text-slate-500 shrink-0" />
+                    </div>
+
+                    <p className="text-xs text-slate-600 leading-relaxed">{loc.tagline}</p>
+
+                    <div className="pt-2 border-t border-slate-200/80">
+                      <p className="text-2xl font-bold font-mono tabular-nums text-slate-900">
+                        {formatCurrencyAmount(0, countryCfg.currencyCode)}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                        {t('pricing.freeUsdZero')}
+                      </p>
+                    </div>
+
+                    <ul className="space-y-2 text-xs text-slate-700">
+                      {loc.features.map((feat) => (
+                        <li key={feat} className="flex items-start gap-2">
+                          <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="pt-2">
+                    <span className="block w-full text-center py-2.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700">
+                      {isFreeCurrent ? t('pricing.freeCurrentBtn') : t('pricing.freeDefaultBtn')}
+                    </span>
+                  </div>
+                </div>
+              );
+            }
+
+            const paidKey = planItem.id as PaidSubscriptionTier;
+            const isSelected = selectedTier === paidKey;
+            const activeDays = paidKey === 'sprint' ? sprintDays : undefined;
+            const defaultPeriodForCard = planItem.defaultPeriod ?? PLAN_CATALOG[paidKey].defaultPeriod;
+            const previewPrice = getFixedPlanPriceUsd({
+              tier: paidKey,
+              period: defaultPeriodForCard,
+              days: activeDays,
+            });
+            const previewLocal = convertUsdToLocal(previewPrice.priceUsd, countryCfg);
+
+            return (
+              <div
+                key={planItem.id}
+                onClick={() => {
+                  setSelectedTier(paidKey);
+                  if (paidKey === 'sprint' && planItem.recommendedDays) {
+                    setSprintDays(planItem.recommendedDays);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedTier(paidKey);
+                  }
+                }}
+                className={`rounded-2xl p-6 border transition-all cursor-pointer flex flex-col justify-between gap-5 bg-white ${
+                  isSelected
+                    ? 'border-[var(--color-action)] ring-2 ring-[var(--color-action)]/20'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">
+                        {loc.badge}
+                      </p>
+                      <h3 className="text-xl font-bold text-slate-900 mt-0.5">{loc.name}</h3>
+                    </div>
+                    {paidKey === 'sprint' ? (
+                      <Zap className="w-5 h-5 text-amber-600 shrink-0" />
+                    ) : (
+                      <Crown className="w-5 h-5 text-amber-700 shrink-0" />
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed">{loc.tagline}</p>
+
+                  {paidKey === 'sprint' && (plansExamDateUsed || planItem.examDateUsed) && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 font-mono tabular-nums">
+                      {t('pricing.sprintExamHint', {
+                        date: plansExamDateUsed ?? planItem.examDateUsed,
+                      })}{' '}
+                      <strong>
+                        {t('common.daysShort', { count: planItem.recommendedDays ?? sprintDays })}
+                      </strong>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-slate-100">
+                    <p className="text-2xl font-bold font-mono tabular-nums text-slate-900">
+                      {formatCurrencyAmount(previewLocal, countryCfg.currencyCode)}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                      ${previewPrice.priceUsd.toFixed(2)} USD ·{' '}
+                      {getPeriodDisplayLabel(defaultPeriodForCard, sprintDays)}
+                    </p>
+                  </div>
+
+                  <ul className="space-y-2 text-xs text-slate-700">
+                    {loc.features.map((feat) => (
+                      <li key={feat} className="flex items-start gap-2">
+                        <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-2">
+                  <span
+                    className={`block w-full text-center py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                      isSelected
+                        ? 'bg-[var(--color-action)] text-white'
+                        : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                    }`}
+                  >
+                    {isSelected ? t('pricing.selectedBtn') : t('pricing.selectBtn')}
+                  </span>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
       </div>
 
-      {/* Interactive Configurator: Duration + Payment Method + All Currencies Breakdown */}
+      {/* Interactive Configurator */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Plan Duration & Payment Method Selector */}
         <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div>
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-blue-700" />
-                Настройка срока и способа оплаты: {getTierDisplayLabel(selectedTier)}
+                {t('pricing.configTitle', { tier: getTierDisplayLabel(selectedTier) })}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Стоимость фиксирована тарифом. Валюта списания зависит от выбранного способа оплаты.
-              </p>
+              <p className="text-xs text-slate-500 mt-0.5">{t('pricing.configSubtitle')}</p>
             </div>
           </div>
 
@@ -594,10 +845,10 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
               <div className="flex items-center justify-between text-xs">
                 <label className="font-semibold text-slate-800 flex items-center gap-1.5">
                   <CalendarClock className="w-4 h-4 text-amber-600" />
-                  Сколько дней до экзамена?
+                  {t('pricing.howManyDaysLabel')}
                 </label>
                 <span className="font-mono tabular-nums font-bold text-slate-900">
-                  {sprintDays} дн.
+                  {t('common.daysShort', { count: sprintDays })}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -612,7 +863,7 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    {d} дн.
+                    {t('common.daysShort', { count: d })}
                   </button>
                 ))}
               </div>
@@ -627,32 +878,28 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
             </div>
           ) : (
             <div className="space-y-2.5">
-              <p className="text-xs font-semibold text-slate-800">Период подписки</p>
+              <p className="text-xs font-semibold text-slate-800">{t('pricing.subPeriodLabel')}</p>
               <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: 'week', label: 'На неделю', sub: '7 дней' },
-                    { id: 'month', label: 'На месяц', sub: '30 дней' },
-                    { id: 'year', label: 'На год', sub: '365 дней · выгодно' },
-                  ] as const
-                ).map((p) => (
+                {(['week', 'month', 'year'] as const).map((pid) => (
                   <button
-                    key={p.id}
+                    key={pid}
                     type="button"
-                    onClick={() => setSelectedPeriod(p.id)}
+                    onClick={() => setSelectedPeriod(pid)}
                     className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
-                      effectivePeriod === p.id
+                      effectivePeriod === pid
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-800 border-slate-200 hover:border-slate-300'
                     }`}
                   >
-                    <span className="block text-xs font-bold">{p.label}</span>
+                    <span className="block text-xs font-bold">
+                      {t(`pricing.periodOptions.${pid}.label`)}
+                    </span>
                     <span
                       className={`block text-[11px] mt-0.5 ${
-                        effectivePeriod === p.id ? 'text-slate-300' : 'text-slate-500'
+                        effectivePeriod === pid ? 'text-slate-300' : 'text-slate-500'
                       }`}
                     >
-                      {p.sub}
+                      {t(`pricing.periodOptions.${pid}.sub`)}
                     </span>
                   </button>
                 ))}
@@ -667,7 +914,7 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
               className="text-xs font-semibold text-slate-800 flex items-center gap-1.5"
             >
               <CreditCard className="w-4 h-4 text-blue-700" />
-              Способ оплаты (определяет валюту списания)
+              {t('pricing.paymentMethodSelectLabel')}
             </label>
             <select
               id="payment-method-select"
@@ -677,12 +924,15 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
             >
               {PAYMENT_METHODS_CATALOG.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.labelRu}
+                  {t(`pricing.paymentMethods.${m.id}.label`, { defaultValue: m.labelRu })}
                 </option>
               ))}
             </select>
             <p className="text-[11px] text-slate-500">
-              {selectedPaymentMethod.descriptionRu} · Предпросмотр в выбранной стране:{' '}
+              {t(`pricing.paymentMethods.${selectedPaymentMethod.id}.desc`, {
+                defaultValue: selectedPaymentMethod.descriptionRu,
+              })}{' '}
+              · {t('pricing.previewCountryPriceNote')}{' '}
               {formatCurrencyAmount(displayLocalAmount, countryCfg.currencyCode)}
             </p>
           </div>
@@ -692,18 +942,18 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
             <div className="flex items-baseline justify-between gap-3">
               <div>
                 <p className="text-xs text-slate-300">
-                  К оплате ({selectedPaymentMethod.currencyCode})
+                  {t('pricing.toPayLabel', { currency: selectedPaymentMethod.currencyCode })}
                 </p>
                 <p className="text-2xl font-bold font-mono tabular-nums mt-0.5">
                   {formatCurrencyAmount(paymentLocalAmount, paymentCurrencyCfg.currencyCode)}
                 </p>
                 <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                  Тариф: ${fixedPricing.priceUsd.toFixed(2)} USD
+                  {t('pricing.tariffUsdLabel', { usd: fixedPricing.priceUsd.toFixed(2) })}
                 </p>
               </div>
               <div className="text-right text-xs text-slate-300 font-mono tabular-nums">
                 <p>{getTierDisplayLabel(selectedTier)}</p>
-                <p>{fixedPricing.durationDays} дн.</p>
+                <p>{t('common.daysShort', { count: fixedPricing.durationDays })}</p>
               </div>
             </div>
 
@@ -711,23 +961,24 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
               type="button"
               disabled={submitting}
               onClick={() => void handleStartCheckout()}
-              className="w-full py-2.5 px-4 text-xs font-bold text-white bg-[#FF4B3A] hover:bg-[#e84232] rounded-xl transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+              className="w-full py-2.5 px-4 text-xs font-bold text-white bg-[var(--color-action)] hover:bg-[var(--color-action-hover)] rounded-xl transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
             >
               {submitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Создание платёжной сессии…
+                  {t('pricing.creatingSessionBtn')}
                 </>
               ) : access?.isFreeAdminAccess ? (
                 <>
                   <ShieldCheck className="w-4 h-4" />
-                  Доступ уже открыт бесплатно (Админ)
+                  {t('pricing.adminAlreadyOpenBtn')}
                 </>
               ) : (
                 <>
-                  <Crown className="w-4 h-4" />
-                  Перейти к оплате ·{' '}
-                  {formatCurrencyAmount(paymentLocalAmount, paymentCurrencyCfg.currencyCode)}
+                  <Crown className="w-4 h-4 text-amber-200" />
+                  {t('pricing.proceedToPayBtn', {
+                    amount: formatCurrencyAmount(paymentLocalAmount, paymentCurrencyCfg.currencyCode),
+                  })}
                 </>
               )}
             </button>
@@ -751,10 +1002,13 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Стоимость по всем валютам
+                {t('pricing.allCurrenciesTitle')}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Пересчёт тарифа «{getTierDisplayLabel(selectedTier)}» ({fixedPricing.durationDays} дн.) по серверным курсам.
+                {t('pricing.allCurrenciesSubtitle', {
+                  tier: getTierDisplayLabel(selectedTier),
+                  days: fixedPricing.durationDays,
+                })}
               </p>
             </div>
             <span className="text-xs font-mono tabular-nums font-bold text-blue-700 whitespace-nowrap">
@@ -778,10 +1032,15 @@ export const SubscriptionPricingView: React.FC<SubscriptionPricingViewProps> = (
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-900 truncate">
-                      {item.countryNameRu}
+                      {t(`pricing.countries.${item.countryCode}`, {
+                        defaultValue: item.countryNameRu,
+                      })}
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">
-                      {item.currencyCode} · {item.currencyNameRu}
+                      {item.currencyCode} ·{' '}
+                      {t(`pricing.currencies.${item.currencyCode}`, {
+                        defaultValue: item.currencyNameRu,
+                      })}
                     </p>
                   </div>
                   <span

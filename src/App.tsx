@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getUiLanguage, setUiLanguage, type UiLanguage } from './i18n';
 import type {
   AppDatabase,
   AssessmentEngineMode,
@@ -12,37 +14,25 @@ import type {
   SpeakingSessionRecord,
   SpeakingTopic,
   Submission,
+  TrialCheckResult,
   UserProfile,
   WritingTask,
 } from './types/ielts';
-import { SidebarNav, TopContextBar, type AppRoute } from './components/SidebarNav';
-import { HomeView } from './components/HomeView';
-import { WritingDashboardView } from './components/WritingDashboardView';
-import { MockTestListView, TaskPracticeListView } from './components/LibraryViews';
-import { WritingWorkspace, type ActiveSessionConfig } from './components/WritingWorkspace';
-import { ReportView } from './components/ReportView';
-import { MyTopicsView } from './components/MyTopicsView';
-import { ProgressView } from './components/ProgressView';
-import { AdminView } from './components/AdminView';
-import { SpeakingHubView } from './components/SpeakingHubView';
 import {
-  SpeakingWorkspace,
-  type ActiveSpeakingConfig,
-} from './components/SpeakingWorkspace';
-import { SpeakingReportView } from './components/SpeakingReportView';
-import { AICoachView } from './components/AICoachView';
-import { StudyPlanView } from './components/StudyPlanView';
-import { LearningRoadmapView } from './components/LearningRoadmapView';
-import { SettingsView } from './components/SettingsView';
-import { SubscriptionPricingView } from './components/SubscriptionPricingView';
-import { ToeflGameHub } from './components/toefl/ToeflGameHub';
+  clearPendingTrialCheckDraft,
+  readPendingTrialCheckDraft,
+  savePendingTrialCheckDraft,
+} from './utils/funnelClient';
+import { TrialCheckResultModal } from './components/TrialCheckResultModal';
+import { SidebarNav, TopContextBar, type AppRoute } from './components/SidebarNav';
+import type { ActiveSessionConfig } from './components/WritingWorkspace';
+import type { ActiveSpeakingConfig } from './components/SpeakingWorkspace';
 import { PreExamCheckModal } from './components/PreExamCheckModal';
 import { AIStatusProvider } from './contexts/AIStatusContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { authorizedFetch } from './utils/apiFetch';
 import { PublicLandingView } from './components/PublicLandingView';
 import { AuthModal } from './components/AuthModal';
-import { DiagnosticOnboardingWizard } from './components/DiagnosticOnboardingWizard';
 import {
   LevelUpNotification,
   type LevelUpEvent,
@@ -63,6 +53,86 @@ import {
   LiquidGlassBackdrop,
   useLiquidGlassPointer,
 } from './components/LiquidGlassBackdrop';
+import {
+  useOnlineStatus,
+  useReducedTransparencyState,
+} from './hooks/usePWAInstall';
+import {
+  OfflineFallbackScreen,
+  OfflineStatusBanner,
+} from './components/PWAInstallPrompt';
+
+const HomeView = lazy(() =>
+  import('./components/HomeView').then((m) => ({ default: m.HomeView }))
+);
+const WritingDashboardView = lazy(() =>
+  import('./components/WritingDashboardView').then((m) => ({ default: m.WritingDashboardView }))
+);
+const MockTestListView = lazy(() =>
+  import('./components/LibraryViews').then((m) => ({ default: m.MockTestListView }))
+);
+const TaskPracticeListView = lazy(() =>
+  import('./components/LibraryViews').then((m) => ({ default: m.TaskPracticeListView }))
+);
+const WritingWorkspace = lazy(() =>
+  import('./components/WritingWorkspace').then((m) => ({ default: m.WritingWorkspace }))
+);
+const ReportView = lazy(() =>
+  import('./components/ReportView').then((m) => ({ default: m.ReportView }))
+);
+const MyTopicsView = lazy(() =>
+  import('./components/MyTopicsView').then((m) => ({ default: m.MyTopicsView }))
+);
+const ProgressView = lazy(() =>
+  import('./components/ProgressView').then((m) => ({ default: m.ProgressView }))
+);
+const AdminView = lazy(() =>
+  import('./components/AdminView').then((m) => ({ default: m.AdminView }))
+);
+const SpeakingHubView = lazy(() =>
+  import('./components/SpeakingHubView').then((m) => ({ default: m.SpeakingHubView }))
+);
+const SpeakingWorkspace = lazy(() =>
+  import('./components/SpeakingWorkspace').then((m) => ({ default: m.SpeakingWorkspace }))
+);
+const SpeakingReportView = lazy(() =>
+  import('./components/SpeakingReportView').then((m) => ({ default: m.SpeakingReportView }))
+);
+const AICoachView = lazy(() =>
+  import('./components/AICoachView').then((m) => ({ default: m.AICoachView }))
+);
+const StudyPlanView = lazy(() =>
+  import('./components/StudyPlanView').then((m) => ({ default: m.StudyPlanView }))
+);
+const LearningRoadmapView = lazy(() =>
+  import('./components/LearningRoadmapView').then((m) => ({ default: m.LearningRoadmapView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const SubscriptionPricingView = lazy(() =>
+  import('./components/SubscriptionPricingView').then((m) => ({ default: m.SubscriptionPricingView }))
+);
+const ToeflGameHub = lazy(() =>
+  import('./components/toefl/ToeflGameHub').then((m) => ({ default: m.ToeflGameHub }))
+);
+const DiagnosticOnboardingWizard = lazy(() =>
+  import('./components/DiagnosticOnboardingWizard').then((m) => ({
+    default: m.DiagnosticOnboardingWizard,
+  }))
+);
+
+const RouteLoadingFallback = () => {
+  const { t } = useTranslation();
+  return (
+    <div className="min-h-[45vh] flex items-center justify-center p-6">
+      <div className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-600">
+        <Loader2 className="w-4 h-4 animate-spin text-[#FF4B3A]" />
+        <span>{t('app.sectionLoading')}</span>
+      </div>
+    </div>
+  );
+};
 
 type PendingExamLaunch =
   | {
@@ -77,6 +147,7 @@ type PendingExamLaunch =
     };
 
 function AppShell() {
+  const { t, i18n } = useTranslation();
   const {
     user,
     authLoading,
@@ -98,6 +169,13 @@ function AppShell() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [gateNotice, setGateNotice] = useState(false);
   const [diagnosticRecalibrateOpen, setDiagnosticRecalibrateOpen] = useState(false);
+  const [trialModalOpen, setTrialModalOpen] = useState(false);
+  const [trialCheckLoading, setTrialCheckLoading] = useState(false);
+  const [trialCheckError, setTrialCheckError] = useState<string | null>(null);
+  const [trialCheckResult, setTrialCheckResult] = useState<TrialCheckResult | null>(null);
+  const [trialAlreadyUsedNotice, setTrialAlreadyUsedNotice] = useState(false);
+  const [allowPaywallBeforeOnboarding, setAllowPaywallBeforeOnboarding] = useState(false);
+  const trialProcessingRef = useRef(false);
 
   const openAuthModal = () => {
     clearAuthError();
@@ -124,8 +202,15 @@ function AppShell() {
   const prevXpRef = useRef<number | null>(null);
   const syncedAchievementsSigRef = useRef<string>('');
 
+  const isOnline = useOnlineStatus();
+  const { isReducedTransparency } = useReducedTransparencyState(
+    db?.userProfile.reducedTransparency
+  );
+
   useLiquidGlassPointer(
-    Boolean(db?.userProfile.reducedMotion) || Boolean(db?.userProfile.highContrast)
+    Boolean(db?.userProfile.reducedMotion) ||
+      Boolean(db?.userProfile.highContrast) ||
+      isReducedTransparency
   );
 
   const navigateWithScroll = (next: AppRoute) => {
@@ -171,12 +256,19 @@ function AppShell() {
       const res = await authorizedFetch('/api/bootstrap');
       if (!res.ok) {
         const errPayload = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(errPayload?.error || 'Не удалось загрузить данные платформы.');
+        throw new Error(errPayload?.error || t('app.bootstrapError'));
       }
       const data = (await res.json()) as AppDatabase;
+      if (
+        data.userProfile?.uiLanguage === 'ru' ||
+        data.userProfile?.uiLanguage === 'en' ||
+        data.userProfile?.uiLanguage === 'tg'
+      ) {
+        setUiLanguage(data.userProfile.uiLanguage);
+      }
       setDb(data);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Ошибка подключения к серверу.');
+      setLoadError(err instanceof Error ? err.message : t('app.serverConnError'));
     } finally {
       setLoading(false);
     }
@@ -195,6 +287,13 @@ function AppShell() {
       setActiveSpeakingSession(null);
       setPendingExam(null);
       setDiagnosticRecalibrateOpen(false);
+      setTrialModalOpen(false);
+      setTrialCheckLoading(false);
+      setTrialCheckError(null);
+      setTrialCheckResult(null);
+      setTrialAlreadyUsedNotice(false);
+      setAllowPaywallBeforeOnboarding(false);
+      trialProcessingRef.current = false;
       onboardingCheckedRef.current = false;
       prevLevelRef.current = null;
       prevXpRef.current = null;
@@ -204,6 +303,60 @@ function AppShell() {
     setGateNotice(false);
     void loadBootstrap();
   }, [authLoading, user?.uid]);
+
+  useEffect(() => {
+    if (!user || !db || trialProcessingRef.current) return;
+    const pending = readPendingTrialCheckDraft();
+    if (!pending) return;
+
+    trialProcessingRef.current = true;
+    clearPendingTrialCheckDraft();
+    setTrialModalOpen(true);
+    setTrialCheckLoading(true);
+    setTrialCheckError(null);
+    setTrialAlreadyUsedNotice(false);
+
+    authorizedFetch('/api/trial-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: pending.mode,
+        promptText: pending.promptText,
+        text: pending.text,
+      }),
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          code?: string;
+          error?: string;
+          result?: TrialCheckResult;
+          existingResult?: TrialCheckResult | null;
+        } | null;
+        if (res.status === 409 && data?.code === 'TRIAL_ALREADY_USED') {
+          setTrialAlreadyUsedNotice(true);
+          setTrialCheckError(data.error || t('app.trialAlreadyUsed'));
+          if (data.existingResult) {
+            setTrialCheckResult(data.existingResult);
+          }
+          return;
+        }
+        if (!res.ok || !data?.result) {
+          throw new Error(data?.error || t('app.trialFailed'));
+        }
+        setTrialCheckResult(data.result);
+        void refreshBootstrapSilently();
+      })
+      .catch((err) => {
+        setTrialCheckError(
+          err instanceof Error ? err.message : t('app.trialStartError')
+        );
+      })
+      .finally(() => {
+        setTrialCheckLoading(false);
+        trialProcessingRef.current = false;
+      });
+  }, [user?.uid, Boolean(db)]);
 
   // Auto-open interactive onboarding tour once diagnostic intake is completed
   useEffect(() => {
@@ -244,7 +397,7 @@ function AppShell() {
 
     prevLevelRef.current = info.level;
     prevXpRef.current = info.totalXp;
-  }, [db?.userProfile.xp]);
+  }, [db?.userProfile.xp, i18n.language]);
 
   useEffect(() => {
     if (!levelUpEvent) return;
@@ -268,9 +421,30 @@ function AppShell() {
   };
 
   const handleUpdateProfile = async (patch: Partial<UserProfile>) => {
+    if (
+      patch.uiLanguage === 'ru' ||
+      patch.uiLanguage === 'en' ||
+      patch.uiLanguage === 'tg'
+    ) {
+      setUiLanguage(patch.uiLanguage);
+    }
     if (!db) return;
+    const nextFeedbackLang: 'ru' | 'en' | undefined =
+      patch.uiLanguage === 'en'
+        ? 'en'
+        : patch.uiLanguage === 'ru' || patch.uiLanguage === 'tg'
+        ? 'ru'
+        : undefined;
     setDb((prev) =>
-      prev ? { ...prev, userProfile: { ...prev.userProfile, ...patch } } : prev
+      prev
+        ? {
+            ...prev,
+            userProfile: { ...prev.userProfile, ...patch },
+            settings: nextFeedbackLang
+              ? { ...prev.settings, feedbackLanguage: nextFeedbackLang }
+              : prev.settings,
+          }
+        : prev
     );
     try {
       const res = await authorizedFetch('/api/profile', {
@@ -282,8 +456,18 @@ function AppShell() {
         const updated = (await res.json()) as UserProfile;
         setDb((prev) => (prev ? { ...prev, userProfile: updated } : prev));
       }
+      if (nextFeedbackLang) {
+        await handleUpdateSettings({ feedbackLanguage: nextFeedbackLang });
+      }
     } catch {
       // ignore
+    }
+  };
+
+  const handleSwitchUiLanguage = (lang: UiLanguage) => {
+    const normalized = setUiLanguage(lang);
+    if (db) {
+      void handleUpdateProfile({ uiLanguage: normalized });
     }
   };
 
@@ -322,7 +506,7 @@ function AppShell() {
       flashcards: db.flashcards,
       localActivityAt,
     });
-  }, [db, localActivityAt]);
+  }, [db, localActivityAt, i18n.language]);
 
   useEffect(() => {
     if (!db || achievementsEval.newlyUnlocked.length === 0) return;
@@ -704,7 +888,7 @@ function AppShell() {
       <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center">
         <div className="flex items-center gap-3 text-sm text-slate-600">
           <Loader2 className="w-5 h-5 animate-spin text-[#FF4B3A]" />
-          <span>Проверка сессии IELTS Writing &amp; Speaking Lab…</span>
+          <span>{t('app.checkingSession')}</span>
         </div>
       </div>
     );
@@ -712,8 +896,12 @@ function AppShell() {
 
   if (!user) {
     return (
-      <div className="relative min-h-screen text-slate-900 flex flex-col lg:flex-row app-liquid-canvas">
-        <LiquidGlassBackdrop />
+      <div
+        className={`relative min-h-screen text-slate-900 flex flex-col lg:flex-row app-liquid-canvas ${
+          isReducedTransparency ? 'a11y-reduced-transparency' : ''
+        }`}
+      >
+        <LiquidGlassBackdrop reducedTransparency={isReducedTransparency} />
 
         <SidebarNav
           currentRoute="home"
@@ -721,9 +909,11 @@ function AppShell() {
           signingIn={signingIn}
           onSignIn={openAuthModal}
           onNavigate={navigateWithScroll}
+          onChangeUiLanguage={handleSwitchUiLanguage}
         />
 
         <div className="relative z-10 flex-1 flex flex-col min-w-0">
+          <OfflineStatusBanner isOnline={isOnline} />
           <TopContextBar
             currentRoute="home"
             isAuthenticated={false}
@@ -731,6 +921,7 @@ function AppShell() {
             signingIn={signingIn}
             onSignIn={openAuthModal}
             onNavigate={navigateWithScroll}
+            onChangeUiLanguage={handleSwitchUiLanguage}
           />
 
           <main className="flex-1">
@@ -741,14 +932,18 @@ function AppShell() {
               onSignInGoogle={() => void signInWithGoogle()}
               onSignInApple={() => void signInWithApple()}
               onSignInGithub={() => void signInWithGithub()}
+              onStartTrialCheckWithGoogle={(draft) => {
+                savePendingTrialCheckDraft(draft);
+                void signInWithGoogle();
+              }}
               highlightGateNotice={gateNotice}
             />
           </main>
 
           <footer className="liquid-glass-chrome border-t border-white/75 mt-12">
             <div className="max-w-[1160px] mx-auto px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-              <span>IELTS Writing &amp; Speaking Lab · Диагностика и тренировка</span>
-              <span>Доступ ко всем тренажёрам открывается сразу после регистрации</span>
+              <span>{t('app.footerTagline')}</span>
+              <span>{t('app.footerPublicHint')}</span>
             </div>
           </footer>
         </div>
@@ -763,32 +958,35 @@ function AppShell() {
       <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center">
         <div className="flex items-center gap-3 text-sm text-slate-600">
           <Loader2 className="w-5 h-5 animate-spin text-[#FF4B3A]" />
-          <span>Загрузка вашего персонального кабинета…</span>
+          <span>{t('app.loadingWorkspace')}</span>
         </div>
       </div>
     );
   }
 
   if (loadError || !db) {
+    if (!isOnline && !db) {
+      return <OfflineFallbackScreen onRetry={() => void loadBootstrap()} />;
+    }
     return (
       <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center p-6">
         <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md w-full space-y-4 text-center">
           <AlertCircle className="w-7 h-7 text-red-600 mx-auto" />
-          <p className="text-sm text-slate-800">{loadError || 'Ошибка загрузки профиля'}</p>
+          <p className="text-sm text-slate-800">{loadError || t('app.profileLoadError')}</p>
           <div className="flex items-center justify-center gap-3">
             <button
               type="button"
               onClick={() => void loadBootstrap()}
               className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 cursor-pointer"
             >
-              Повторить
+              {t('common.retry')}
             </button>
             <button
               type="button"
               onClick={() => void signOutUser()}
               className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 cursor-pointer"
             >
-              Выйти
+              {t('nav.logout')}
             </button>
           </div>
         </div>
@@ -797,18 +995,65 @@ function AppShell() {
   }
 
   if (!db.userProfile.onboardingCompleted) {
+    const activeLang = getUiLanguage();
     return (
-      <div className="relative min-h-screen text-slate-900 app-liquid-canvas">
+      <div
+        className={`relative min-h-screen text-slate-900 app-liquid-canvas ${
+          isReducedTransparency ? 'a11y-reduced-transparency' : ''
+        }`}
+      >
         <LiquidGlassBackdrop
           reducedMotion={db.userProfile.reducedMotion}
           highContrast={db.userProfile.highContrast}
+          reducedTransparency={isReducedTransparency}
         />
         <div className="relative z-10 min-h-screen flex flex-col">
-          <header className="h-14 px-6 border-b border-white/75 liquid-glass-chrome flex items-center justify-between">
-            <span className="text-sm font-bold text-slate-900">
-              IELTS Writing &amp; Speaking Lab · Шаг 1: Персональная диагностика
+          <OfflineStatusBanner isOnline={isOnline} onRetry={() => void loadBootstrap()} />
+          <header className="h-14 px-4 sm:px-6 border-b border-white/75 liquid-glass-chrome flex items-center justify-between gap-2">
+            <span className="text-sm font-bold text-slate-900 truncate">
+              {allowPaywallBeforeOnboarding
+                ? t('app.onboardingPricingHeader')
+                : t('app.onboardingDiagHeader')}
             </span>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white/80 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchUiLanguage('ru')}
+                  className={`px-2 py-1 rounded-md cursor-pointer whitespace-nowrap ${
+                    activeLang === 'ru' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  RU
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchUiLanguage('en')}
+                  className={`px-2 py-1 rounded-md cursor-pointer whitespace-nowrap ${
+                    activeLang === 'en' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchUiLanguage('tg')}
+                  className={`px-2 py-1 rounded-md cursor-pointer whitespace-nowrap ${
+                    activeLang === 'tg' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  TJ
+                </button>
+              </div>
+              {allowPaywallBeforeOnboarding && (
+                <button
+                  type="button"
+                  onClick={() => setAllowPaywallBeforeOnboarding(false)}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                >
+                  {t('app.backToDiagnostic')}
+                </button>
+              )}
               {user.email && (
                 <span className="text-xs text-slate-600 hidden sm:inline">{user.email}</span>
               )}
@@ -817,21 +1062,51 @@ function AppShell() {
                 onClick={() => void signOutUser()}
                 className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white/70 border border-white/90 rounded-lg hover:bg-white cursor-pointer"
               >
-                Выйти
+                {t('nav.logout')}
               </button>
             </div>
           </header>
-          <main className="flex-1 py-6 px-4">
-            <DiagnosticOnboardingWizard
-              userProfile={db.userProfile}
-              existingIntake={db.diagnosticIntake}
-              onCompleted={({ db: nextDb }) => {
-                setDb(nextDb);
-                setRoute('study-plan');
-              }}
-            />
+          <main className="flex-1">
+            <Suspense fallback={<RouteLoadingFallback />}>
+              {allowPaywallBeforeOnboarding ? (
+                <SubscriptionPricingView
+                  access={db.access}
+                  examDate={db.diagnosticIntake?.examDate || db.userProfile.examDate}
+                  onAccessUpdated={(nextAccess) =>
+                    setDb((prev) => (prev ? { ...prev, access: nextAccess } : prev))
+                  }
+                />
+              ) : (
+                <DiagnosticOnboardingWizard
+                  userProfile={db.userProfile}
+                  existingIntake={db.diagnosticIntake}
+                  onCompleted={({ db: nextDb }) => {
+                    setDb(nextDb);
+                    setRoute('study-plan');
+                  }}
+                />
+              )}
+            </Suspense>
           </main>
         </div>
+
+        <TrialCheckResultModal
+          open={trialModalOpen}
+          loading={trialCheckLoading}
+          error={trialCheckError}
+          result={trialCheckResult}
+          alreadyUsedNotice={trialAlreadyUsedNotice}
+          onboardingCompleted={false}
+          onUnlockVip={() => {
+            setTrialModalOpen(false);
+            setAllowPaywallBeforeOnboarding(true);
+          }}
+          onContinueOnboarding={() => {
+            setTrialModalOpen(false);
+            setAllowPaywallBeforeOnboarding(false);
+          }}
+          onClose={() => setTrialModalOpen(false)}
+        />
       </div>
     );
   }
@@ -845,6 +1120,7 @@ function AppShell() {
     db.userProfile.fontSize === 'large' ? 'a11y-large-text' : '',
     db.userProfile.highContrast ? 'a11y-high-contrast' : '',
     db.userProfile.reducedMotion ? 'a11y-reduced-motion' : '',
+    isReducedTransparency ? 'a11y-reduced-transparency' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -854,6 +1130,7 @@ function AppShell() {
       <LiquidGlassBackdrop
         reducedMotion={db.userProfile.reducedMotion}
         highContrast={db.userProfile.highContrast}
+        reducedTransparency={isReducedTransparency}
       />
 
       {!isStudioFullscreenRoute && (
@@ -866,6 +1143,7 @@ function AppShell() {
           userPhotoUrl={user.photoURL}
           onSignOut={() => void signOutUser()}
           onNavigate={navigateWithScroll}
+          onChangeUiLanguage={handleSwitchUiLanguage}
           onReplayOnboarding={() => setOnboardingOpen(true)}
           voiceControl={
             route === 'coach'
@@ -880,7 +1158,12 @@ function AppShell() {
         />
       )}
 
-      <div className="relative z-10 flex-1 flex flex-col min-w-0">
+      <div
+        className={`relative z-10 flex-1 flex flex-col min-w-0 ${
+          !isStudioFullscreenRoute ? 'pb-16 md:pb-0' : ''
+        }`}
+      >
+        <OfflineStatusBanner isOnline={isOnline} onRetry={() => void loadBootstrap()} />
         {!isStudioFullscreenRoute && (
           <TopContextBar
             currentRoute={route}
@@ -889,6 +1172,7 @@ function AppShell() {
             userProfile={db.userProfile}
             userAccess={db.access}
             onNavigate={navigateWithScroll}
+            onChangeUiLanguage={handleSwitchUiLanguage}
             voiceControl={
               route === 'coach'
                 ? undefined
@@ -911,8 +1195,7 @@ function AppShell() {
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
-                  {authNotice ||
-                    `Email ${user.email} ещё не подтверждён. Подтвердите почту по ссылке из письма (для доступа к ролям персонала и защиты аккаунта).`}
+                  {authNotice || t('app.unverifiedEmailMsg', { email: user.email })}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -922,7 +1205,7 @@ function AppShell() {
                   onClick={() => void resendVerificationEmail()}
                   className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer disabled:opacity-50"
                 >
-                  Отправить письмо ещё раз
+                  {t('app.resendEmailBtn')}
                 </button>
                 <button
                   type="button"
@@ -930,13 +1213,14 @@ function AppShell() {
                   onClick={() => void loadBootstrap()}
                   className="px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:underline cursor-pointer"
                 >
-                  Я подтвердил
+                  {t('app.iveVerifiedBtn')}
                 </button>
               </div>
             </div>
           )}
 
         <main className="flex-1">
+          <Suspense fallback={<RouteLoadingFallback />}>
           {route === 'home' && (
             <HomeView
               submissions={db.submissions}
@@ -1149,6 +1433,7 @@ function AppShell() {
           {route === 'vip' && (
             <SubscriptionPricingView
               access={db.access}
+              examDate={db.diagnosticIntake?.examDate || db.userProfile.examDate}
               onAccessUpdated={(nextAccess) =>
                 setDb((prev) => (prev ? { ...prev, access: nextAccess } : prev))
               }
@@ -1219,7 +1504,7 @@ function AppShell() {
                   if (!res.ok || !data?.ok) {
                     return {
                       ok: false,
-                      error: data?.error || 'Не удалось удалить данные аккаунта на сервере.',
+                      error: data?.error || t('app.deleteAccountFailed'),
                     };
                   }
 
@@ -1250,7 +1535,7 @@ function AppShell() {
                     error:
                       err instanceof Error
                         ? err.message
-                        : 'Сетевая ошибка при удалении аккаунта.',
+                        : t('app.deleteAccountNetError'),
                   };
                 }
               }}
@@ -1337,17 +1622,17 @@ function AppShell() {
             <div className="max-w-lg mx-auto px-6 py-16 text-center space-y-4">
               <AlertCircle className="w-8 h-8 text-red-600 mx-auto" />
               <h2 className="text-lg font-semibold text-slate-900">
-                Доступ только для администратора
+                {t('app.adminOnlyTitle')}
               </h2>
               <p className="text-sm text-slate-600">
-                Панель управления платформой недоступна для вашей учётной записи.
+                {t('app.adminOnlyDesc')}
               </p>
               <button
                 type="button"
                 onClick={() => navigateWithScroll('home')}
                 className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 cursor-pointer"
               >
-                На главную
+                {t('app.goHome')}
               </button>
             </div>
           )}
@@ -1417,13 +1702,14 @@ function AppShell() {
               onBack={() => setRoute('progress')}
             />
           )}
+          </Suspense>
         </main>
 
         {!isStudioFullscreenRoute && (
           <footer className="liquid-glass-chrome border-t border-white/75 mt-12">
             <div className="max-w-[1160px] mx-auto px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-              <span>IELTS Writing &amp; Speaking Lab · Диагностика и тренировка</span>
-              <span>Примерный балл платформы (AI estimate) · Не заменяет официальный сертификат IELTS</span>
+              <span>{t('app.footerTagline')}</span>
+              <span>{t('app.footerEstimateDisclaimer')}</span>
             </div>
           </footer>
         )}
@@ -1456,16 +1742,18 @@ function AppShell() {
         />
       )}
 
-      <LevelUpNotification
-        event={levelUpEvent}
-        onDismiss={() => setLevelUpEvent(null)}
-        onViewProgress={() => {
-          setLevelUpEvent(null);
-          setRoute('progress');
-        }}
-      />
+      {!isStudioFullscreenRoute && (
+        <LevelUpNotification
+          event={levelUpEvent}
+          onDismiss={() => setLevelUpEvent(null)}
+          onViewProgress={() => {
+            setLevelUpEvent(null);
+            setRoute('progress');
+          }}
+        />
+      )}
 
-      {!levelUpEvent && (
+      {!isStudioFullscreenRoute && !levelUpEvent && (
         <AchievementUnlockToast
           achievement={unlockedToast}
           onDismiss={() => setUnlockedToast(null)}
@@ -1489,17 +1777,19 @@ function AppShell() {
       {diagnosticRecalibrateOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs p-4 sm:p-6">
           <div className="max-w-[1160px] mx-auto my-2">
-            <DiagnosticOnboardingWizard
-              isRecalibration
-              userProfile={db.userProfile}
-              existingIntake={db.diagnosticIntake}
-              onCancel={() => setDiagnosticRecalibrateOpen(false)}
-              onCompleted={({ db: nextDb }) => {
-                setDb(nextDb);
-                setDiagnosticRecalibrateOpen(false);
-                setRoute('study-plan');
-              }}
-            />
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <DiagnosticOnboardingWizard
+                isRecalibration
+                userProfile={db.userProfile}
+                existingIntake={db.diagnosticIntake}
+                onCancel={() => setDiagnosticRecalibrateOpen(false)}
+                onCompleted={({ db: nextDb }) => {
+                  setDb(nextDb);
+                  setDiagnosticRecalibrateOpen(false);
+                  setRoute('study-plan');
+                }}
+              />
+            </Suspense>
           </div>
         </div>
       )}
@@ -1518,6 +1808,21 @@ function AppShell() {
           onNavigate={navigateWithScroll}
         />
       )}
+
+      <TrialCheckResultModal
+        open={trialModalOpen}
+        loading={trialCheckLoading}
+        error={trialCheckError}
+        result={trialCheckResult}
+        alreadyUsedNotice={trialAlreadyUsedNotice}
+        onboardingCompleted={true}
+        onUnlockVip={() => {
+          setTrialModalOpen(false);
+          navigateWithScroll('vip');
+        }}
+        onContinueOnboarding={() => setTrialModalOpen(false)}
+        onClose={() => setTrialModalOpen(false)}
+      />
     </div>
   );
 }

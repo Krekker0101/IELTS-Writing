@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Grid, Sparkles, Volume2 } from 'lucide-react';
 import type { WordDimension } from '../../../types/toefl';
 import { gameAudio, speakEnglishWord } from '../../../utils/gameAudio';
@@ -31,11 +32,13 @@ interface CardTile {
 
 export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
   player,
+  wordSet,
   soundMuted,
   onToggleSound,
   onExit,
   onProgressUpdated,
 }) => {
+  const { t } = useTranslation();
   const [phase, setPhase] = useState<GameShellPhase>('title');
   const [pairSize, setPairSize] = useState<'6' | '8' | '12'>('6');
   const [sessionId, setSessionId] = useState('');
@@ -56,6 +59,7 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
     const started = await startToeflSession({
       gameId: 'memory-match',
       mode: pairSize,
+      wordSet,
     });
     const pairs = (started.pairs ?? []) as MemoryPairSpec[];
     const tiles: CardTile[] = [];
@@ -105,8 +109,8 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
 
   useEffect(() => {
     if (phase !== 'playing') return;
-    const t = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => window.clearInterval(t);
+    const timerId = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(timerId);
   }, [phase]);
 
   const finishMemory = async (finalScore: number, finalMistakes: number, finalCombo: number, totalPairs: number) => {
@@ -131,7 +135,11 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
       maxCombo: finalCombo,
       xpEarned: res.bonusXp,
       coinsEarned: res.bonusCoins,
-      subtitle: `${totalPairs} pairs matched in ${moves + 1} moves · ${elapsedSec}s`,
+      subtitle: t('toefl.memoryMatch.pairsSubtitle', {
+        pairs: totalPairs,
+        moves: moves + 1,
+        sec: elapsedSec,
+      }),
     });
     setPhase('victory');
   };
@@ -229,8 +237,8 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
   return (
     <GameShell
       gameId="memory-match"
-      title="Memory Match · Semantic Pairs"
-      tagline="Flip cards to link academic headwords with their exact definitions, synonyms, Tajik meanings, and sentence contexts."
+      title={t('toefl.memoryMatch.title')}
+      tagline={t('toefl.memoryMatch.tagline')}
       phase={phase}
       themeId={player.activeTheme}
       soundMuted={soundMuted}
@@ -242,10 +250,15 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
       onRestart={() => void startBoard()}
       score={score}
       combo={combo}
-      timerLabel={`${elapsedSec}s`}
+      timerLabel={t('toefl.memoryMatch.timerSeconds', { sec: elapsedSec })}
       progressLabel={
         phase === 'playing'
-          ? `Pairs: ${matchedPairs.size}/${cards.length / 2} · Moves: ${moves} · Mistakes: ${mistakes}`
+          ? t('toefl.memoryMatch.progressLabel', {
+              matched: matchedPairs.size,
+              total: cards.length / 2,
+              moves,
+              mistakes,
+            })
           : undefined
       }
       summary={summary}
@@ -254,9 +267,13 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="font-semibold text-emerald-300 inline-flex items-center gap-1.5">
               <Grid className="w-4 h-4" />
-              Select Board Size
+              {t('toefl.memoryMatch.selectSize')}
             </span>
-            <span className="font-mono">Best: {player.highScores['memory-match']?.bestScore ?? 0}</span>
+            <span className="font-mono">
+              {t('toefl.memoryMatch.bestScore', {
+                score: player.highScores['memory-match']?.bestScore ?? 0,
+              })}
+            </span>
           </div>
           <div className="grid grid-cols-3 gap-2">
             {(['6', '8', '12'] as const).map((sz) => (
@@ -270,7 +287,10 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
                     : 'bg-white/5 hover:bg-white/15 text-slate-200 border-white/10'
                 }`}
               >
-                {sz} Pairs ({Number(sz) * 2} Cards)
+                {t('toefl.memoryMatch.pairsOption', {
+                  pairs: sz,
+                  cards: Number(sz) * 2,
+                })}
               </button>
             ))}
           </div>
@@ -289,14 +309,14 @@ export const MemoryMatchGame: React.FC<ToeflGameProps> = ({
               onClick={() => handleCardTap(tile)}
               disabled={isMatched}
               className="flip-card-scene h-28 sm:h-36 w-full text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-2xl"
-              aria-label={isFlipped ? tile.primaryText : 'Hidden vocabulary card'}
+              aria-label={isFlipped ? tile.primaryText : t('toefl.memoryMatch.hiddenCardAria')}
             >
               <div className={`flip-card-inner h-full ${isFlipped ? 'is-flipped' : ''}`}>
                 {/* Card Back */}
                 <div className="flip-card-face absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 border border-white/15 hover:border-cyan-400/50 flex flex-col items-center justify-center p-3 shadow-lg">
                   <Sparkles className="w-5 h-5 text-cyan-400/70 mb-1" />
                   <span className="text-[11px] font-mono uppercase tracking-widest text-slate-400">
-                    TOEFL
+                    {t('toefl.memoryMatch.cardBackBrand')}
                   </span>
                 </div>
 

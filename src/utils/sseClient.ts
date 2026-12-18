@@ -1,5 +1,6 @@
 import type { AnalysisProgressEvent } from '../types/ielts';
 import { authorizedFetch } from './apiFetch';
+import { translate } from '../i18n';
 
 export async function postSseStream<TResult>(
   url: string,
@@ -19,12 +20,12 @@ export async function postSseStream<TResult>(
   if (!res.ok || contentType.includes('application/json')) {
     const data = await res.json().catch(() => ({}));
     throw new Error(
-      (data as { error?: string }).error || 'Не удалось запустить ИИ-проверку.'
+      (data as { error?: string }).error || translate('common.aiCheckFailed')
     );
   }
 
   if (!res.body) {
-    throw new Error('Браузер не поддерживает потоковое чтение ответа.');
+    throw new Error(translate('common.streamUnsupported'));
   }
 
   const reader = res.body.getReader();
@@ -54,7 +55,7 @@ export async function postSseStream<TResult>(
     } else if (eventName === 'done') {
       donePayload = parsed as TResult;
     } else if (eventName === 'error') {
-      throw new Error((parsed as { error?: string }).error || 'Ошибка ИИ-анализа.');
+      throw new Error((parsed as { error?: string }).error || translate('common.aiAnalysisError'));
     }
   };
 
@@ -80,7 +81,7 @@ export async function postSseStream<TResult>(
   }
 
   if (!donePayload) {
-    throw new Error('Соединение с ИИ-проверкой прервалось до завершения анализа. Ваш текст сохранён.');
+    throw new Error(translate('common.streamInterrupted'));
   }
 
   return donePayload;

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
   ArrowRight,
@@ -69,8 +70,9 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
   onTopicDeleted,
   onStartTask,
 }) => {
+  const { t } = useTranslation();
   const { beginProcessing, endProcessing } = useAIStatus();
-  const customTopics = tasks.filter((t) => t.isCustom);
+  const customTopics = tasks.filter((tk) => tk.isCustom);
 
   const [format, setFormat] = useState<IeltsFormat>('academic');
   const [taskNumber, setTaskNumber] = useState<TaskNumber>(2);
@@ -99,11 +101,11 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
     if (!file) return;
     setErrorMsg(null);
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setErrorMsg('Поддерживаются только изображения PNG, JPEG или WebP.');
+      setErrorMsg(t('myTopics.unsupportedImageErr'));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg('Максимальный размер изображения — 5 МБ.');
+      setErrorMsg(t('myTopics.imageTooLargeErr'));
       return;
     }
     const reader = new FileReader();
@@ -117,12 +119,12 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
 
   const handleClassifyWithAI = async () => {
     if (!promptText.trim()) {
-      setErrorMsg('Введите текст условия задания перед автоопределением.');
+      setErrorMsg(t('myTopics.enterPromptBeforeClassifyErr'));
       return;
     }
     setErrorMsg(null);
     setIsClassifying(true);
-    beginProcessing('Определение формата задания');
+    beginProcessing(t('myTopics.beginClassifyStatus'));
     try {
       const res = await authorizedFetch('/api/ai/classify-topic', {
         method: 'POST',
@@ -135,7 +137,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Ошибка классификации.');
+      if (!res.ok) throw new Error(data.error || t('myTopics.classifyErr'));
 
       const nextFmt: IeltsFormat = data.suggestedFormat === 'general' ? 'general' : 'academic';
       const nextNum: TaskNumber = data.suggestedTaskNumber === 1 ? 1 : 2;
@@ -145,7 +147,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
 
       const allowed = TASK_TYPES[nextFmt][nextNum];
       const matched = allowed.find(
-        (t) => t.toLowerCase() === String(data.suggestedTaskType).toLowerCase()
+        (tk) => tk.toLowerCase() === String(data.suggestedTaskType).toLowerCase()
       );
       setTaskType(matched ?? allowed[0]);
       setAiDetectedType(`${nextFmt === 'academic' ? 'Academic' : 'General'} · Task ${nextNum} · ${data.suggestedTaskType}`);
@@ -158,12 +160,12 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
       if (imageUrl && data.imageNote) {
         setImageNote(
           data.imageReadable
-            ? `ИИ подтвердил читаемость схемы: ${data.imageNote}`
-            : `Внимание: ${data.imageNote}`
+            ? t('myTopics.imageReadableNote', { note: data.imageNote })
+            : t('myTopics.imageWarningNote', { note: data.imageNote })
         );
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Не удалось классифицировать тему.');
+      setErrorMsg(err instanceof Error ? err.message : t('myTopics.classifyFailErr'));
     } finally {
       setIsClassifying(false);
       endProcessing();
@@ -173,7 +175,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
   const handleSaveTopic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!promptText.trim()) {
-      setErrorMsg('Введите условие задания.');
+      setErrorMsg(t('myTopics.enterPromptErr'));
       return;
     }
     setErrorMsg(null);
@@ -181,14 +183,14 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
     try {
       const tags = tagsText
         .split(',')
-        .map((t) => t.trim())
+        .map((tg) => tg.trim())
         .filter(Boolean);
 
       const res = await authorizedFetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: title.trim() || `Моя тема: ${taskType}`,
+          title: title.trim() || t('myTopics.defaultTopicTitle', { type: taskType }),
           format,
           taskNumber,
           taskType,
@@ -205,7 +207,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось сохранить тему.');
+      if (!res.ok) throw new Error(data.error || t('myTopics.saveTopicErr'));
 
       onTopicCreated(data as WritingTask);
       setTitle('');
@@ -216,7 +218,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
       setAiDetectedType(null);
       setImageNote(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ошибка сохранения.');
+      setErrorMsg(err instanceof Error ? err.message : t('myTopics.saveGenericErr'));
     } finally {
       setIsSaving(false);
     }
@@ -231,14 +233,13 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
     <div className="max-w-[1240px] mx-auto px-6 py-10 space-y-10">
       <div>
         <p className="text-xs font-medium text-slate-500">
-          Личная библиотека · Загрузка графиков и диаграмм · Автоопределение типа
+          {t('myTopics.pageKicker')}
         </p>
         <h1 className="text-3xl font-semibold text-slate-900 mt-1">
-          Мои темы и собственные задания
+          {t('myTopics.title')}
         </h1>
         <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-          Добавьте любое экзаменационное задание из учебника или собственной подборки, прикрепите
-          изображение графика для Academic Task 1 или пункты письма для General Training и напишите ответ.
+          {t('myTopics.subtitle')}
         </p>
       </div>
 
@@ -248,7 +249,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           onSubmit={handleSaveTopic}
           className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5 liquid-glass-interactive"
         >
-          <h2 className="text-lg font-semibold text-slate-900">Создать новое задание</h2>
+          <h2 className="text-lg font-semibold text-slate-900">{t('myTopics.formTitle')}</h2>
 
           {errorMsg && (
             <div className="flex items-center gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
@@ -261,7 +262,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Формат IELTS
+                {t('myTopics.formatLabel')}
               </label>
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
@@ -271,7 +272,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                     format === 'academic' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  Academic
+                  {t('myTopics.formatAcademic')}
                 </button>
                 <button
                   type="button"
@@ -280,14 +281,14 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                     format === 'general' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  General Training
+                  {t('myTopics.formatGeneral')}
                 </button>
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Номер задания
+                {t('myTopics.taskNumberLabel')}
               </label>
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
@@ -316,7 +317,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           <div>
             <div className="flex items-center justify-between gap-3 mb-1.5">
               <label className="text-xs font-medium text-slate-700">
-                Условие задания (на английском)
+                {t('myTopics.promptLabel')}
               </label>
               <button
                 type="button"
@@ -329,19 +330,19 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                 ) : (
                   <Sparkles className="w-3.5 h-3.5" />
                 )}
-                Определить тип с помощью ИИ
+                {t('myTopics.classifyBtn')}
               </button>
             </div>
             <textarea
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
               rows={5}
-              placeholder="Вставьте условие эссе, описание графика или ситуацию для письма..."
+              placeholder={t('myTopics.promptPlaceholder')}
               className="w-full p-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
             />
             {aiDetectedType && (
               <p className="mt-1.5 text-xs text-blue-800 bg-blue-50 border border-blue-200 rounded-md px-3 py-1.5">
-                ИИ классифицировал тему как: <span className="font-semibold">{aiDetectedType}</span>. Вы можете изменить тип ниже.
+                {t('myTopics.aiClassifiedMsg')} <span className="font-semibold">{aiDetectedType}</span>. {t('myTopics.aiClassifiedHint')}
               </p>
             )}
           </div>
@@ -350,16 +351,16 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Тип задания
+                {t('myTopics.taskTypeLabel')}
               </label>
               <select
                 value={taskType}
                 onChange={(e) => setTaskType(e.target.value as TaskTypeLabel)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-700"
               >
-                {TASK_TYPES[format][taskNumber].map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+                {TASK_TYPES[format][taskNumber].map((tt) => (
+                  <option key={tt} value={tt}>
+                    {tt}
                   </option>
                 ))}
               </select>
@@ -367,7 +368,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Время выполнения (мин)
+                {t('myTopics.recommendedTimeLabel')}
               </label>
               <input
                 type="number"
@@ -384,7 +385,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           {format === 'general' && taskNumber === 1 && (
             <div className="space-y-2">
               <label className="block text-xs font-medium text-slate-700">
-                Обязательные пункты письма (Bullet points)
+                {t('myTopics.bulletPointsLabel')}
               </label>
               {bulletPoints.map((bp, idx) => (
                 <input
@@ -396,7 +397,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                     next[idx] = e.target.value;
                     setBulletPoints(next);
                   }}
-                  placeholder={`Пункт ${idx + 1}, например: Explain why you are writing`}
+                  placeholder={t('myTopics.bulletPlaceholder', { num: idx + 1 })}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
                 />
               ))}
@@ -407,13 +408,13 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           {format === 'academic' && taskNumber === 1 && (
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Изображение графика, таблицы, карты или диаграммы (PNG/JPG/WebP, до 5 МБ)
+                {t('myTopics.imageUploadLabel')}
               </label>
               {!imageUrl ? (
                 <label className="flex flex-col items-center justify-center border border-dashed border-slate-300 rounded-xl p-6 bg-slate-50 hover:bg-slate-100/70 transition-colors cursor-pointer">
                   <ImagePlus className="w-6 h-6 text-slate-400 mb-2" />
                   <span className="text-xs font-medium text-slate-700">
-                    Загрузить изображение задания
+                    {t('myTopics.imageUploadCta')}
                   </span>
                   <input
                     type="file"
@@ -426,7 +427,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                 <div className="relative border border-slate-200 rounded-xl p-2 bg-white">
                   <img
                     src={imageUrl}
-                    alt="Загруженная схема Task 1"
+                    alt={t('myTopics.imageAlt')}
                     className="w-full max-h-64 object-contain"
                   />
                   <button
@@ -436,7 +437,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                       setImageNote(null);
                     }}
                     className="absolute top-3 right-3 p-1.5 bg-white border border-slate-200 rounded-lg text-slate-600 hover:text-red-700 cursor-pointer"
-                    aria-label="Удалить изображение"
+                    aria-label={t('myTopics.deleteImageAria')}
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -454,26 +455,26 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Название темы
+                {t('myTopics.titleLabel')}
               </label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Например: Urban Transport Funding"
+                placeholder={t('myTopics.titlePlaceholder')}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
               />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Тематические теги (через запятую)
+                {t('myTopics.tagsLabel')}
               </label>
               <input
                 type="text"
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
-                placeholder="Transport, Cities, Policy"
+                placeholder={t('myTopics.tagsPlaceholder')}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-700"
               />
             </div>
@@ -485,7 +486,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
             className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors cursor-pointer"
           >
             {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            Сохранить тему в библиотеку
+            {t('myTopics.saveTopic')}
           </button>
         </form>
 
@@ -493,15 +494,15 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
         <div className="lg:col-span-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-slate-900">
-              Сохранённые темы ({customTopics.length})
+              {t('myTopics.savedListTitle', { count: customTopics.length })}
             </h2>
           </div>
 
           {customTopics.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-8 text-center liquid-glass-interactive">
-              <p className="text-sm font-medium text-slate-800">Пока нет личных тем</p>
+              <p className="text-sm font-medium text-slate-800">{t('myTopics.empty')}</p>
               <p className="text-xs text-slate-500 mt-1">
-                Создайте тему слева — она сохранится на сервере, и вы сможете вернуться к ней в любой момент.
+                {t('myTopics.emptyDesc')}
               </p>
             </div>
           ) : (
@@ -514,8 +515,8 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-xs text-slate-500">
-                        {topic.format === 'academic' ? 'Academic' : 'General Training'} · Task{' '}
-                        {topic.taskNumber} · {topic.taskType} · {topic.recommendedMinutes} мин
+                        {topic.format === 'academic' ? t('myTopics.formatAcademic') : t('myTopics.formatGeneral')} · Task{' '}
+                        {topic.taskNumber} · {topic.taskType} · {t('library.minsShort', { mins: topic.recommendedMinutes })}
                       </p>
                       <h3 className="text-base font-semibold text-slate-900 mt-1">
                         {topic.title}
@@ -525,7 +526,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                       type="button"
                       onClick={() => handleDelete(topic.id)}
                       className="p-1.5 text-slate-400 hover:text-red-700 rounded-lg cursor-pointer"
-                      aria-label="Удалить тему"
+                      aria-label={t('myTopics.deleteTopic')}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -541,7 +542,7 @@ export const MyTopicsView: React.FC<MyTopicsViewProps> = ({
                     onClick={() => onStartTask(topic)}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
                   >
-                    Написать ответ и проверить
+                    {t('myTopics.startWriting')}
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>

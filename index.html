@@ -2,16 +2,31 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>IELTS Writing Lab</title>
     <meta name="description" content="Интерактивная платформа для подготовки к IELTS Writing (Academic и General Training) с мок-тестами, ИИ-анализом по 4 критериям, минимальными исправлениями, журналом ошибок и персональными упражнениями." />
     <meta property="og:title" content="IELTS Writing Lab" />
     <meta property="og:description" content="Интерактивная платформа для подготовки к IELTS Writing (Academic и General Training) с мок-тестами, ИИ-анализом по 4 критериям, минимальными исправлениями, журналом ошибок и персональными упражнениями." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0F172A" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="IELTS Lab" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,500;1,8..60,600&subset=cyrillic,cyrillic-ext,latin&display=swap"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,500;1,8..60,600&subset=cyrillic,cyrillic-ext,latin&display=swap"
+      rel="stylesheet"
+    />
     <script>
       window.addEventListener('error', function (event) {
         if (event && typeof event.filename === 'string' && event.filename.indexOf('chrome-extension://') === 0) {
@@ -26,4 +41,3 @@
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

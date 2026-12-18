@@ -38,7 +38,12 @@ import {
   loadNormalizedEssaysAndDrafts,
   loadNormalizedSpeakingSessions,
 } from './normalizedStore.ts';
-import { TOEFL_WORDS } from './toeflData/index.ts';
+import { TOEFL_WORDS, enrichVocabWithWordSets } from './toeflData/index.ts';
+import {
+  DEFAULT_USER_TIMEZONE,
+  getUserLocalDateIso,
+  normalizeTimezone,
+} from '../src/utils/timezone.ts';
 import {
   createDailyMissions,
   createWeeklyMissions,
@@ -102,6 +107,17 @@ function hydrateWorkspace(params: {
   const parsed = (rawWorkspace ?? {}) as Partial<AppDatabase>;
   const defaults = structuredClone(INITIAL_DB);
 
+  const resolvedUiLanguage: 'ru' | 'en' | 'tg' =
+    user.uiLanguage === 'en' || user.uiLanguage === 'tg' || user.uiLanguage === 'ru'
+      ? user.uiLanguage
+      : parsed.userProfile?.uiLanguage === 'en' || parsed.userProfile?.uiLanguage === 'tg'
+      ? parsed.userProfile.uiLanguage
+      : 'ru';
+  const resolvedFeedbackLanguage: 'ru' | 'en' = resolvedUiLanguage === 'en' ? 'en' : 'ru';
+  const resolvedTimezone = normalizeTimezone(
+    user.timezone || parsed.userProfile?.timezone || DEFAULT_USER_TIMEZONE
+  );
+
   const userProfile: UserProfile = {
     ...defaults.userProfile,
     ...(parsed.userProfile ?? {}),
@@ -123,6 +139,8 @@ function hydrateWorkspace(params: {
       parsed.userProfile?.leaderboardUsername ?? user.leaderboardUsername ?? undefined,
     showUsernameOnLeaderboard:
       parsed.userProfile?.showUsernameOnLeaderboard ?? user.showUsernameOnLeaderboard ?? false,
+    uiLanguage: resolvedUiLanguage,
+    timezone: resolvedTimezone,
   };
 
   let diagnosticIntake: DiagnosticIntakePayload | null = null;
@@ -200,6 +218,7 @@ function hydrateWorkspace(params: {
     settings: {
       ...defaults.settings,
       ...(parsed.settings ?? {}),
+      feedbackLanguage: parsed.settings?.feedbackLanguage ?? resolvedFeedbackLanguage,
       externalModel: resolveExternalModelProfile(parsed.settings?.externalModel),
     },
     speakingTopics: mergeCatalogWithCustom(
@@ -319,6 +338,11 @@ export async function writeUserDb(user: DbUserRecord, appDb: AppDatabase): Promi
           studyFormat: appDb.userProfile.format === 'general' ? 'general' : 'academic',
           leaderboardUsername: appDb.userProfile.leaderboardUsername?.trim() || null,
           showUsernameOnLeaderboard: Boolean(appDb.userProfile.showUsernameOnLeaderboard),
+          uiLanguage:
+            appDb.userProfile.uiLanguage === 'en' || appDb.userProfile.uiLanguage === 'tg'
+              ? appDb.userProfile.uiLanguage
+              : 'ru',
+          timezone: normalizeTimezone(appDb.userProfile.timezone),
           updatedAt: new Date(),
         })
         .where(eq(users.id, user.id)),
@@ -649,7 +673,9 @@ export async function buildGlobalLeaderboardFromDb(
     xp: Math.max(currentAppDb.userProfile.xp || 0, xpHint ?? 0),
     targetBand: currentAppDb.userProfile.targetBand || 7.5,
     format: currentAppDb.userProfile.format || 'academic',
-    lastActiveDate: currentAppDb.userProfile.lastActiveDate || new Date().toISOString().slice(0, 10),
+    lastActiveDate:
+      currentAppDb.userProfile.lastActiveDate ||
+      getUserLocalDateIso(currentAppDb.userProfile.timezone || currentUser.timezone),
     isCurrentUser: true,
   };
 
@@ -662,6 +688,7 @@ export async function buildGlobalLeaderboardFromDb(
         xp: users.xp,
         streakDays: users.streakDays,
         lastActiveDate: users.lastActiveDate,
+        timezone: users.timezone,
         targetBand: users.targetBand,
         studyFormat: users.studyFormat,
         leaderboardUsername: users.leaderboardUsername,
@@ -684,7 +711,7 @@ export async function buildGlobalLeaderboardFromDb(
           xp: r.xp || 0,
           targetBand: r.targetBand || 7.5,
           format: r.studyFormat === 'general' ? 'general' : 'academic',
-          lastActiveDate: r.lastActiveDate || new Date().toISOString().slice(0, 10),
+          lastActiveDate: r.lastActiveDate || getUserLocalDateIso(r.timezone),
         } as LeaderboardEntry;
       });
   } catch (err) {
@@ -713,9 +740,9 @@ export async function buildGlobalLeaderboardFromDb(
   };
 }
 
-function createInitialToeflPlayer(): ToeflPlayerProgress {
-  const today = getTodayDateStr();
-  const week = getIsoWeekStr();
+function createInitialToeflPlayer(timezone?: string | null): ToeflPlayerProgress {
+  const today = getTodayDateStr(new Date(), timezone);
+  const week = getIsoWeekStr(new Date(), timezone);
   const regionProgress: ToeflPlayerProgress['regionProgress'] = {};
   for (let i = 1; i <= 18; i++) {
     regionProgress[i] = {
@@ -762,13 +789,14 @@ export async function readGlobalToeflVocabDb(): Promise<ToeflWordRecord[]> {
       .where(eq(globalCatalog.catalogKey, 'toefl_vocab'))
       .limit(1);
     if (rows[0] && Array.isArray(rows[0].payloadJson) && rows[0].payloadJson.length > 0) {
-      return rows[0].payloadJson as ToeflWordRecord[];
+      return enrichVocabWithWordSets(rows[0].payloadJson as ToeflWordRecord[]);
     }
-    await writeGlobalToeflVocabDb(TOEFL_WORDS);
-    return structuredClone(TOEFL_WORDS);
+    const enrichedSeed = enrichVocabWithWordSets(TOEFL_WORDS);
+    await writeGlobalToeflVocabDb(enrichedSeed);
+    return structuredClone(enrichedSeed);
   } catch (error) {
     console.error('Database query failed in readGlobalToeflVocabDb:', error);
-    return structuredClone(TOEFL_WORDS);
+    return structuredClone(enrichVocabWithWordSets(TOEFL_WORDS));
   }
 }
 
@@ -794,7 +822,10 @@ export async function writeGlobalToeflVocabDb(words: ToeflWordRecord[]): Promise
   }
 }
 
-export async function readUserToeflDb(userId: number): Promise<ToeflProgressDb> {
+export async function readUserToeflDb(
+  userId: number,
+  timezone?: string | null
+): Promise<ToeflProgressDb> {
   try {
     const rows = await db
       .select()
@@ -802,7 +833,7 @@ export async function readUserToeflDb(userId: number): Promise<ToeflProgressDb> 
       .where(eq(toeflUserProgress.userId, userId))
       .limit(1);
 
-    const defaults = createInitialToeflPlayer();
+    const defaults = createInitialToeflPlayer(timezone);
     const parsed = (rows[0]?.progressJson ?? {}) as Partial<ToeflProgressDb>;
     const player: ToeflPlayerProgress = {
       ...defaults,
@@ -817,12 +848,12 @@ export async function readUserToeflDb(userId: number): Promise<ToeflProgressDb> 
           : defaults.unlockedThemes,
     };
 
-    const today = getTodayDateStr();
+    const today = getTodayDateStr(new Date(), timezone);
     if (player.dailyMissionsDate !== today) {
       player.dailyMissionsDate = today;
       player.dailyMissions = createDailyMissions(today);
     }
-    const week = getIsoWeekStr();
+    const week = getIsoWeekStr(new Date(), timezone);
     if (player.weeklyMissionsWeek !== week) {
       player.weeklyMissionsWeek = week;
       player.weeklyMissions = createWeeklyMissions(week);

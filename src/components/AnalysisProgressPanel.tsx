@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Circle, Loader2 } from 'lucide-react';
 import type { AnalysisProgressEvent } from '../types/ielts';
 
@@ -22,6 +23,7 @@ export const AnalysisProgressPanel: React.FC<AnalysisProgressPanelProps> = ({
   progress,
   isRevision = false,
 }) => {
+  const { t } = useTranslation();
   const [displayElapsed, setDisplayElapsed] = useState<number>(
     progress?.elapsedSec ?? 0
   );
@@ -43,45 +45,37 @@ export const AnalysisProgressPanel: React.FC<AnalysisProgressPanelProps> = ({
   const stageKey = progress?.stageKey ?? 'connect';
   const activeStepIdx = STAGE_ORDER[stageKey] ?? 0;
 
-  const steps = isRevision
-    ? [
-        'Подключение к Gemini',
-        'Поиск ошибок и сравнение правок',
-        'Оценка 4 критериев IELTS',
-        'Пересчёт Band Score',
-      ]
-    : [
-        'Подключение к Gemini',
-        'Проверка условий и поиск ошибок',
-        'Оценка 4 критериев IELTS',
-        'Привязка и Band Score',
-      ];
+  const steps = (
+    isRevision
+      ? t('analysisProgress.revSteps', { returnObjects: true })
+      : t('analysisProgress.initSteps', { returnObjects: true })
+  ) as string[];
 
   const etaText =
     progress?.estimatedRemainingSec !== null &&
     progress?.estimatedRemainingSec !== undefined &&
     percent < 100
-      ? `Осталось ~${progress.estimatedRemainingSec} с`
+      ? t('analysisProgress.etaRemaining', { sec: progress.estimatedRemainingSec })
       : percent >= 97
-      ? 'Почти готово…'
-      : 'Оцениваем время…';
+      ? t('analysisProgress.etaAlmostDone')
+      : t('analysisProgress.etaEstimating');
 
   return (
     <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-slate-900">
-            {progress?.stage ?? 'Запуск ИИ-анализа…'}
+            {progress?.stage ?? t('analysisProgress.defaultStage')}
             {progress?.taskStepLabel ? ` · ${progress.taskStepLabel}` : ''}
           </p>
           <p className="text-xs text-slate-600 mt-0.5">
-            {progress?.detail ?? 'Подключаемся к серверному анализу Gemini…'}
+            {progress?.detail ?? t('analysisProgress.defaultDetail')}
           </p>
         </div>
 
         <div className="flex items-baseline gap-3 shrink-0 font-mono tabular-nums">
           <span className="text-xs text-slate-500">
-            Прошло: {displayElapsed} с · {etaText}
+            {t('analysisProgress.elapsedLabel', { sec: displayElapsed, eta: etaText })}
           </span>
           <span className="text-base font-semibold text-blue-700">{percent}%</span>
         </div>
@@ -134,9 +128,11 @@ export const AnalysisProgressPanel: React.FC<AnalysisProgressPanelProps> = ({
         {progress && progress.charsReceived > 0 && (
           <span className="text-[11px] text-slate-500 font-mono tabular-nums shrink-0">
             {progress.annotationsDetected > 0
-              ? `Замечаний в потоке: ${progress.annotationsDetected} · `
+              ? t('analysisProgress.streamNotesPrefix', { count: progress.annotationsDetected })
               : ''}
-            {(progress.charsReceived / 1024).toFixed(1)} КБ от ИИ
+            {t('analysisProgress.streamKbFromAi', {
+              kb: (progress.charsReceived / 1024).toFixed(1),
+            })}
           </span>
         )}
       </div>

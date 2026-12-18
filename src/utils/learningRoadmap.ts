@@ -11,6 +11,7 @@ import type {
 } from '../types/ielts.ts';
 import type { AppRoute } from '../components/SidebarNav.tsx';
 import { computeLocalStreakAndXp } from './localStudyPlan.ts';
+import i18n, { getUiLanguage } from '../i18n/index.ts';
 
 export type RoadmapModuleStatus = 'mastered' | 'in_progress' | 'unlocked' | 'locked';
 
@@ -99,6 +100,14 @@ export function buildLearningRoadmap(params: {
     speakingTopics,
   } = params;
 
+  const lng = (userProfile as { uiLanguage?: string }).uiLanguage || getUiLanguage();
+  const tr = (key: string, opts?: Record<string, unknown>): string =>
+    String(i18n.t(key, { lng, ...opts }));
+  const trTips = (key: string): string[] => {
+    const val = i18n.t(key, { lng, returnObjects: true });
+    return Array.isArray(val) ? val.map(String) : [String(val)];
+  };
+
   const format: IeltsFormat = studyPlan?.format ?? userProfile.format ?? 'academic';
   const currentBand = studyPlan?.currentBand ?? userProfile.currentBand ?? 6.0;
   const targetBand = studyPlan?.targetBand ?? userProfile.targetBand ?? 7.5;
@@ -112,7 +121,6 @@ export function buildLearningRoadmap(params: {
   const masteredErrorsCount = errorJournal.filter((e) => e.mastered).length;
   const activeErrorsCount = errorJournal.filter((e) => !e.mastered).length;
 
-  // Map evaluated task attempts & best band by taskId and taskType
   const taskAttempts = new Map<string, { count: number; bestBand: number | null }>();
   const taskTypeAttempts = new Map<string, { count: number; bestBand: number | null }>();
 
@@ -237,7 +245,6 @@ export function buildLearningRoadmap(params: {
   const part3Topics = speakingTopics.filter((t) => t.part === 3).map((t) => t.id);
   const formatMocks = mockTests.filter((m) => m.format === format).map((m) => m.id);
 
-  // Stage definitions with real Study Plan mastery thresholds
   const stageSpecs: Array<{
     stageNumber: number;
     title: string;
@@ -250,30 +257,31 @@ export function buildLearningRoadmap(params: {
     modules: Omit<RoadmapTopicModule, 'stageNumber'>[];
   }> = [];
 
-  // Stage 1: Foundation (Always unlocked)
+  // Stage 1
   const s1Unlocked = true;
   const s1t1Types = format === 'academic' ? ['Line Graph', 'Bar Chart'] : ['Complaints', 'Requests'];
   const s1t1Stats = aggregateByTypes(s1t1Types);
   const s1Spk1 = speakingByPart.get(1) ?? { count: 0, bestBand: null };
+  const mod12Key = format === 'academic' ? 'mod-1-2-t1-core-ac' : 'mod-1-2-t1-core-gt';
 
   stageSpecs.push({
     stageNumber: 1,
-    title: 'Базовая калибровка и фундамент',
-    description: 'Освоение формата экзамена, стартовые замеры Writing Task 1 и базовой беглости Speaking Part 1.',
+    title: tr('roadmap.stages.1.title'),
+    description: tr('roadmap.stages.1.description'),
     requiredPlanTasks: 0,
     requiredFullDays: 0,
     requiredMinBand: null,
     isUnlocked: s1Unlocked,
-    unlockRequirementSummary: 'Открыт с первого дня после калибровки цели',
+    unlockRequirementSummary: tr('roadmap.stages.1.unlockReq'),
     modules: [
       {
         id: 'mod-1-1-diag',
         code: '1.1',
-        title: 'Стратегия 4 навыков и ритм плана',
-        subtitle: 'Калибровка дневного бюджета L/R/W/S под ваш целевой Band',
+        title: tr('roadmap.modules.mod-1-1-diag.title'),
+        subtitle: tr('roadmap.modules.mod-1-1-diag.subtitle'),
         skill: 'strategy',
         targetRoute: 'study-plan',
-        ctaLabel: 'Открыть учебный план',
+        ctaLabel: tr('roadmap.modules.mod-1-1-diag.cta'),
         ...evaluateModuleStatus(
           s1Unlocked,
           completedPlanTasks > 0 ? 1 : 0,
@@ -286,10 +294,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: completedPlanTasks,
         studyPlanTasksRequired: 2,
-        checklistTips: [
-          'Закройте первые 2 блока в сегодняшнем расписании Study Plan',
-          'Проверьте баланс минут по 4 навыкам относительно цели',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-1-1-diag.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -297,32 +302,17 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-1-2-t1-core',
         code: '1.2',
-        title:
-          format === 'academic'
-            ? 'Task 1 · Линейные графики и столбчатые диаграммы'
-            : 'GT Task 1 · Деловые жалобы и запросы',
-        subtitle:
-          format === 'academic'
-            ? 'Чёткий Overview, отбор ключевых пиков и точные глаголы динамики'
-            : 'Официальный тон, структура письма и покрытие всех 3 пунктов',
+        title: tr(`roadmap.modules.${mod12Key}.title`),
+        subtitle: tr(`roadmap.modules.${mod12Key}.subtitle`),
         skill: 'writing',
         targetRoute: 'practice1',
-        ctaLabel: 'Тренировать Task 1',
+        ctaLabel: tr(`roadmap.modules.${mod12Key}.cta`),
         ...evaluateModuleStatus(s1Unlocked, s1t1Stats.count, s1t1Stats.bestBand, completedPlanTasks, 0),
         bestBand: s1t1Stats.bestBand,
         targetBand,
         attemptsCount: s1t1Stats.count,
         studyPlanTasksRequired: 0,
-        checklistTips:
-          format === 'academic'
-            ? [
-                'Выделяйте общий тренд (Overview) без перечисления всех цифр подряд',
-                'Используйте минимум 150 слов и точные предлоги времени',
-              ]
-            : [
-                'Начинайте письмо с прямой формулировки цели обращения',
-                'Раскройте каждый буллит задания отдельным абзацем',
-              ],
+        checklistTips: trTips(`roadmap.modules.${mod12Key}.tips`),
         linkedTaskIds: findTasksByTypes(1, s1t1Types),
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -330,20 +320,17 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-1-3-spk-p1',
         code: '1.3',
-        title: 'Speaking Part 1 · Уверенные бытовые ответы',
-        subtitle: 'Развёрнутые ответы на 2–3 предложения без заученных шаблонов',
+        title: tr('roadmap.modules.mod-1-3-spk-p1.title'),
+        subtitle: tr('roadmap.modules.mod-1-3-spk-p1.subtitle'),
         skill: 'speaking',
         targetRoute: 'speaking',
-        ctaLabel: 'Практиковать Part 1',
+        ctaLabel: tr('roadmap.modules.mod-1-3-spk-p1.cta'),
         ...evaluateModuleStatus(s1Unlocked, s1Spk1.count, s1Spk1.bestBand, completedPlanTasks, 0),
         bestBand: s1Spk1.bestBand,
         targetBand,
         attemptsCount: s1Spk1.count,
         studyPlanTasksRequired: 0,
-        checklistTips: [
-          'Добавляйте причину или короткий личный пример к каждому ответу',
-          'Следите за ровным темпом без длинных заполненных пауз',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-1-3-spk-p1.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: part1Topics,
@@ -351,47 +338,39 @@ export function buildLearningRoadmap(params: {
     ],
   });
 
-  // Stage 2: Structure & Error Closure (Requires 2 Study Plan tasks OR 1 evaluated submission)
+  // Stage 2
   const s2Unlocked = completedPlanTasks >= 2 || submissions.length >= 1;
   const s2t1Types =
     format === 'academic' ? ['Pie Chart', 'Table'] : ['Advice', 'Informal Letters'];
   const s2t1Stats = aggregateByTypes(s2t1Types);
   const s2t2Types = ['Agree or Disagree', 'Opinion Essays', 'Discuss Both Views', 'Discussion Essays'];
   const s2t2Stats = aggregateByTypes(s2t2Types);
+  const mod21Key = format === 'academic' ? 'mod-2-1-t1-comp-ac' : 'mod-2-1-t1-comp-gt';
 
   stageSpecs.push({
     stageNumber: 2,
-    title: 'Структура аргументации и устранение ошибок',
-    description: 'Переход к полным эссе Task 2, сравнительным данным и закрытию первых шаблонов ошибок.',
+    title: tr('roadmap.stages.2.title'),
+    description: tr('roadmap.stages.2.description'),
     requiredPlanTasks: 2,
     requiredFullDays: 0,
     requiredMinBand: null,
     isUnlocked: s2Unlocked,
-    unlockRequirementSummary: 'Порог: 2 выполненных блока в Study Plan (или 1 проверенное эссе)',
+    unlockRequirementSummary: tr('roadmap.stages.2.unlockReq'),
     modules: [
       {
         id: 'mod-2-1-t1-comp',
         code: '2.1',
-        title:
-          format === 'academic'
-            ? 'Task 1 · Круговые диаграммы и таблицы'
-            : 'GT Task 1 · Советы и неформальные письма',
-        subtitle:
-          format === 'academic'
-            ? 'Группировка категорий, пропорции и сравнительные конструкции'
-            : 'Естественный полуофициальный/дружеский регистр и логичные связки',
+        title: tr(`roadmap.modules.${mod21Key}.title`),
+        subtitle: tr(`roadmap.modules.${mod21Key}.subtitle`),
         skill: 'writing',
         targetRoute: 'practice1',
-        ctaLabel: 'Открыть Task 1',
+        ctaLabel: tr(`roadmap.modules.${mod21Key}.cta`),
         ...evaluateModuleStatus(s2Unlocked, s2t1Stats.count, s2t1Stats.bestBand, completedPlanTasks, 2),
         bestBand: s2t1Stats.bestBand,
         targetBand,
         attemptsCount: s2t1Stats.count,
         studyPlanTasksRequired: 2,
-        checklistTips: [
-          'Сравнивайте крупнейшие и наименьшие доли вместо сухого списка',
-          'Чередуйте выражения долей: accounted for, comprised, a third of',
-        ],
+        checklistTips: trTips(`roadmap.modules.${mod21Key}.tips`),
         linkedTaskIds: findTasksByTypes(1, s2t1Types),
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -399,20 +378,17 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-2-2-t2-opinion',
         code: '2.2',
-        title: 'Task 2 · Тезис и баланс точек зрения',
-        subtitle: 'Чёткая позиция во вступлении, PEEL-абзацы и логичный вывод',
+        title: tr('roadmap.modules.mod-2-2-t2-opinion.title'),
+        subtitle: tr('roadmap.modules.mod-2-2-t2-opinion.subtitle'),
         skill: 'writing',
         targetRoute: 'practice2',
-        ctaLabel: 'Написать эссе Task 2',
+        ctaLabel: tr('roadmap.modules.mod-2-2-t2-opinion.cta'),
         ...evaluateModuleStatus(s2Unlocked, s2t2Stats.count, s2t2Stats.bestBand, completedPlanTasks, 2),
         bestBand: s2t2Stats.bestBand,
         targetBand,
         attemptsCount: s2t2Stats.count,
         studyPlanTasksRequired: 2,
-        checklistTips: [
-          'Формулируйте ясную позицию сразу во вступлении и сохраняйте её до конца',
-          'В каждом основном абзаце приводите конкретный аргумент + пример',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-2-2-t2-opinion.tips'),
         linkedTaskIds: findTasksByTypes(2, s2t2Types),
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -420,11 +396,11 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-2-3-errors',
         code: '2.3',
-        title: 'Закрытие повторяющихся ошибок',
-        subtitle: 'Отработка слабых правил из Error Journal до серии 3/3',
+        title: tr('roadmap.modules.mod-2-3-errors.title'),
+        subtitle: tr('roadmap.modules.mod-2-3-errors.subtitle'),
         skill: 'strategy',
         targetRoute: 'progress',
-        ctaLabel: 'Открыть журнал ошибок',
+        ctaLabel: tr('roadmap.modules.mod-2-3-errors.cta'),
         ...evaluateModuleStatus(
           s2Unlocked,
           masteredErrorsCount,
@@ -437,10 +413,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: masteredErrorsCount,
         studyPlanTasksRequired: 2,
-        checklistTips: [
-          'Доведите минимум 2 правила в журнале ошибок до статуса «Освоено»',
-          'Снижайте плотность повторяющихся ошибок ниже 5 на 1000 слов',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-2-3-errors.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -448,7 +421,7 @@ export function buildLearningRoadmap(params: {
     ],
   });
 
-  // Stage 3: Maps, Processes & Part 2 Monologue (Requires 6 plan tasks OR 1 full day + 1 submission)
+  // Stage 3
   const s3Unlocked = completedPlanTasks >= 6 || (completedFullDays >= 1 && submissions.length >= 1);
   const s3t1Types =
     format === 'academic' ? ['Maps', 'Process Diagrams'] : ['Explanations'];
@@ -456,40 +429,32 @@ export function buildLearningRoadmap(params: {
   const s3t2Types = ['Problem and Solution', 'Cause and Effect'];
   const s3t2Stats = aggregateByTypes(s3t2Types);
   const s3Spk2 = speakingByPart.get(2) ?? { count: 0, bestBand: null };
+  const mod31Key = format === 'academic' ? 'mod-3-1-maps-proc-ac' : 'mod-3-1-maps-proc-gt';
 
   stageSpecs.push({
     stageNumber: 3,
-    title: 'Процессы, карты и монологи Part 2',
-    description: 'Сложные визуальные форматы Task 1, причинно-следственные эссе и двухминутный монолог.',
+    title: tr('roadmap.stages.3.title'),
+    description: tr('roadmap.stages.3.description'),
     requiredPlanTasks: 6,
     requiredFullDays: 1,
     requiredMinBand: null,
     isUnlocked: s3Unlocked,
-    unlockRequirementSummary: 'Порог: 6 блоков в Study Plan (или 1 полный день L/R/W/S + 1 эссе)',
+    unlockRequirementSummary: tr('roadmap.stages.3.unlockReq'),
     modules: [
       {
         id: 'mod-3-1-maps-proc',
         code: '3.1',
-        title:
-          format === 'academic'
-            ? 'Task 1 · Карты изменений и диаграммы процессов'
-            : 'GT Task 1 · Детальные объяснения и ситуации',
-        subtitle:
-          format === 'academic'
-            ? 'Пассивный залог, пространственные маркеры и последовательность этапов'
-            : 'Чёткая хронология событий и конструктивные предложения',
+        title: tr(`roadmap.modules.${mod31Key}.title`),
+        subtitle: tr(`roadmap.modules.${mod31Key}.subtitle`),
         skill: 'writing',
         targetRoute: 'practice1',
-        ctaLabel: 'Открыть задания',
+        ctaLabel: tr(`roadmap.modules.${mod31Key}.cta`),
         ...evaluateModuleStatus(s3Unlocked, s3t1Stats.count, s3t1Stats.bestBand, completedPlanTasks, 6),
         bestBand: s3t1Stats.bestBand,
         targetBand,
         attemptsCount: s3t1Stats.count,
         studyPlanTasksRequired: 6,
-        checklistTips: [
-          'В процессах описывайте каждый этап от входа до результата в Passive Voice',
-          'На картах указывайте стороны света (north-east, adjacent to)',
-        ],
+        checklistTips: trTips(`roadmap.modules.${mod31Key}.tips`),
         linkedTaskIds: findTasksByTypes(1, s3t1Types),
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -497,20 +462,17 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-3-2-prob-cause',
         code: '3.2',
-        title: 'Task 2 · Проблемы, причины и решения',
-        subtitle: 'Точная связь между причиной проблемы и реалистичным решением',
+        title: tr('roadmap.modules.mod-3-2-prob-cause.title'),
+        subtitle: tr('roadmap.modules.mod-3-2-prob-cause.subtitle'),
         skill: 'writing',
         targetRoute: 'practice2',
-        ctaLabel: 'Тренировать Task 2',
+        ctaLabel: tr('roadmap.modules.mod-3-2-prob-cause.cta'),
         ...evaluateModuleStatus(s3Unlocked, s3t2Stats.count, s3t2Stats.bestBand, completedPlanTasks, 6),
         bestBand: s3t2Stats.bestBand,
         targetBand,
         attemptsCount: s3t2Stats.count,
         studyPlanTasksRequired: 6,
-        checklistTips: [
-          'Следите, чтобы каждое предложенное решение прямо отвечало на указанную причину',
-          'Избегайте общих фраз — уточняйте механизм реализации',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-3-2-prob-cause.tips'),
         linkedTaskIds: findTasksByTypes(2, s3t2Types),
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -518,20 +480,17 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-3-3-spk-p2',
         code: '3.3',
-        title: 'Speaking Part 2 · Карточка Cue Card (1+2 мин)',
-        subtitle: 'Планирование за 60 секунд и связная история на 2 минуты',
+        title: tr('roadmap.modules.mod-3-3-spk-p2.title'),
+        subtitle: tr('roadmap.modules.mod-3-3-spk-p2.subtitle'),
         skill: 'speaking',
         targetRoute: 'speaking',
-        ctaLabel: 'Пройти Cue Card',
+        ctaLabel: tr('roadmap.modules.mod-3-3-spk-p2.cta'),
         ...evaluateModuleStatus(s3Unlocked, s3Spk2.count, s3Spk2.bestBand, completedPlanTasks, 6),
         bestBand: s3Spk2.bestBand,
         targetBand,
         attemptsCount: s3Spk2.count,
         studyPlanTasksRequired: 6,
-        checklistTips: [
-          'Используйте быстрые заметки для 4 пунктов карточки и одной детали-истории',
-          'Переключайте времена: прошлое событие → влияние на настоящее',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-3-3-spk-p2.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: part2Topics,
@@ -539,41 +498,36 @@ export function buildLearningRoadmap(params: {
     ],
   });
 
-  // Stage 4: Lexical Range & Live Fluency (Requires 12 plan tasks OR 3 full days + speaking/writing activity)
+  // Stage 4
   const s4Unlocked = completedPlanTasks >= 12 || completedFullDays >= 3;
   const s4t1Types = ['Mixed Charts', 'Object and Technical Diagrams'];
   const s4t1Stats = aggregateByTypes(s4t1Types);
+  const mod41Key = format === 'academic' ? 'mod-4-1-mixed-ac' : 'mod-4-1-mixed-gt';
 
   stageSpecs.push({
     stageNumber: 4,
-    title: 'Академическая лексика и живая беглость',
-    description: 'Точность академических коллокаций, комплексные графики и спонтанный диалог с AI Coach.',
+    title: tr('roadmap.stages.4.title'),
+    description: tr('roadmap.stages.4.description'),
     requiredPlanTasks: 12,
     requiredFullDays: 3,
     requiredMinBand: null,
     isUnlocked: s4Unlocked,
-    unlockRequirementSummary: 'Порог: 12 блоков в Study Plan (или 3 полных дня L/R/W/S)',
+    unlockRequirementSummary: tr('roadmap.stages.4.unlockReq'),
     modules: [
       {
         id: 'mod-4-1-mixed',
         code: '4.1',
-        title:
-          format === 'academic'
-            ? 'Task 1 · Смешанные и технические схемы'
-            : 'GT Writing · Смешанные регистры и точность стиля',
-        subtitle: 'Синтез нескольких источников данных в единый логичный обзор',
+        title: tr(`roadmap.modules.${mod41Key}.title`),
+        subtitle: tr(`roadmap.modules.${mod41Key}.subtitle`),
         skill: 'writing',
         targetRoute: format === 'academic' ? 'practice1' : 'practice2',
-        ctaLabel: 'Открыть практику',
+        ctaLabel: tr(`roadmap.modules.${mod41Key}.cta`),
         ...evaluateModuleStatus(s4Unlocked, s4t1Stats.count, s4t1Stats.bestBand, completedPlanTasks, 12),
         bestBand: s4t1Stats.bestBand,
         targetBand,
         attemptsCount: s4t1Stats.count,
         studyPlanTasksRequired: 12,
-        checklistTips: [
-          'Связывайте оба графика в Overview одной обобщающей мыслью',
-          'Не путайте единицы измерения (проценты vs абсолютные значения)',
-        ],
+        checklistTips: trTips(`roadmap.modules.${mod41Key}.tips`),
         linkedTaskIds: findTasksByTypes(1, s4t1Types),
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -581,11 +535,11 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-4-2-vocab',
         code: '4.2',
-        title: 'Словарь C1/C2 и устойчивые коллокации',
-        subtitle: 'Тренировка академической лексики для Reading и Lexical Resource',
+        title: tr('roadmap.modules.mod-4-2-vocab.title'),
+        subtitle: tr('roadmap.modules.mod-4-2-vocab.subtitle'),
         skill: 'reading',
         targetRoute: 'toefl-games',
-        ctaLabel: 'Открыть TOEFL Game World',
+        ctaLabel: tr('roadmap.modules.mod-4-2-vocab.cta'),
         ...evaluateModuleStatus(
           s4Unlocked,
           completedPlanTasks >= 14 ? 1 : 0,
@@ -598,10 +552,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: completedPlanTasks >= 12 ? completedPlanTasks - 11 : 0,
         studyPlanTasksRequired: 12,
-        checklistTips: [
-          'Выучите 10–15 академических коллокаций и перенесите их в эссе',
-          'Отработайте перефразирование ключевых слов из текстов Reading',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-4-2-vocab.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -609,11 +560,11 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-4-3-coach',
         code: '4.3',
-        title: 'AI Coach · Диалог без пауз и слов-паразитов',
-        subtitle: 'Живое голосовое общение с разбором уверенности речи',
+        title: tr('roadmap.modules.mod-4-3-coach.title'),
+        subtitle: tr('roadmap.modules.mod-4-3-coach.subtitle'),
         skill: 'speaking',
         targetRoute: 'coach',
-        ctaLabel: 'Начать диалог с Coach',
+        ctaLabel: tr('roadmap.modules.mod-4-3-coach.cta'),
         ...evaluateModuleStatus(
           s4Unlocked,
           speakingSessions.length,
@@ -625,10 +576,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: speakingSessions.length,
         studyPlanTasksRequired: 12,
-        checklistTips: [
-          'Используйте заметки перед нажатием Push-to-Talk для структуры ответа',
-          'Снижайте количество «um/uh» и длинных пауз при переходе к примеру',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-4-3-coach.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -636,7 +584,7 @@ export function buildLearningRoadmap(params: {
     ],
   });
 
-  // Stage 5: High-Band Mastery (Requires 20 plan tasks OR 5 full days + measured band >= 6.5)
+  // Stage 5
   const s5Unlocked =
     completedPlanTasks >= 20 || (completedFullDays >= 5 && bestMeasuredOverall >= 6.5);
   const s5t2Types = ['Advantages and Disadvantages', 'Two-Part Questions'];
@@ -645,31 +593,28 @@ export function buildLearningRoadmap(params: {
 
   stageSpecs.push({
     stageNumber: 5,
-    title: 'Уровень Band 7.5+ · Сложная аргументация',
-    description: 'Двухсоставные эссе, абстрактная дискуссия Speaking Part 3 и шлифовка текста через редакции.',
+    title: tr('roadmap.stages.5.title'),
+    description: tr('roadmap.stages.5.description'),
     requiredPlanTasks: 20,
     requiredFullDays: 5,
     requiredMinBand: 6.5,
     isUnlocked: s5Unlocked,
-    unlockRequirementSummary: 'Порог: 20 блоков в Study Plan (или 5 полных дней + Band ≥ 6.5)',
+    unlockRequirementSummary: tr('roadmap.stages.5.unlockReq'),
     modules: [
       {
         id: 'mod-5-1-twopart',
         code: '5.1',
-        title: 'Task 2 · Двухсоставные вопросы и оценка плюсов/минусов',
-        subtitle: 'Равномерное раскрытие обеих частей вопроса без потери фокуса',
+        title: tr('roadmap.modules.mod-5-1-twopart.title'),
+        subtitle: tr('roadmap.modules.mod-5-1-twopart.subtitle'),
         skill: 'writing',
         targetRoute: 'practice2',
-        ctaLabel: 'Открыть Task 2',
+        ctaLabel: tr('roadmap.modules.mod-5-1-twopart.cta'),
         ...evaluateModuleStatus(s5Unlocked, s5t2Stats.count, s5t2Stats.bestBand, completedPlanTasks, 20),
         bestBand: s5t2Stats.bestBand,
         targetBand,
         attemptsCount: s5t2Stats.count,
         studyPlanTasksRequired: 20,
-        checklistTips: [
-          'Отводите по отдельному абзацу на каждый вопрос задания',
-          'Усиливайте грамматический диапазон сложными условными конструкциями',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-5-1-twopart.tips'),
         linkedTaskIds: findTasksByTypes(2, s5t2Types),
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -677,20 +622,17 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-5-2-spk-p3',
         code: '5.2',
-        title: 'Speaking Part 3 · Абстрактные дискуссии',
-        subtitle: 'Обобщения, сопоставление трендов и гипотетические сценарии',
+        title: tr('roadmap.modules.mod-5-2-spk-p3.title'),
+        subtitle: tr('roadmap.modules.mod-5-2-spk-p3.subtitle'),
         skill: 'speaking',
         targetRoute: 'speaking',
-        ctaLabel: 'Тренировать Part 3',
+        ctaLabel: tr('roadmap.modules.mod-5-2-spk-p3.cta'),
         ...evaluateModuleStatus(s5Unlocked, s5Spk3.count, s5Spk3.bestBand, completedPlanTasks, 20),
         bestBand: s5Spk3.bestBand,
         targetBand,
         attemptsCount: s5Spk3.count,
         studyPlanTasksRequired: 20,
-        checklistTips: [
-          'Переходите от личных примеров к общественным и экономическим трендам',
-          'Используйте конструкции уступки: while it is true that..., nevertheless...',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-5-2-spk-p3.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: part3Topics,
@@ -698,11 +640,11 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-5-3-revisions',
         code: '5.3',
-        title: 'Шлифовка работ через редакции v2+',
-        subtitle: 'Доведение существующего эссе на +0.5–1.0 Band выше после правок',
+        title: tr('roadmap.modules.mod-5-3-revisions.title'),
+        subtitle: tr('roadmap.modules.mod-5-3-revisions.subtitle'),
         skill: 'writing',
         targetRoute: 'writing-dashboard',
-        ctaLabel: 'Открыть Writing Studio',
+        ctaLabel: tr('roadmap.modules.mod-5-3-revisions.cta'),
         ...evaluateModuleStatus(
           s5Unlocked,
           maxRevisionsInAnySubmission > 1 ? maxRevisionsInAnySubmission - 1 : 0,
@@ -715,10 +657,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: Math.max(0, maxRevisionsInAnySubmission - 1),
         studyPlanTasksRequired: 20,
-        checklistTips: [
-          'Перепишите абзацы с низким баллом Coherence или Grammar в отчёте',
-          'Сравните первую и вторую редакции по критериям экзаменатора',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-5-3-revisions.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -726,28 +665,28 @@ export function buildLearningRoadmap(params: {
     ],
   });
 
-  // Stage 6: Full Exam Simulation (Requires 28 plan tasks OR 7 full days + >= 2 submissions/mocks)
+  // Stage 6
   const s6Unlocked =
     completedPlanTasks >= 28 || (completedFullDays >= 7 && submissions.length + speakingSessions.length >= 2);
 
   stageSpecs.push({
     stageNumber: 6,
-    title: 'Финальная симуляция экзамена',
-    description: 'Полноформатные тесты на время, проверка выносливости и предэкзаменационная разгрузка.',
+    title: tr('roadmap.stages.6.title'),
+    description: tr('roadmap.stages.6.description'),
     requiredPlanTasks: 28,
     requiredFullDays: 7,
     requiredMinBand: Math.max(6.5, targetBand - 0.5),
     isUnlocked: s6Unlocked,
-    unlockRequirementSummary: 'Порог: 28 блоков в Study Plan (или 7 полных дней L/R/W/S)',
+    unlockRequirementSummary: tr('roadmap.stages.6.unlockReq'),
     modules: [
       {
         id: 'mod-6-1-wmock',
         code: '6.1',
-        title: 'Full Writing Mock Test (60 минут)',
-        subtitle: 'Task 1 + Task 2 в одном тайминге с взвешенным итоговым Band',
+        title: tr('roadmap.modules.mod-6-1-wmock.title'),
+        subtitle: tr('roadmap.modules.mod-6-1-wmock.subtitle'),
         skill: 'writing',
         targetRoute: 'mock',
-        ctaLabel: 'Запустить Writing Mock',
+        ctaLabel: tr('roadmap.modules.mod-6-1-wmock.cta'),
         ...evaluateModuleStatus(
           s6Unlocked,
           writingMocksCompleted,
@@ -759,10 +698,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: writingMocksCompleted,
         studyPlanTasksRequired: 28,
-        checklistTips: [
-          'Держите тайминг: максимум 20 минут на Task 1 и 40 минут на Task 2',
-          'Оставьте 3 минуты в конце на проверку артиклей, согласования и орфографии',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-6-1-wmock.tips'),
         linkedTaskIds: [],
         linkedMockIds: formatMocks,
         linkedSpeakingTopicIds: [],
@@ -770,11 +706,11 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-6-2-smock',
         code: '6.2',
-        title: 'Full Speaking Interview (Parts 1–3)',
-        subtitle: 'Полное интервью от знакомства до Part 3 без подсказок',
+        title: tr('roadmap.modules.mod-6-2-smock.title'),
+        subtitle: tr('roadmap.modules.mod-6-2-smock.subtitle'),
         skill: 'speaking',
         targetRoute: 'speaking',
-        ctaLabel: 'Пройти Speaking Mock',
+        ctaLabel: tr('roadmap.modules.mod-6-2-smock.cta'),
         ...evaluateModuleStatus(
           s6Unlocked,
           speakingMocksCount,
@@ -786,10 +722,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: speakingMocksCount,
         studyPlanTasksRequired: 28,
-        checklistTips: [
-          'Пройдите все 3 части подряд для проверки концентрации',
-          'Оцените итоговую беглость и лексическое разнообразие в отчёте',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-6-2-smock.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -797,11 +730,11 @@ export function buildLearningRoadmap(params: {
       {
         id: 'mod-6-3-taper',
         code: '6.3',
-        title: 'Буфер перед экзаменом и финальный срез',
-        subtitle: 'Спокойное повторение заметок за 2–3 дня до экзамена без перегруза',
+        title: tr('roadmap.modules.mod-6-3-taper.title'),
+        subtitle: tr('roadmap.modules.mod-6-3-taper.subtitle'),
         skill: 'listening',
         targetRoute: 'study-plan',
-        ctaLabel: 'Проверить буфер в плане',
+        ctaLabel: tr('roadmap.modules.mod-6-3-taper.cta'),
         ...evaluateModuleStatus(
           s6Unlocked,
           completedFullDays >= 7 ? 1 : 0,
@@ -814,10 +747,7 @@ export function buildLearningRoadmap(params: {
         targetBand,
         attemptsCount: completedFullDays,
         studyPlanTasksRequired: 28,
-        checklistTips: [
-          'Сфокусируйтесь на лёгком аудировании и повторении освоенных правил',
-          'Исключите тяжёлые пробники в последние 48 часов до теста',
-        ],
+        checklistTips: trTips('roadmap.modules.mod-6-3-taper.tips'),
         linkedTaskIds: [],
         linkedMockIds: [],
         linkedSpeakingTopicIds: [],
@@ -840,9 +770,9 @@ export function buildLearningRoadmap(params: {
     const remainingTasks = Math.max(0, spec.requiredPlanTasks - completedPlanTasks);
     const remainingLabel = spec.isUnlocked
       ? isCompleted
-        ? 'Этап полностью освоен'
-        : `${masteredInStage} из ${modulesWithStage.length} модулей освоено`
-      : `Осталось ${remainingTasks} бл. в Study Plan`;
+        ? tr('roadmap.stageCompleted')
+        : tr('roadmap.stageProgress', { done: masteredInStage, total: modulesWithStage.length })
+      : tr('roadmap.stageRemaining', { count: remainingTasks });
 
     return {
       stageNumber: spec.stageNumber,
